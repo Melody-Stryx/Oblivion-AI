@@ -37,7 +37,7 @@ Run tests with `python -m unittest discover -s tests`.
 - Encrypted local conversation history, independent of the model provider.
 - Local Ollama chat and vision model support; optional OpenAI-compatible cloud endpoint.
 - Opt-in live microphone input with local Whisper transcription, wake-word activation (\"Oblivion\"), short follow-up conversation windows, and spoken replies through Windows speech voices.
-- Live audio is processed locally and transiently; microphone input is not written to disk. Voice remains off until explicitly enabled.
+- Live audio is processed locally and transiently; microphone input is not written to disk. Live voice starts enabled by default, with an in-app switch and `OBLIVION_VOICE_ENABLED=false` override.
 - CPU, RAM, GPU and VRAM telemetry.
 - Windows foreground-app and fullscreen detection.
 - Opt-in screen snapshots, captured only when analysis is due. Images are not saved to disk.
