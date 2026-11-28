@@ -228,10 +228,10 @@ class SpeechOutputThread(QThread):
     failed = Signal(str)
     status = Signal(str)
 
-    def __init__(self, text: str, voice_id: str = "af_bella", speed: float = 0.92) -> None:
+    def __init__(self, text: str, voice_id: str = "af_heart", speed: float = 0.92) -> None:
         super().__init__()
         self.text = text
-        self.voice_id = voice_id or "af_bella"
+        self.voice_id = voice_id or "af_heart"
         self.speed = max(0.5, min(2.0, float(speed)))
 
     def run(self) -> None:
