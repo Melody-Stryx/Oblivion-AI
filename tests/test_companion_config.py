@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from oblivion.companion import ChatConfig, IDENTITY, response_language_instruction
+from oblivion.companion import ChatConfig, IDENTITY, filter_history_for_language, response_language_instruction
 
 
 class ChatConfigTests(unittest.TestCase):
@@ -25,6 +25,23 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("Respond only in es", response_language_instruction(
             "Hola, ¿puedes ayudarme con este problema ahora?"
         ))
+
+    def test_english_turn_discards_confidently_spanish_assistant_history(self):
+        history = [
+            {"role": "user", "content": "So...."},
+            {"role": "assistant", "content": "¡Claro! ¿Hay algo en lo que necesites ayuda?"},
+            {"role": "assistant", "content": "Of course. What can I help you with?"},
+        ]
+        filtered = filter_history_for_language(history, "Respond in English only.")
+        self.assertEqual(len(filtered), 2)
+        self.assertEqual(filtered[-1]["content"], "Of course. What can I help you with?")
+
+    def test_non_english_turn_preserves_matching_conversation_history(self):
+        history = [{"role": "assistant", "content": "¡Claro! ¿En qué puedo ayudarte?"}]
+        self.assertEqual(
+            filter_history_for_language(history, "Respond only in es."),
+            history,
+        )
 
     def test_missing_chat_model_uses_default(self):
         with patch.dict(os.environ, {}, clear=True):
