@@ -76,6 +76,29 @@ def response_language_instruction(user_text: str) -> str:
     return "Respond in English only."
 
 
+def filter_history_for_language(history: list[dict], language_instruction: str) -> list[dict]:
+    """Prevent clearly wrong-language assistant replies from becoming examples for the model."""
+    if language_instruction != "Respond in English only.":
+        return history
+    filtered = []
+    for turn in history:
+        if turn.get("role") != "assistant":
+            filtered.append(turn)
+            continue
+        text = str(turn.get("content", "")).strip()
+        if len(text) < 24 or len(text.split()) < 4:
+            filtered.append(turn)
+            continue
+        try:
+            candidates = detect_langs(text)
+        except LangDetectException:
+            candidates = []
+        # Keep uncertain/short responses, but discard confidently non-English assistant output.
+        if not candidates or candidates[0].prob < 0.85 or candidates[0].lang == "en":
+            filtered.append(turn)
+    return filtered
+
+
 class Companion:
     def __init__(self, config: ChatConfig, memory: EncryptedMemory) -> None:
         self.config = config
@@ -85,12 +108,13 @@ class Companion:
         text = user_text.strip()
         if not text:
             raise ValueError("Message is empty.")
-        history = self.memory.recent_turns(18)
-        messages = [{"role": "system", "content": IDENTITY}]
+        language_instruction = response_language_instruction(text)
+        history = filter_history_for_language(self.memory.recent_turns(18), language_instruction)
+        # Ollama chat templates generally expect the system instruction first.
+        # Keep the active language rule in that first system message, not after history.
+        system_prompt = f"{IDENTITY}\\n\\nCURRENT RESPONSE LANGUAGE: {language_instruction}"
+        messages = [{"role": "system", "content": system_prompt}]
         messages.extend(history)
-        # Put the current-turn language constraint after history so stale assistant
-        # replies cannot drag the model back into a previous language.
-        messages.append({"role": "system", "content": response_language_instruction(text)})
         messages.append({"role": "user", "content": text})
 
         if route == "local":
