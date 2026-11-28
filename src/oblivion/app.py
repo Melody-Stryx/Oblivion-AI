@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import load_dotenv, set_key
 from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QCheckBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QTextEdit, QVBoxLayout, QWidget
 
@@ -106,6 +106,17 @@ class OblivionWindow(QMainWindow):
         self.chat_output.setReadOnly(True)
         self.chat_output.setPlaceholderText("Talk to Oblivion. Conversation history is encrypted locally.")
         layout.addWidget(self.chat_output, 3)
+        name_row = QHBoxLayout()
+        name_row.addWidget(QLabel("Your name"))
+        self.name_input = QLineEdit(self.chat_config.user_name)
+        self.name_input.setPlaceholderText("Name Oblivion should call you")
+        self.name_input.setMaxLength(80)
+        self.save_name_button = QPushButton("Save name")
+        self.save_name_button.clicked.connect(self.save_user_name)
+        name_row.addWidget(self.name_input, 1)
+        name_row.addWidget(self.save_name_button)
+        layout.addLayout(name_row)
+
         chat_row = QHBoxLayout()
         self.chat_input = QLineEdit()
         self.chat_input.setPlaceholderText("Message Oblivion…")
@@ -137,6 +148,20 @@ class OblivionWindow(QMainWindow):
         self.timer.timeout.connect(self.refresh)
         self.timer.start(1000)
         self.resources.snapshot()
+
+    def save_user_name(self):
+        name = self.name_input.text().strip()
+        env_path = Path.cwd() / ".env"
+        try:
+            if not env_path.exists():
+                env_path.touch()
+            set_key(str(env_path), "OBLIVION_USER_NAME", name)
+            self.chat_config = ChatConfig.from_environment()
+            if self.companion:
+                self.companion.config = self.chat_config
+            self.status.setText(f"Name saved. I'll call you {name}." if name else "Name cleared. I won't assume one.")
+        except Exception as exc:
+            self.status.setText(f"Couldn't save your name: {type(exc).__name__}: {exc}")
 
     def send_message(self):
         message = self.chat_input.text().strip()
