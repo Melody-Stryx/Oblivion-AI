@@ -226,6 +226,12 @@ class OblivionWindow(QMainWindow):
 
 def main() -> None:
     load_dotenv(Path.cwd() / ".env")
+    if sys.platform == "win32":
+        try:
+            import psutil
+            psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+        except Exception:
+            pass
     app = QApplication(sys.argv)
     window = OblivionWindow()
     window.show()
