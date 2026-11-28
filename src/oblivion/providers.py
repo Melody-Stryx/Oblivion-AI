@@ -38,13 +38,20 @@ class ModelRouter:
     def __init__(self, config: ProviderConfig) -> None:
         self.config = config
 
-    def analyse(self, image_bytes: bytes, prompt: str, mode: str) -> str:
+    def analyse(self, image_bytes: bytes, prompt: str, mode: str) -> tuple[str, str]:
         if mode == "local":
-            return self._ollama(image_bytes, prompt)
+            try:
+                return "local", self._ollama(image_bytes, prompt)
+            except requests.RequestException:
+                # A local server/model failure should not strand the task if
+                # remote inference is configured and the resource policy allowed it.
+                if self.config.cloud_available:
+                    return "cloud", self._cloud(image_bytes, prompt)
+                raise
         if mode == "cloud":
             if not self.config.cloud_available:
                 raise RuntimeError("Remote inference is not configured.")
-            return self._cloud(image_bytes, prompt)
+            return "cloud", self._cloud(image_bytes, prompt)
         raise RuntimeError(f"Unsupported inference mode: {mode}")
 
     def _ollama(self, image_bytes: bytes, prompt: str) -> str:
