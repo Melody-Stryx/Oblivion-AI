@@ -8,13 +8,9 @@ The latest GitHub release provides **Oblivion.exe**. Place it in a writable fold
 
 ## First run: local AI
 
-Install [Ollama](https://ollama.com/) and pull a vision-capable chat model:
+Oblivion handles local AI setup automatically. On first launch, the launcher checks for Ollama, downloads the official Windows installer if needed, verifies its Authenticode signature, installs it for the current Windows user, starts the local service, and downloads the default vision-capable chat model (`qwen2.5vl:7b`). The launcher displays setup and model-download progress. No administrator installation or manual terminal commands should be needed.
 
-```powershell
-ollama pull qwen2.5vl:7b
-```
-
-On first launch, Oblivion creates its `.env` configuration automatically. If an older configuration already exists, the launcher fills in missing or blank defaults without overwriting your other settings. The default model is configured for both conversation and screen analysis. Set `OBLIVION_CHAT_MODEL` separately only if you want a different local chat model.
+The initial setup downloads several gigabytes and requires an internet connection and sufficient disk space. Later launches reuse the installed Ollama runtime and model. Oblivion also creates its `.env` configuration automatically and repairs missing or blank defaults in older configurations without overwriting custom settings. You can change `OBLIVION_CHAT_MODEL` if you want another local chat model.
 
 Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured.
 
