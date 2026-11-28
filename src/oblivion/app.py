@@ -68,6 +68,7 @@ class OblivionWindow(QMainWindow):
         self.voice_listener = None
         self.speech_thread = None
         self.voice_enabled = False
+        self.voice_followup_until = 0.0
         self.chat_busy = False
         self.pending_message = None
         self.analysis_retry_after = 0.0
@@ -182,7 +183,7 @@ class OblivionWindow(QMainWindow):
             return
         import re
         spoken = message.strip()
-        wake = re.match(r"^(?:hey\\s+)?oblivion[,.!?;:]?\\s*", spoken, flags=re.IGNORECASE)
+        wake = re.match(r"^(?:hey\s+)?oblivion[,.!?;:]?\s*", spoken, flags=re.IGNORECASE)
         if wake:
             spoken = spoken[wake.end():].strip()
             self.voice_followup_until = time.monotonic() + 15.0
@@ -198,10 +199,13 @@ class OblivionWindow(QMainWindow):
         self.chat_output.append(f"<b>Voice:</b> {self._html(message)}")
 
     def on_voice_listener_finished(self):
-        if not self.voice_enabled and self.voice_listener:
+        if self.voice_listener:
             self.voice_listener.deleteLater()
             self.voice_listener = None
-            self.voice_toggle.setEnabled(True)
+        self.voice_toggle.setEnabled(True)
+        if self.voice_enabled:
+            self.voice_enabled = False
+            self.voice_toggle.setChecked(False)
         if self._close_pending:
             self.close()
 
