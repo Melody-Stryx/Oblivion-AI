@@ -60,17 +60,25 @@ class Launcher:
         install_dir = Path(sys.executable).resolve().parent
         runtime_dir = install_dir / RUNTIME_DIR
         try:
-            release = request_json(
-                f"https://api.github.com/repos/{OWNER}/{REPO}/releases/latest"
-            )
-            version = str(release.get("tag_name", "")).strip()
-            if not version:
-                raise RuntimeError("GitHub did not return a release version.")
-
+            app_path = runtime_dir / APP_EXE
             marker = runtime_dir / ".release-version"
             installed = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
-            app_path = runtime_dir / APP_EXE
-            if installed != version or not app_path.is_file():
+            try:
+                release = request_json(
+                    f"https://api.github.com/repos/{OWNER}/{REPO}/releases/latest"
+                )
+            except Exception:
+                if app_path.is_file():
+                    self.set_status("GitHub is unavailable. Starting the installed version…")
+                    release = None
+                else:
+                    raise
+
+            version = str(release.get("tag_name", "")).strip() if release else installed
+            if release and not version:
+                raise RuntimeError("GitHub did not return a release version.")
+
+            if release and (installed != version or not app_path.is_file()):
                 self.set_status(f"Downloading Oblivion {version}…")
                 asset = next(
                     (item for item in release.get("assets", []) if item.get("name") == ASSET_NAME),
@@ -125,6 +133,21 @@ class Launcher:
                     marker.write_text(version, encoding="utf-8")
                 finally:
                     shutil.rmtree(temp_root, ignore_errors=True)
+
+            config_file = install_dir / ".env"
+            if not config_file.exists():
+                config_file.write_text(
+                    "OBLIVION_OLLAMA_URL=http://127.0.0.1:11434\\n"
+                    "OBLIVION_OLLAMA_MODEL=qwen2.5vl:7b\\n"
+                    "OBLIVION_CLOUD_BASE_URL=\\n"
+                    "OBLIVION_CLOUD_MODEL=\\n"
+                    "OBLIVION_CLOUD_API_KEY=\\n"
+                    "OBLIVION_NORMAL_INTERVAL_SECONDS=2.5\\n"
+                    "OBLIVION_GAME_INTERVAL_SECONDS=6\\n"
+                    "OBLIVION_ANALYSIS_COOLDOWN_SECONDS=3.5\\n"
+                    "OBLIVION_MAX_IMAGE_WIDTH=1024\\n",
+                    encoding="utf-8",
+                )
 
             self.set_status("Starting Oblivion…")
             self.progress.stop()
