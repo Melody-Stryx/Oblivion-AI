@@ -124,19 +124,37 @@ class VoiceListener(QThread):
             self.failed.emit(f"Voice input unavailable: {type(exc).__name__}: {exc}")
 
 
+def available_speech_voices() -> list[tuple[str, str]]:
+    """Return installed SAPI voices as (voice id, display name)."""
+    try:
+        import pyttsx3
+        engine = pyttsx3.init("sapi5" if os.name == "nt" else None)
+        voices = [(voice.id, voice.name) for voice in engine.getProperty("voices")]
+        engine.stop()
+        return voices
+    except Exception:
+        return []
+
+
 class SpeechOutputThread(QThread):
     completed = Signal()
     failed = Signal(str)
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, voice_id: str = "", rate: int | None = None) -> None:
         super().__init__()
         self.text = text
+        self.voice_id = voice_id
+        self.rate = rate
 
     def run(self) -> None:
         try:
             import pyttsx3
             engine = pyttsx3.init("sapi5" if os.name == "nt" else None)
-            engine.setProperty("rate", int(os.getenv("OBLIVION_SPEECH_RATE", "185")))
+            if self.voice_id:
+                engine.setProperty("voice", self.voice_id)
+            speech_rate = self.rate if self.rate is not None else int(os.getenv("OBLIVION_SPEECH_RATE", "165"))
+            engine.setProperty("rate", speech_rate)
+            engine.setProperty("volume", 1.0)
             engine.say(self.text)
             engine.runAndWait()
             engine.stop()
