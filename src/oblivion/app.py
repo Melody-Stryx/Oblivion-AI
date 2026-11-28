@@ -58,11 +58,11 @@ class OblivionWindow(QMainWindow):
 
         self.normal_interval = float(os.getenv("OBLIVION_NORMAL_INTERVAL_SECONDS", "2.5"))
         self.game_interval = float(os.getenv("OBLIVION_GAME_INTERVAL_SECONDS", "6"))
-        self.base_cooldown = float(os.getenv("OBLIVION_ANALYSIS_COOLDOWN_SECONDS", "15"))
+        self.base_cooldown = float(os.getenv("OBLIVION_ANALYSIS_COOLDOWN_SECONDS", "3.5"))
         self.observing = False
         self.worker: AnalysisThread | None = None
         self.last_analysis = 0.0
-        self.last_snapshot = None
+        self._close_pending = False
 
         root = QWidget()
         layout = QVBoxLayout(root)
@@ -89,6 +89,7 @@ class OblivionWindow(QMainWindow):
             "Enable screen observation (screenshots are analysed only when enabled)"
         )
         self.observe_toggle.setChecked(False)
+        self.observe_toggle.toggled.connect(self.on_observation_permission_changed)
         layout.addWidget(self.observe_toggle)
 
         self.start_button = QPushButton("Start observing")
@@ -116,23 +117,28 @@ class OblivionWindow(QMainWindow):
         # Prime psutil's CPU sampler so the first displayed value is meaningful.
         self.resources.snapshot()
 
+    def on_observation_permission_changed(self, enabled: bool) -> None:
+        if not enabled and self.observing:
+            self.observing = False
+            self.start_button.setText("Start observing")
+            self.status.setText("Screen observation disabled. No new captures will be taken.")
+
     def toggle_observation(self) -> None:
+        if not self.observing and not self.observe_toggle.isChecked():
+            self.status.setText("Enable the screen-observation checkbox first.")
+            return
         self.observing = not self.observing
         self.start_button.setText("Pause observation" if self.observing else "Start observing")
+        self.status.setText(
+            "Observation enabled. Resource policy is active."
+            if self.observing
+            else "Paused. No new screen captures or model requests will start."
+        )
         if self.observing:
-            if not self.observe_toggle.isChecked():
-                self.observing = False
-                self.start_button.setText("Start observing")
-                self.status.setText("Enable the screen-observation checkbox first.")
-                return
-            self.status.setText("Observation enabled. Resource policy is active.")
             self.last_analysis = 0.0
-        else:
-            self.status.setText("Paused. No screen capture or model inference will run.")
 
     def refresh(self) -> None:
         snapshot = self.resources.snapshot()
-        self.last_snapshot = snapshot
         self.metrics.setText(
             f"CPU {snapshot.cpu_percent:4.0f}%   RAM {snapshot.ram_percent:4.0f}% "
             f"({snapshot.ram_available_gb:.1f} GB available)\n"
@@ -203,6 +209,8 @@ class OblivionWindow(QMainWindow):
         if self.worker:
             self.worker.deleteLater()
             self.worker = None
+        if self._close_pending:
+            self.close()
 
     @staticmethod
     def _fmt(value: float | None) -> str:
@@ -211,7 +219,12 @@ class OblivionWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self.observing = False
         if self.worker and self.worker.isRunning():
-            self.worker.wait(1500)
+            if not self._close_pending:
+                self._close_pending = True
+                self.status.setText("Finishing the current request before closing…")
+                self.worker.finished.connect(self.close)
+            event.ignore()
+            return
         event.accept()
 
 
