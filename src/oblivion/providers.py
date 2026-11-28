@@ -73,7 +73,7 @@ class ModelRouter:
         response = requests.post(
             f"{self.config.ollama_url}/api/chat",
             json=payload,
-            timeout=(3, 45),
+            timeout=(3, 90),
         )
         response.raise_for_status()
         data = response.json()
