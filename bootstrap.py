@@ -128,39 +128,96 @@ def install_ollama(post) -> Path:
     raise RuntimeError("Ollama installed, but its command-line executable could not be located.")
 
 
-def ensure_ollama_server(base_url: str, post) -> Path | None:
+def ollama_api_ready(base_url: str, timeout: int = 3) -> bool:
     try:
-        with ollama_request(base_url, "/api/tags", timeout=3) as response:
-            if response.status == 200:
-                return None
-    except Exception:
-        pass
+        with ollama_request(base_url, "/api/tags", timeout=timeout) as response:
+            return response.status == 200
+    except (OSError, urllib.error.URLError, TimeoutError, ValueError):
+        return False
+
+
+def ollama_service_log_path() -> Path:
+    root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    path = root / "Oblivion" / "logs" / "ollama-serve.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def ensure_ollama_server(base_url: str, post) -> Path | None:
+    if ollama_api_ready(base_url):
+        return None
+
     parsed = urllib.parse.urlsplit(base_url)
     if parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise RuntimeError(f"The configured Ollama server at {base_url} is unavailable.")
+
     executable = shutil.which("ollama")
     if not executable:
-        local = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
-        if local.is_file():
-            executable = str(local)
+        candidates = [
+            Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Programs" / "Ollama" / "ollama.exe",
+            Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Ollama" / "ollama.exe",
+            Path(os.environ.get("ProgramW6432", "C:/Program Files")) / "Ollama" / "ollama.exe",
+        ]
+        executable = next((str(path) for path in candidates if path.is_file()), None)
+
     if not executable:
         executable = str(install_ollama(post))
     else:
-        executable = str(executable)
+        executable = str(Path(executable).resolve())
+
     post("status", "Starting the Ollama service…")
-    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    subprocess.Popen(
-        [executable, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        stdin=subprocess.DEVNULL, close_fds=True, creationflags=creation_flags
+    # The installer may already have launched the tray application and its server.
+    # Give that process a moment before starting a second server instance.
+    for _ in range(12):
+        if ollama_api_ready(base_url):
+            return Path(executable)
+        time.sleep(1)
+
+    log_path = ollama_service_log_path()
+    service_env = os.environ.copy()
+    service_env["OLLAMA_HOST"] = parsed.netloc
+    flags = (
+        getattr(subprocess, "DETACHED_PROCESS", 0)
+        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     )
-    for attempt in range(90):
-        try:
-            with ollama_request(base_url, "/api/tags", timeout=3) as response:
-                if response.status == 200:
-                    return Path(executable)
-        except Exception:
-            time.sleep(1)
-    raise RuntimeError("Ollama was installed or found, but its local service did not start.")
+    try:
+        with log_path.open("ab") as log:
+            process = subprocess.Popen(
+                [executable, "serve"],
+                cwd=str(Path(executable).parent),
+                env=service_env,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                close_fds=True,
+                creationflags=flags,
+            )
+    except OSError as exc:
+        raise RuntimeError(f"Windows could not start Ollama ({exc}).") from exc
+
+    for _ in range(120):
+        if ollama_api_ready(base_url):
+            return Path(executable)
+        exit_code = process.poll()
+        if exit_code is not None:
+            # A tray/service process may have won the race to bind the API port.
+            if ollama_api_ready(base_url):
+                return Path(executable)
+            break
+        time.sleep(1)
+
+    try:
+        diagnostic = log_path.read_text(encoding="utf-8", errors="replace")[-3000:].strip()
+    except OSError:
+        diagnostic = ""
+    detail = (
+        f"Ollama exited with code {process.returncode}." if process.poll() is not None
+        else "Ollama remained running but its API did not become available."
+    )
+    if diagnostic:
+        detail += f"\n\nOllama startup log:\n{diagnostic}"
+    detail += f"\n\nDiagnostic log: {log_path}"
+    raise RuntimeError(f"Oblivion could not connect to its local Ollama service. {detail}")
 
 
 def pull_ollama_model(base_url: str, model: str, post) -> None:
