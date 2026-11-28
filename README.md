@@ -1,10 +1,12 @@
 # Oblivion AI
 
-A Windows-first, resource-aware AI companion. The desktop application combines a local conversational companion, encrypted persistent conversation memory, system monitoring, foreground-app awareness, optional screen observation, and adaptive model routing.
+A Windows-first, resource-aware AI companion. The desktop application combines a local conversational companion, encrypted persistent conversation memory, system monitoring, foreground-app awareness, optional screen observation, live microphone interaction and local neural speech.
 
-## Download
+## Download and updates
 
-Download the permanent [Oblivion.exe launcher](https://github.com/Melody-Stryx/Oblivion-AI/releases/download/v0.2.6/Oblivion.exe) once. Keep it in a writable folder. **The launcher itself is not updated or replaced.** Each time it starts, it checks the latest runtime release built from `main` and downloads only the changed application runtime into `_OblivionRuntime`. New fixes and features therefore arrive without downloading a new EXE. Keep `Oblivion.exe`, `.env`, and `_OblivionRuntime` together. Your configuration and local memory remain separate from runtime updates.
+Download the permanent [Oblivion.exe launcher](https://github.com/Melody-Stryx/Oblivion-AI/releases/download/v0.2.6/Oblivion.exe) once. Keep it in a writable folder. **The launcher itself is not updated or replaced.** Each time it starts, it checks the latest runtime release built from `main` and downloads only the application runtime into `_OblivionRuntime`. New fixes and features arrive without downloading a new EXE.
+
+Keep `Oblivion.exe`, `.env`, and `_OblivionRuntime` together. Your configuration and local memory remain separate from runtime updates. Runtime releases contain application files only; they do not replace the launcher or your personal configuration.
 
 ## First run: local AI
 
@@ -12,7 +14,78 @@ Oblivion handles local AI setup automatically. On first launch, the launcher che
 
 The initial setup downloads several gigabytes and requires an internet connection and sufficient disk space. Later launches reuse the installed Ollama runtime and model. Oblivion also creates its `.env` configuration automatically and repairs missing or blank defaults in older configurations without overwriting custom settings. You can change `OBLIVION_CHAT_MODEL` if you want another local chat model.
 
+## Voice and live interaction
+
+Live voice is enabled by default. Oblivion listens through the selected microphone, transcribes speech locally with Faster-Whisper, and responds after hearing the wake phrase **"Oblivion"** or during the short follow-up conversation window after a response. The microphone can be disabled using the in-app control or by setting `OBLIVION_VOICE_ENABLED=false`.
+
+Spoken replies use **Kokoro**, a local neural text-to-speech engine. It does not call a paid speech API or send text to a speech-generation service. On first use, Oblivion downloads the Kokoro ONNX model and voice pack to:
+
+```text
+%LOCALAPPDATA%\\OblivionAI\\voice
+```
+
+The model and voice pack are kept locally for subsequent use and are not included in the application runtime download. An internet connection is required for this first download.
+
+The voice selector currently offers 14 feminine English voices:
+- American English: Heart (default), Nicole, Aoede, Kore, Sarah, Alloy, Nova, Jessica, River and Sky.
+- British English: Emma, Isabella, Alice and Lily.
+
+The **Test** button previews the selected voice. **Save voice** stores the selection and delivery preset in `.env`. Delivery presets adjust speech speed:
+- **Sultry:** 0.92x.
+- **Measured:** 1.00x.
+- **Crisp:** 1.08x.
+
+These presets currently adjust pacing only. They do not independently change pitch, resonance, breathiness or emotional expression. More detailed voice shaping and adaptive voice preferences are future work. The neural speech engine uses ONNX Runtime's CPU execution provider with a two-thread limit; its model session remains loaded between replies.
+
+Microphone audio is processed locally and transiently. The application does not write microphone recordings to disk. Voice recognition currently uses the Whisper `base` model with CPU int8 inference and two CPU threads. Wake-word detection is currently based on speech transcription, rather than a dedicated low-power wake-word chip/model. Recognition latency, noise handling and performance on the target PC still need real-world validation.
+
+## Personal settings
+
+The desktop interface includes a **Your name** field. Save a name to have Oblivion address you by it; clear the field to remove the configured name. This setting is stored as `OBLIVION_USER_NAME` in `.env`.
+
+Oblivion responds in English by default. It can follow a clearly established language change in the user's latest substantive message. Short greetings, isolated words and ambiguous snippets do not by themselves trigger a language switch. The language instruction is applied independently of the assistant's previous response language, to reduce accidental language drift.
+
+## Privacy and memory
+
 Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured.
+
+Screen observation is opt-in and OFF by default. When enabled, snapshots are captured only when analysis is due and are not saved to disk. Pause screen observation before opening sensitive content. Private-window exclusion is not implemented yet.
+
+## Current capabilities
+
+- Conversational desktop interface with a persistent Oblivion identity.
+- Optional configured user name.
+- Encrypted local conversation history, independent of the model provider.
+- Local Ollama chat and vision model support; optional OpenAI-compatible cloud endpoint.
+- Live microphone input, local Whisper transcription, wake-phrase activation and follow-up conversation windows.
+- Local Kokoro neural speech with 14 selectable feminine English voices, voice preview and saved delivery presets.
+- English-by-default response-language handling, with clear user language changes respected.
+- CPU, RAM, GPU and VRAM telemetry.
+- Windows foreground-app and fullscreen detection.
+- Opt-in screen snapshots, captured only when analysis is due.
+- Adaptive routing and protective suspension under high resource pressure.
+
+## Configuration reference
+
+The main settings are stored in the `.env` file beside the launcher.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `OBLIVION_OLLAMA_URL` | `http://127.0.0.1:11434` | Local Ollama service address |
+| `OBLIVION_OLLAMA_MODEL` | `qwen2.5vl:7b` | Legacy/default Ollama model setting |
+| `OBLIVION_CHAT_MODEL` | `qwen2.5vl:7b` | Active local chat model |
+| `OBLIVION_USER_NAME` | Empty | Optional name Oblivion uses to address you |
+| `OBLIVION_CLOUD_BASE_URL` | Empty | Optional OpenAI-compatible cloud endpoint |
+| `OBLIVION_CLOUD_MODEL` | Empty | Optional cloud model fallback |
+| `OBLIVION_CHAT_CLOUD_MODEL` | Empty | Optional cloud chat model |
+| `OBLIVION_CLOUD_API_KEY` | Empty | Optional cloud API key |
+| `OBLIVION_VOICE_ENABLED` | `true` | Enable live microphone interaction |
+| `OBLIVION_WHISPER_MODEL` | `base` | Local Whisper transcription model |
+| `OBLIVION_VOICE_THRESHOLD` | `450` | Microphone speech-detection threshold |
+| `OBLIVION_TTS_VOICE` | `af_heart` | Selected Kokoro voice ID |
+| `OBLIVION_VOICE_STYLE` | `sultry` | Speech pacing preset |
+
+Voice and name settings can be changed in the app; editing `.env` directly is also possible. Preserve your existing `.env` when updating the runtime.
 
 ## Source development
 
@@ -22,29 +95,25 @@ Requirements: Windows 10/11 and Python 3.11+.
 git clone https://github.com/Melody-Stryx/Oblivion-AI.git
 cd Oblivion-AI
 py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\\.venv\\Scripts\\Activate.ps1
 python -m pip install --upgrade pip
 pip install -e .
 Copy-Item .env.example .env
 python -m oblivion
 ```
 
-Run tests with `python -m unittest discover -s tests`.
+Run tests with:
 
-## Current capabilities
+```powershell
+python -m unittest discover -s tests -v
+```
 
-- Conversational desktop interface with a persistent Oblivion identity.
-- Encrypted local conversation history, independent of the model provider.
-- Local Ollama chat and vision model support; optional OpenAI-compatible cloud endpoint.
-- Opt-in live microphone input with local Whisper transcription, wake-word activation (\"Oblivion\"), short follow-up conversation windows, and spoken replies through the local Kokoro neural speech engine, with selectable feminine English voices, voice preview, and sultry/measured/crisp delivery presets. The first spoken reply downloads the model and voice pack; subsequent speech is generated locally. The model session stays warm between replies and uses a bounded two-thread CPU configuration.
-- Live audio is processed locally and transiently; microphone input is not written to disk. Live voice starts enabled by default, with an in-app switch and `OBLIVION_VOICE_ENABLED=false` override.
-- CPU, RAM, GPU and VRAM telemetry.
-- Windows foreground-app and fullscreen detection.
-- Opt-in screen snapshots, captured only when analysis is due. Images are not saved to disk.
-- Adaptive routing and protective suspension under high resource pressure.
+## Current limitations and roadmap
 
-## Current limitations
+This is an early companion foundation, not the finished autonomous system. Wake-word voice interaction is an initial implementation. Far-field noise handling, interruption/barge-in, natural multi-turn voice timing, detailed voice-character controls and adaptive learning of voice preferences remain future work. The current delivery presets change speed only.
 
-This is an early companion foundation, not the finished autonomous system. Wake-word voice interaction is an initial implementation. The speech model downloads on first use, CPU-based transcription is used to avoid fragile CUDA runtime dependencies, and recognition latency and resource impact still need validation on the target PC. Far-field noise handling, interruption/barge-in, fine-grained voice shaping and advanced conversational turn-taking remain future work. License details for Kokoro, ONNX Runtime, eSpeak NG and phonemizer are recorded in THIRD_PARTY_NOTICES.md. Proactive contextual behaviour, learned resource prediction, frame-time telemetry, application-specific game integrations, a character/avatar and independent model training are also not implemented yet.
+Proactive contextual behaviour, learned resource prediction, frame-time telemetry, application-specific game integrations, a character/avatar and independent model training are not implemented yet. A model request already in progress cannot be guaranteed to stop instantly if a game launches. Zero performance impact must be validated on the target PC.
 
-Screen observation is OFF by default. Pause it before opening sensitive content. Private-window exclusion is not implemented yet. A model request already in progress cannot be guaranteed to stop instantly if a game launches. Zero performance impact must be validated on the target PC.
+## Third-party licenses
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for notices covering Kokoro, Kokoro-ONNX, ONNX Runtime, eSpeak NG and phonemizer. The Kokoro model and voice pack are downloaded separately on first use. Check the upstream model and dependency licenses before redistributing model files or modified application bundles.
