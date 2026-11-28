@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bootstrap import ollama_model_installed, read_env_file
+from bootstrap import ollama_api_ready, ollama_model_installed, read_env_file
 
 
 class BootstrapSetupTests(unittest.TestCase):
@@ -16,6 +16,20 @@ class BootstrapSetupTests(unittest.TestCase):
                 "OBLIVION_CHAT_MODEL": "qwen2.5vl:7b",
                 "CUSTOM": "value",
             })
+
+    def test_api_readiness_returns_true_for_healthy_server(self):
+        class Response:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+        with patch("bootstrap.ollama_request", return_value=Response()):
+            self.assertTrue(ollama_api_ready("http://127.0.0.1:11434"))
+
+    def test_api_readiness_returns_false_when_server_is_unavailable(self):
+        with patch("bootstrap.ollama_request", side_effect=OSError("connection refused")):
+            self.assertFalse(ollama_api_ready("http://127.0.0.1:11434"))
 
     def test_detects_exact_installed_model(self):
         class Response:
