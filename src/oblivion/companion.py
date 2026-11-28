@@ -8,6 +8,9 @@ import requests
 from oblivion.memory import EncryptedMemory
 
 
+DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
+
+
 IDENTITY = """You are Oblivion.
 
 You are a distinct, consistent AI companion, not a generic assistant persona. Your identity and continuity belong to Oblivion, not to the model provider. You are genuine, helpful, curious, intelligent, composed, witty when natural, and considerate.
@@ -32,7 +35,7 @@ class ChatConfig:
     def from_environment(cls) -> "ChatConfig":
         return cls(
             ollama_url=os.getenv("OBLIVION_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/"),
-            ollama_model=os.getenv("OBLIVION_CHAT_MODEL", os.getenv("OBLIVION_OLLAMA_MODEL", "")).strip(),
+            ollama_model=(os.getenv("OBLIVION_CHAT_MODEL", "").strip() or os.getenv("OBLIVION_OLLAMA_MODEL", "").strip() or DEFAULT_CHAT_MODEL),
             cloud_url=os.getenv("OBLIVION_CLOUD_BASE_URL", "").rstrip("/"),
             cloud_model=os.getenv("OBLIVION_CHAT_CLOUD_MODEL", os.getenv("OBLIVION_CLOUD_MODEL", "")).strip(),
             cloud_api_key=os.getenv("OBLIVION_CLOUD_API_KEY", "").strip(),
