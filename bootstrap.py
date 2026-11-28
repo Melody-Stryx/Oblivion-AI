@@ -358,6 +358,12 @@ class Launcher:
                     lines.append(f"{key}={value}")
             config_file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
+            settings = read_env_file(config_file)
+            ollama_url = settings.get("OBLIVION_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+            chat_model = settings.get("OBLIVION_CHAT_MODEL") or settings.get("OBLIVION_OLLAMA_MODEL") or DEFAULT_CHAT_MODEL
+            ensure_ollama_server(ollama_url, self.post)
+            pull_ollama_model(ollama_url, chat_model, self.post)
+
             self.post("status", "Starting Oblivion…")
             self.post("launch", str(app_path))
         except (urllib.error.URLError, TimeoutError) as exc:
