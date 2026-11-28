@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass
 
 import requests
+from langdetect import detect_langs, LangDetectException
 
 from oblivion.memory import EncryptedMemory
 
@@ -58,6 +59,23 @@ class ChatConfig:
         return bool(self.cloud_url and self.cloud_model and self.cloud_api_key)
 
 
+def response_language_instruction(user_text: str) -> str:
+    """Choose a language for this turn without letting assistant history steer it."""
+    text = user_text.strip()
+    # Very short messages, greetings and isolated words retain the established default.
+    if len(text) < 24 or len(text.split()) < 4:
+        return "Respond in English only."
+    try:
+        candidates = detect_langs(text)
+    except LangDetectException:
+        candidates = []
+    if candidates and candidates[0].prob >= 0.85:
+        language = candidates[0].lang
+        if language != "en":
+            return f"Respond only in {language}. Do not use Spanish or any other language unless it is the user's language."
+    return "Respond in English only."
+
+
 class Companion:
     def __init__(self, config: ChatConfig, memory: EncryptedMemory) -> None:
         self.config = config
@@ -70,6 +88,9 @@ class Companion:
         history = self.memory.recent_turns(18)
         messages = [{"role": "system", "content": IDENTITY}]
         messages.extend(history)
+        # Put the current-turn language constraint after history so stale assistant
+        # replies cannot drag the model back into a previous language.
+        messages.append({"role": "system", "content": response_language_instruction(text)})
         messages.append({"role": "user", "content": text})
 
         if route == "local":
