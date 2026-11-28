@@ -136,6 +136,9 @@ class OblivionWindow(QMainWindow):
         message = self.chat_input.text().strip()
         if not message or self.chat_busy:
             return
+        if self.analysis_thread and self.analysis_thread.isRunning():
+            self.status.setText("I'll wait for the current observation to finish before starting another model request.")
+            return
         if not self.companion:
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(self.memory_error)}")
             return
@@ -208,7 +211,7 @@ class OblivionWindow(QMainWindow):
         self.foreground.setText(f"Foreground: {snapshot.foreground_process}"
                                 + (f" | {title}" if title else "")
                                 + (" | GAME/FULLSCREEN" if snapshot.game_like else ""))
-        if not self.observing or (self.analysis_thread and self.analysis_thread.isRunning()):
+        if not self.observing or self.chat_busy or (self.analysis_thread and self.analysis_thread.isRunning()):
             return
         decision = self.resources.decide(snapshot, cloud_available=self.config.cloud_available,
                                          normal_interval=self.normal_interval, game_interval=self.game_interval,
