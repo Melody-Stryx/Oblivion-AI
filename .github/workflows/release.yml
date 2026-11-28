@@ -1,4 +1,4 @@
-name: Build and publish Oblivion
+name: Build and publish Oblivion runtime
 
 on:
   push:
@@ -25,7 +25,7 @@ jobs:
       - name: Run test suite
         run: python -m unittest discover -s tests -v
 
-  build:
+  build-runtime:
     if: github.event_name != 'pull_request'
     needs: test
     runs-on: windows-latest
@@ -36,31 +36,25 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install build dependencies
+      - name: Install runtime dependencies
         run: |
           python -m pip install --upgrade pip
           pip install .
           pip install pyinstaller
-      - name: Build runtime application
-        run: |
-          pyinstaller --noconfirm --clean --windowed --onedir --name OblivionRuntime --paths src --collect-all PySide6 --collect-all mss --collect-all PIL --collect-all psutil --collect-all pynvml --collect-all dotenv --collect-all requests --collect-all keyring --collect-all cryptography src/oblivion/__main__.py
-      - name: Package runtime
+      - name: Build Oblivion runtime
+        run: pyinstaller --noconfirm --clean --windowed --onedir --name OblivionRuntime --paths src --collect-all PySide6 --collect-all mss --collect-all PIL --collect-all psutil --collect-all pynvml --collect-all dotenv --collect-all requests --collect-all keyring --collect-all cryptography src/oblivion/__main__.py
+      - name: Package runtime files
         shell: pwsh
         run: Compress-Archive -Path "dist/OblivionRuntime/*" -DestinationPath "Oblivion-runtime.zip" -CompressionLevel Optimal
-      - name: Build self-updating launcher
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name Oblivion bootstrap.py
-      - name: Publish latest release
+      - name: Publish runtime update
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.6
+          tag_name: runtime-${{ github.run_number }}-${{ github.sha }}
           target_commitish: ${{ github.sha }}
-          name: Oblivion v0.2.6
+          name: Oblivion runtime update ${{ github.run_number }}
           make_latest: true
           body: |
-            Oblivion v0.2.6 keeps conversation language consistent and defaults to English unless the user clearly chooses another language.
-            persistent Oblivion identity, encrypted local conversation history, automatic Ollama installation, resilient service startup and model provisioning,
-            and a Windows conversation interface. Voice and proactive awareness
-            remain in development.
-          files: |
-            dist/Oblivion.exe
-            Oblivion-runtime.zip
+            Automatically built from main commit ${{ github.sha }}.
+
+            This release contains runtime files only. The permanent Oblivion.exe launcher is not rebuilt or replaced. Existing launchers detect this release and update _OblivionRuntime on startup.
+          files: Oblivion-runtime.zip
