@@ -113,8 +113,6 @@ class OblivionWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(1000)
-
-        # Prime psutil's CPU sampler so the first displayed value is meaningful.
         self.resources.snapshot()
 
     def on_observation_permission_changed(self, enabled: bool) -> None:
@@ -219,10 +217,8 @@ class OblivionWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self.observing = False
         if self.worker and self.worker.isRunning():
-            if not self._close_pending:
-                self._close_pending = True
-                self.status.setText("Finishing the current request before closing…")
-                self.worker.finished.connect(self.close)
+            self._close_pending = True
+            self.status.setText("Finishing the current request before closing…")
             event.ignore()
             return
         event.accept()
