@@ -36,6 +36,8 @@ Run tests with `python -m unittest discover -s tests`.
 - Conversational desktop interface with a persistent Oblivion identity.
 - Encrypted local conversation history, independent of the model provider.
 - Local Ollama chat and vision model support; optional OpenAI-compatible cloud endpoint.
+- Opt-in live microphone input with local Whisper transcription, wake-word activation (\"Oblivion\"), short follow-up conversation windows, and spoken replies through Windows speech voices.
+- Live audio is processed locally and transiently; microphone input is not written to disk. Voice remains off until explicitly enabled.
 - CPU, RAM, GPU and VRAM telemetry.
 - Windows foreground-app and fullscreen detection.
 - Opt-in screen snapshots, captured only when analysis is due. Images are not saved to disk.
@@ -43,6 +45,6 @@ Run tests with `python -m unittest discover -s tests`.
 
 ## Current limitations
 
-This is an early companion foundation, not the finished autonomous system. Voice, always-on listening, proactive contextual behaviour, learned resource prediction, frame-time telemetry, application-specific game integrations, a character/avatar and independent model training are not implemented yet.
+This is an early companion foundation, not the finished autonomous system. Wake-word voice interaction is an initial implementation. The speech model downloads on first use, CPU-based transcription is used to avoid fragile CUDA runtime dependencies, and recognition latency and resource impact still need validation on the target PC. Far-field noise handling, interruption/barge-in, configurable voice selection and advanced conversational turn-taking remain future work. Proactive contextual behaviour, learned resource prediction, frame-time telemetry, application-specific game integrations, a character/avatar and independent model training are also not implemented yet.
 
 Screen observation is OFF by default. Pause it before opening sensitive content. Private-window exclusion is not implemented yet. A model request already in progress cannot be guaranteed to stop instantly if a game launches. Zero performance impact must be validated on the target PC.
