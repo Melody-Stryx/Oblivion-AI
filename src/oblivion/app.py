@@ -144,7 +144,7 @@ class OblivionWindow(QMainWindow):
         self.installed_voices = available_speech_voices()
         for voice_id, voice_name in self.installed_voices:
             self.voice_choice.addItem(voice_name, voice_id)
-        saved_voice = os.getenv("OBLIVION_TTS_VOICE", os.getenv("OBLIVION_SPEECH_VOICE", "af_bella"))
+        saved_voice = os.getenv("OBLIVION_TTS_VOICE", os.getenv("OBLIVION_SPEECH_VOICE", "af_heart"))
         saved_index = self.voice_choice.findData(saved_voice)
         self.voice_choice.setCurrentIndex(saved_index if saved_index >= 0 else 0)
         voice_row.addWidget(self.voice_choice, 1)
@@ -256,7 +256,7 @@ class OblivionWindow(QMainWindow):
         try:
             if not env_path.exists():
                 env_path.touch()
-            set_key(str(env_path), "OBLIVION_TTS_VOICE", self.voice_choice.currentData() or "af_bella")
+            set_key(str(env_path), "OBLIVION_TTS_VOICE", self.voice_choice.currentData() or "af_heart")
             set_key(str(env_path), "OBLIVION_VOICE_STYLE", self.voice_style.currentData() or "sultry")
             self.status.setText(f"Voice saved: {self.voice_choice.currentText()} ({self.voice_style.currentText()} delivery).")
         except Exception as exc:
