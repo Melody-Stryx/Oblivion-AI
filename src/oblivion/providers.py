@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import base64
+import os
+from dataclasses import dataclass
+
+import requests
+
+
+@dataclass(frozen=True)
+class ProviderConfig:
+    ollama_url: str
+    ollama_model: str
+    cloud_base_url: str
+    cloud_model: str
+    cloud_api_key: str
+
+    @classmethod
+    def from_environment(cls) -> "ProviderConfig":
+        return cls(
+            ollama_url=os.getenv("OBLIVION_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/"),
+            ollama_model=os.getenv("OBLIVION_OLLAMA_MODEL", "").strip(),
+            cloud_base_url=os.getenv("OBLIVION_CLOUD_BASE_URL", "").rstrip("/"),
+            cloud_model=os.getenv("OBLIVION_CLOUD_MODEL", "").strip(),
+            cloud_api_key=os.getenv("OBLIVION_CLOUD_API_KEY", "").strip(),
+        )
+
+    @property
+    def local_available(self) -> bool:
+        return bool(self.ollama_model)
+
+    @property
+    def cloud_available(self) -> bool:
+        return bool(self.cloud_base_url and self.cloud_model and self.cloud_api_key)
+
+
+class ModelRouter:
+    def __init__(self, config: ProviderConfig) -> None:
+        self.config = config
+
+    def analyse(self, image_bytes: bytes, prompt: str, mode: str) -> str:
+        if mode == "local":
+            return self._ollama(image_bytes, prompt)
+        if mode == "cloud":
+            if not self.config.cloud_available:
+                raise RuntimeError("Remote inference is not configured.")
+            return self._cloud(image_bytes, prompt)
+        raise RuntimeError(f"Unsupported inference mode: {mode}")
+
+    def _ollama(self, image_bytes: bytes, prompt: str) -> str:
+        if not self.config.local_available:
+            raise RuntimeError(
+                "No local model configured. Set OBLIVION_OLLAMA_MODEL to a vision-capable Ollama model."
+            )
+        payload = {
+            "model": self.config.ollama_model,
+            "messages": [{
+                "role": "user",
+                "content": prompt,
+                "images": [base64.b64encode(image_bytes).decode("ascii")],
+            }],
+            "stream": False,
+            "keep_alive": "30s",
+            "options": {"num_predict": 180},
+        }
+        response = requests.post(
+            f"{self.config.ollama_url}/api/chat",
+            json=payload,
+            timeout=(3, 45),
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data.get("message", {}).get("content", "").strip() or "The model returned no text."
+
+    def _cloud(self, image_bytes: bytes, prompt: str) -> str:
+        endpoint = self.config.cloud_base_url
+        if not endpoint.endswith("/chat/completions"):
+            endpoint += "/chat/completions"
+        encoded = base64.b64encode(image_bytes).decode("ascii")
+        payload = {
+            "model": self.config.cloud_model,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {
+                        "url": f"data:image/jpeg;base64,{encoded}"
+                    }},
+                ],
+            }],
+            "max_tokens": 220,
+            "stream": False,
+        }
+        response = requests.post(
+            endpoint,
+            headers={"Authorization": f"Bearer {self.config.cloud_api_key}"},
+            json=payload,
+            timeout=(5, 35),
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data["choices"][0]["message"]["content"].strip()
