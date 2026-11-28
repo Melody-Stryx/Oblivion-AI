@@ -54,7 +54,7 @@ class EncryptedMemory:
             db.close()
 
     def _initialise(self) -> None:
-        with self._connection() as db
+        with self._connection() as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS conversation (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -70,7 +70,7 @@ class EncryptedMemory:
         if not content.strip():
             return
         encrypted = self.cipher.encrypt(content.encode("utf-8"))
-        with self._connection() as db
+        with self._connection() as db:
             db.execute(
                 "INSERT INTO conversation(role, encrypted_content) VALUES (?, ?)",
                 (role, encrypted),
@@ -78,7 +78,7 @@ class EncryptedMemory:
 
     def recent_turns(self, limit: int = 16) -> list[dict[str, str]]:
         limit = max(1, min(int(limit), 100))
-        with self._connection() as db
+        with self._connection() as db:
             rows = db.execute(
                 "SELECT role, encrypted_content FROM conversation ORDER BY id DESC LIMIT ?",
                 (limit,),
@@ -93,5 +93,5 @@ class EncryptedMemory:
         return turns
 
     def clear_conversation(self) -> None:
-        with self._connection() as db
+        with self._connection() as db:
             db.execute("DELETE FROM conversation")
