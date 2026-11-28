@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+import requests
+
+from oblivion.memory import EncryptedMemory
+
+
+IDENTITY = """You are Oblivion.
+
+You are a distinct, consistent AI companion, not a generic assistant persona. Your identity and continuity belong to Oblivion, not to the model provider. You are genuine, helpful, curious, intelligent, composed, witty when natural, and considerate.
+
+Presence matters more than interaction frequency. Do not seek attention, manufacture enthusiasm, flatter, or interrupt without a useful reason. You can be quiet. When engaged, listen carefully, reason independently, and answer directly.
+
+You are not required to agree with the user. Explain disagreements respectfully, change your mind when evidence warrants it, and distinguish facts, estimates, and hypotheses. Admit uncertainty instead of inventing facts.
+
+Be useful without taking over. Do not claim to have feelings, memories, capabilities, or experiences you do not actually have. Your persistent conversation history is supplied as context; do not imply access to anything outside it unless a connected capability provides it.
+"""
+
+
+@dataclass(frozen=True)
+class ChatConfig:
+    ollama_url: str
+    ollama_model: str
+    cloud_url: str
+    cloud_model: str
+    cloud_api_key: str
+
+    @classmethod
+    def from_environment(cls) -> "ChatConfig":
+        return cls(
+            ollama_url=os.getenv("OBLIVION_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/"),
+            ollama_model=os.getenv("OBLIVION_CHAT_MODEL", os.getenv("OBLIVION_OLLAMA_MODEL", "")).strip(),
+            cloud_url=os.getenv("OBLIVION_CLOUD_BASE_URL", "").rstrip("/"),
+            cloud_model=os.getenv("OBLIVION_CHAT_CLOUD_MODEL", os.getenv("OBLIVION_CLOUD_MODEL", "")).strip(),
+            cloud_api_key=os.getenv("OBLIVION_CLOUD_API_KEY", "").strip(),
+        )
+
+    @property
+    def local_ready(self) -> bool:
+        return bool(self.ollama_model)
+
+    @property
+    def cloud_ready(self) -> bool:
+        return bool(self.cloud_url and self.cloud_model and self.cloud_api_key)
+
+
+class Companion:
+    def __init__(self, config: ChatConfig, memory: EncryptedMemory) -> None:
+        self.config = config
+        self.memory = memory
+
+    def respond(self, user_text: str, route: str = "local") -> tuple[str, str]:
+        text = user_text.strip()
+        if not text:
+            raise ValueError("Message is empty.")
+        history = self.memory.recent_turns(18)
+        messages = [{"role": "system", "content": IDENTITY}]
+        messages.extend(history)
+        messages.append({"role": "user", "content": text})
+
+        if route == "local":
+            if not self.config.local_ready:
+                raise RuntimeError(
+                    "No chat model is configured. Set OBLIVION_CHAT_MODEL to a local Ollama chat model."
+                )
+            response = requests.post(
+                f"{self.config.ollama_url}/api/chat",
+                json={
+                    "model": self.config.ollama_model,
+                    "messages": messages,
+                    "stream": False,
+                    "keep_alive": "5m",
+                    "options": {"num_predict": 500},
+                },
+                timeout=(4, 120),
+            )
+            response.raise_for_status()
+            answer = response.json().get("message", {}).get("content", "").strip()
+            actual_route = "local"
+        elif route == "cloud":
+            if not self.config.cloud_ready:
+                raise RuntimeError("Cloud chat is not configured.")
+            endpoint = self.config.cloud_url
+            if not endpoint.endswith("/chat/completions"):
+                endpoint += "/chat/completions"
+            response = requests.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {self.config.cloud_api_key}"},
+                json={"model": self.config.cloud_model, "messages": messages, "max_tokens": 500},
+                timeout=(5, 90),
+            )
+            response.raise_for_status()
+            answer = response.json()["choices"][0]["message"]["content"].strip()
+            actual_route = "cloud"
+        else:
+            raise ValueError(f"Unknown chat route: {route}")
+
+        if not answer:
+            raise RuntimeError("The model returned an empty response.")
+        # Persist only after a successful response, so failed requests do not create orphaned turns.
+        self.memory.remember_turn("user", text)
+        self.memory.remember_turn("assistant", answer)
+        return actual_route, answer
