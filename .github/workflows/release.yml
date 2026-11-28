@@ -49,13 +49,13 @@ jobs:
       - name: Publish latest release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.0
+          tag_name: v0.2.1
           target_commitish: ${{ github.sha }}
-          name: Oblivion v0.2.0
+          name: Oblivion v0.2.1
           make_latest: true
           body: |
-            Oblivion v0.2.0 adds its first conversational companion foundation:
-            persistent Oblivion identity, encrypted local conversation history,
+            Oblivion v0.2.1 adds its first conversational companion foundation:
+            persistent Oblivion identity, encrypted local conversation history, automatic local chat model configuration,
             and a Windows conversation interface. Voice and proactive awareness
             remain in development.
           files: |
