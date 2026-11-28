@@ -14,11 +14,9 @@ dependencies = [
   "mss>=9.0",
   "Pillow>=10.0",
   "requests>=2.31",
-  "python-dotenv>=1.0"
+  "python-dotenv>=1.0",
+  "nvidia-ml-py>=12.0"
 ]
-
-[project.optional-dependencies]
-nvidia = ["nvidia-ml-py>=12.0"]
 
 [project.scripts]
 oblivion = "oblivion.app:main"
