@@ -16,7 +16,9 @@ from oblivion.providers import ModelRouter, ProviderConfig
 from oblivion.resource_manager import ResourceManager
 
 PROMPT = ("You are Oblivion, a concise real-time desktop companion. Describe only useful, clearly visible context. "
-          "Point out an actionable detail or potential issue if apparent. Do not invent details. Keep under 100 words.")
+          "Never infer a network failure, app identity, cause, or system state from appearance alone. "
+          "Do not repeat an error as a diagnosis. Separate visible evidence from uncertainty. "
+          "Point out an actionable detail only when it is genuinely apparent. Keep under 80 words.")
 
 
 class AnalysisThread(QThread):
@@ -65,6 +67,7 @@ class OblivionWindow(QMainWindow):
         self.chat_busy = False
         self.pending_message = None
         self.analysis_retry_after = 0.0
+        self.analysis_failure_count = 0
         self.last_analysis_error = ""
         self.memory_error = ""
         try:
@@ -258,6 +261,7 @@ class OblivionWindow(QMainWindow):
 
     def on_analysis(self, mode, result):
         self.analysis_retry_after = 0.0
+        self.analysis_failure_count = 0
         self.last_analysis_error = ""
         self.output.append(f"[{time.strftime('%H:%M:%S')}] [{mode.upper()}] {self._html(result)}")
 
@@ -265,7 +269,8 @@ class OblivionWindow(QMainWindow):
         if message != self.last_analysis_error:
             self.output.append(f"[{time.strftime('%H:%M:%S')}] [ERROR] {self._html(message)}")
         self.last_analysis_error = message
-        delay = 30.0 if self.analysis_retry_after <= time.monotonic() else min(120.0, (self.analysis_retry_after - time.monotonic()) * 2)
+        self.analysis_failure_count += 1
+        delay = min(120.0, 30.0 * (2 ** min(self.analysis_failure_count - 1, 2)))
         self.analysis_retry_after = time.monotonic() + delay
         self.status.setText(f"Screen analysis paused for {int(delay)} seconds after a model timeout. Chat remains available.")
 
