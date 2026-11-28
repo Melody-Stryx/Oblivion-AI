@@ -13,7 +13,6 @@ VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/mode
 # selectable list feminine so Oblivion's established voice identity remains
 # consistent while allowing different accents and vocal characters.
 FEMALE_VOICES = [
-    ("af_bella", "Bella · American English"),
     ("af_heart", "Heart · American English"),
     ("af_nicole", "Nicole · American English"),
     ("af_aoede", "Aoede · American English"),
@@ -106,7 +105,14 @@ def get_voice_engine(status):
         session = ort.InferenceSession(
             str(model_path), sess_options=options, providers=["CPUExecutionProvider"]
         )
-        _ENGINE = Kokoro.from_session(session, str(voices_path))
+        _ENGINE = Kokoro.__new__(Kokoro)
+        _ENGINE._setup(
+            session=session,
+            model_path=str(model_path),
+            voices_path=str(voices_path),
+            espeak_config=None,
+            vocab_config=None,
+        )
         return _ENGINE
 
 
