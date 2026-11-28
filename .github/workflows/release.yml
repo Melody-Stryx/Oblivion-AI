@@ -3,6 +3,9 @@ name: Build and publish Oblivion runtime
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
   pull_request:
     branches: [main]
   workflow_dispatch:
