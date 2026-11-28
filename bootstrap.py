@@ -70,7 +70,7 @@ def normalize_ollama_url(value: str) -> str:
             or parsed.query
             or parsed.fragment
             or (port is not None and not 1 <= port <= 65535)
-            or any(character in candidate for character in "\\r\\n\\t")
+            or any(character in candidate for character in "\r\n\t")
         ):
             raise ValueError("Invalid Ollama URL")
         return candidate.rstrip("/")
@@ -90,7 +90,7 @@ def persist_ollama_url(path: Path, url: str) -> None:
             break
     if not replaced:
         lines.append(f"OBLIVION_OLLAMA_URL={url}")
-    path.write_text("\\n".join(lines).rstrip() + "\\n", encoding="utf-8")
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
 
 def ollama_request(base_url: str, endpoint: str, payload: dict | None = None, timeout: int = 20):
