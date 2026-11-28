@@ -14,6 +14,7 @@ from oblivion.companion import ChatConfig, Companion
 from oblivion.memory import EncryptedMemory
 from oblivion.providers import ModelRouter, ProviderConfig
 from oblivion.resource_manager import ResourceManager
+from oblivion.voice import SpeechOutputThread, VoiceListener
 
 PROMPT = ("You are Oblivion, a concise real-time desktop companion. Describe only useful, clearly visible context. "
           "Never infer a network failure, app identity, cause, or system state from appearance alone. "
@@ -64,6 +65,9 @@ class OblivionWindow(QMainWindow):
         self.chat_config = ChatConfig.from_environment()
         self.chat_thread = None
         self.analysis_thread = None
+        self.voice_listener = None
+        self.speech_thread = None
+        self.voice_enabled = False
         self.chat_busy = False
         self.pending_message = None
         self.analysis_retry_after = 0.0
@@ -127,6 +131,11 @@ class OblivionWindow(QMainWindow):
         chat_row.addWidget(self.send_button)
         layout.addLayout(chat_row)
 
+        self.voice_toggle = QCheckBox("Enable live voice (local microphone and spoken replies)")
+        self.voice_toggle.setChecked(False)
+        self.voice_toggle.toggled.connect(self.toggle_voice)
+        layout.addWidget(self.voice_toggle)
+
         self.observe_toggle = QCheckBox("Enable screen observation (screenshots analysed only when enabled)")
         self.observe_toggle.setChecked(False)
         self.observe_toggle.toggled.connect(self.on_observation_permission_changed)
@@ -148,6 +157,49 @@ class OblivionWindow(QMainWindow):
         self.timer.timeout.connect(self.refresh)
         self.timer.start(1000)
         self.resources.snapshot()
+
+    def toggle_voice(self, enabled):
+        self.voice_enabled = enabled
+        if enabled:
+            self.voice_listener = VoiceListener()
+            self.voice_listener.transcript.connect(self.on_voice_transcript)
+            self.voice_listener.status.connect(self.status.setText)
+            self.voice_listener.failed.connect(self.on_voice_error)
+            self.voice_listener.finished.connect(self.on_voice_listener_finished)
+            self.voice_listener.start()
+            self.status.setText("Starting local microphone and speech recognition…")
+        else:
+            if self.voice_listener and self.voice_listener.isRunning():
+                self.voice_listener.stop()
+                self.status.setText("Stopping microphone…")
+            else:
+                self.status.setText("Live voice is off.")
+
+    def on_voice_transcript(self, message):
+        if not self.voice_enabled or self.chat_busy or self.pending_message is not None:
+            return
+        self.chat_input.setText(message)
+        self.send_message()
+
+    def on_voice_error(self, message):
+        self.status.setText(message)
+        self.chat_output.append(f"<b>Voice:</b> {self._html(message)}")
+
+    def on_voice_listener_finished(self):
+        if not self.voice_enabled and self.voice_listener:
+            self.voice_listener.deleteLater()
+            self.voice_listener = None
+        if self._close_pending:
+            self.close()
+
+    def on_speech_finished(self):
+        if self.speech_thread:
+            self.speech_thread.deleteLater()
+            self.speech_thread = None
+        if self.voice_enabled and self.voice_listener and self.voice_listener.isRunning():
+            self.voice_listener.resume()
+        if self._close_pending:
+            self.close()
 
     def save_user_name(self):
         name = self.name_input.text().strip()
@@ -199,6 +251,8 @@ class OblivionWindow(QMainWindow):
         else:
             route = "local" if self.chat_config.local_ready else ("cloud" if self.chat_config.cloud_ready else "local")
         self.chat_busy = True
+        if self.voice_listener and self.voice_listener.isRunning():
+            self.voice_listener.pause()
         self.send_button.setEnabled(False)
         self.chat_input.setEnabled(False)
         self.status.setText(f"Thinking ({route.upper()})…")
@@ -211,6 +265,11 @@ class OblivionWindow(QMainWindow):
     def on_chat_response(self, route, answer):
         self.chat_output.append(f"<b>Oblivion:</b> {self._html(answer)}")
         self.status.setText(f"Here. Last response used {route.upper()} inference.")
+        if self.voice_enabled:
+            self.speech_thread = SpeechOutputThread(answer)
+            self.speech_thread.completed.connect(self.on_speech_finished)
+            self.speech_thread.failed.connect(self.on_voice_error)
+            self.speech_thread.start()
 
     def on_chat_error(self, message):
         self.chat_output.append(f"<b>Oblivion:</b> I couldn't complete that request. {self._html(message)}")
@@ -224,6 +283,8 @@ class OblivionWindow(QMainWindow):
         if self.chat_thread:
             self.chat_thread.deleteLater()
             self.chat_thread = None
+        if self.voice_enabled and self.voice_listener and self.voice_listener.isRunning() and not (self.speech_thread and self.speech_thread.isRunning()):
+            self.voice_listener.resume()
         if self._close_pending:
             self.close()
 
@@ -321,7 +382,10 @@ class OblivionWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.observing = False
-        active = [thread for thread in (self.chat_thread, self.analysis_thread) if thread and thread.isRunning()]
+        self.voice_enabled = False
+        if self.voice_listener and self.voice_listener.isRunning():
+            self.voice_listener.stop()
+        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.voice_listener, self.speech_thread) if thread and thread.isRunning()]
         if active:
             self._close_pending = True
             self.status.setText("Finishing active requests before closing…")
