@@ -87,32 +87,36 @@ _ENGINE_LOCK = threading.Lock()
 
 
 def get_voice_engine(status):
-    """Keep the local ONNX session warm between replies, with bounded CPU use."""
+    """Initialise Kokoro through its public API and keep it warm between replies."""
     global _ENGINE
     with _ENGINE_LOCK:
         if _ENGINE is not None:
             return _ENGINE
+
         import onnxruntime as ort
         from kokoro_onnx import Kokoro
 
         model_path, voices_path = ensure_voice_assets(status)
-        status.emit("Loading Oblivion's neural voice for the first time…")
+        status.emit("Initialising ONNX voice model…")
+
+        # Keep inference bounded and avoid the most aggressive graph rewrite
+        # pass during first-run initialisation. This is a conservative CPU
+        # configuration for a companion that must leave the desktop responsive.
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
         options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+
         session = ort.InferenceSession(
-            str(model_path), sess_options=options, providers=["CPUExecutionProvider"]
+            str(model_path),
+            sess_options=options,
+            providers=["CPUExecutionProvider"],
         )
-        _ENGINE = Kokoro.__new__(Kokoro)
-        _ENGINE._setup(
-            session=session,
-            model_path=str(model_path),
-            voices_path=str(voices_path),
-            espeak_config=None,
-            vocab_config=None,
-        )
+        status.emit("Preparing voice embeddings and pronunciation…")
+        engine = Kokoro.from_session(session, str(voices_path))
+        status.emit("Neural voice ready.")
+        _ENGINE = engine
         return _ENGINE
 
 
