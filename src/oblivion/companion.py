@@ -39,6 +39,7 @@ class ChatConfig:
     cloud_url: str
     cloud_model: str
     cloud_api_key: str
+    user_name: str
 
     @classmethod
     def from_environment(cls) -> "ChatConfig":
@@ -48,6 +49,7 @@ class ChatConfig:
             cloud_url=os.getenv("OBLIVION_CLOUD_BASE_URL", "").rstrip("/"),
             cloud_model=os.getenv("OBLIVION_CHAT_CLOUD_MODEL", os.getenv("OBLIVION_CLOUD_MODEL", "")).strip(),
             cloud_api_key=os.getenv("OBLIVION_CLOUD_API_KEY", "").strip(),
+            user_name=os.getenv("OBLIVION_USER_NAME", "").strip(),
         )
 
     @property
