@@ -1,4 +1,9 @@
+import sys
+import types
 import unittest
+from unittest.mock import Mock, patch
+
+import oblivion.voice as voice
 
 from oblivion.voice import available_speech_voices, voice_speed
 
@@ -14,6 +19,34 @@ class VoiceConfigurationTests(unittest.TestCase):
     def test_voice_delivery_presets_change_speed(self):
         self.assertLess(voice_speed("sultry"), voice_speed("measured"))
         self.assertGreater(voice_speed("crisp"), voice_speed("measured"))
+
+
+    def test_engine_uses_supported_kokoro_factory_and_basic_optimisation(self):
+        session = object()
+        engine = object()
+        options = types.SimpleNamespace()
+        ort = types.SimpleNamespace(
+            SessionOptions=Mock(return_value=options),
+            ExecutionMode=types.SimpleNamespace(ORT_SEQUENTIAL="sequential"),
+            GraphOptimizationLevel=types.SimpleNamespace(ORT_ENABLE_BASIC="basic"),
+            InferenceSession=Mock(return_value=session),
+        )
+        kokoro = types.SimpleNamespace(from_session=Mock(return_value=engine))
+        status = types.SimpleNamespace(emit=Mock())
+
+        with patch.dict(sys.modules, {
+            "onnxruntime": ort,
+            "kokoro_onnx": kokoro,
+        }), patch.object(voice, "ensure_voice_assets", return_value=("model.onnx", "voices.bin")), patch.object(voice, "_ENGINE", None):
+            result = voice.get_voice_engine(status)
+
+        self.assertIs(result, engine)
+        self.assertEqual(options.intra_op_num_threads, 2)
+        self.assertEqual(options.inter_op_num_threads, 1)
+        self.assertEqual(options.execution_mode, "sequential")
+        self.assertEqual(options.graph_optimization_level, "basic")
+        kokoro.from_session.assert_called_once_with(session, "voices.bin")
+        self.assertIn("Neural voice ready.", [call.args[0] for call in status.emit.call_args_list])
 
 
 if __name__ == "__main__":
