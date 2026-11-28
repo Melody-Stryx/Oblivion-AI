@@ -3,8 +3,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cryptography.fernet import Fernet
-
 from oblivion.memory import EncryptedMemory
 
 
@@ -39,7 +37,7 @@ class EncryptedMemoryTests(unittest.TestCase):
                 path = Path(folder) / "memory.sqlite3"
                 memory = EncryptedMemory(path)
                 memory.remember_turn("user", "this should be encrypted")
-                with memory._connect() as db:
+                with memory._connection() as db:
                     blob = db.execute("SELECT encrypted_content FROM conversation").fetchone()[0]
                 self.assertNotIn(b"this should be encrypted", blob)
 
