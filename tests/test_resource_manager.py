@@ -1,0 +1,55 @@
+import unittest
+
+from oblivion.resource_manager import ResourceManager, ResourceSnapshot
+
+
+def snapshot(**overrides):
+    values = {
+        "cpu_percent": 20.0,
+        "ram_percent": 40.0,
+        "ram_available_gb": 30.0,
+        "gpu_util_percent": 15.0,
+        "gpu_memory_percent": 20.0,
+        "foreground_process": "explorer.exe",
+        "foreground_title": "Desktop",
+        "fullscreen": False,
+        "game_like": False,
+    }
+    values.update(overrides)
+    return ResourceSnapshot(**values)
+
+
+class ResourcePolicyTests(unittest.TestCase):
+    def test_idle_machine_uses_local_model(self):
+        decision = ResourceManager.decide(snapshot(), cloud_available=False)
+        self.assertEqual(decision.mode, "local")
+        self.assertLessEqual(decision.analysis_cooldown, 4.0)
+
+    def test_game_never_uses_local_model(self):
+        decision = ResourceManager.decide(
+            snapshot(game_like=True), cloud_available=False
+        )
+        self.assertEqual(decision.mode, "defer")
+
+    def test_game_uses_cloud_when_available(self):
+        decision = ResourceManager.decide(
+            snapshot(game_like=True), cloud_available=True
+        )
+        self.assertEqual(decision.mode, "cloud")
+        self.assertGreaterEqual(decision.analysis_cooldown, 6.0)
+
+    def test_critical_pressure_pauses_even_with_cloud(self):
+        decision = ResourceManager.decide(
+            snapshot(cpu_percent=97.0), cloud_available=True
+        )
+        self.assertEqual(decision.mode, "paused")
+
+    def test_high_vram_pressure_routes_away_from_local_gpu(self):
+        decision = ResourceManager.decide(
+            snapshot(gpu_memory_percent=88.0), cloud_available=True
+        )
+        self.assertEqual(decision.mode, "cloud")
+
+
+if __name__ == "__main__":
+    unittest.main()
