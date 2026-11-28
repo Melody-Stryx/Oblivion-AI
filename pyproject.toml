@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oblivion-ai"
-version = "0.3.1"
+version = "0.3.2"
 description = "Resource-aware real-time desktop AI companion"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -22,7 +22,7 @@ dependencies = [
   "numpy>=1.26",
   "sounddevice>=0.5.0",
   "faster-whisper>=1.1.0",
-  "pyttsx3>=2.98"
+  "kokoro-onnx>=0.6.1"
 ]
 
 [project.scripts]
