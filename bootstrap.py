@@ -7,9 +7,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import threading
 import urllib.error
 import urllib.request
+import urllib.parse
 import zipfile
 from pathlib import Path
 import tkinter as tk
@@ -39,6 +41,158 @@ def sha256_file(path: Path) -> str:
             digest.update(chunk)
     return digest.hexdigest()
 
+OLLAMA_INSTALLER_URL = "https://ollama.com/download/OllamaSetup.exe"
+OLLAMA_SIGNER_PATTERN = r"(^|, )O=Ollama Inc\.(,|$)"
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, separator, value = line.partition("=")
+            if separator and key.strip():
+                values[key.strip()] = value.strip()
+    return values
+
+
+def ollama_request(base_url: str, endpoint: str, payload: dict | None = None, timeout: int = 20):
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
+    request = urllib.request.Request(base_url.rstrip("/") + endpoint, data=data, headers=headers)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
+def ollama_model_installed(base_url: str, model: str) -> bool:
+    with ollama_request(base_url, "/api/tags") as response:
+        data = json.loads(response.read().decode("utf-8"))
+    wanted = model.casefold()
+    return any(
+        str(item.get("name", item.get("model", ""))).casefold() == wanted
+        for item in data.get("models", [])
+    )
+
+
+def verify_ollama_installer(installer: Path) -> None:
+    script = (
+        "$s=Get-AuthenticodeSignature -LiteralPath '"
+        + str(installer).replace("'", "''")
+        + "'; if($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch '"
+        + OLLAMA_SIGNER_PATTERN
+        + "'){exit 23}; exit 0"
+    )
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True, text=True, timeout=30, check=False
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            "The Ollama installer failed its Windows code-signature check. "
+            "It was not executed. " + result.stderr.strip()
+        )
+
+
+def install_ollama(post) -> Path:
+    installer = Path(tempfile.gettempdir()) / "OllamaSetup.exe"
+    post("status", "Downloading the official Ollama installer…")
+    request = urllib.request.Request(OLLAMA_INSTALLER_URL, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=60) as response, installer.open("wb") as output:
+        total = int(response.headers.get("Content-Length", "0") or 0)
+        copied = 0
+        while True:
+            chunk = response.read(1024 * 1024)
+            if not chunk:
+                break
+            output.write(chunk)
+            copied += len(chunk)
+            if total:
+                post("detail", f"Ollama installer: {copied / 1048576:.0f} / {total / 1048576:.0f} MB")
+    post("status", "Verifying the Ollama installer…")
+    verify_ollama_installer(installer)
+    post("status", "Installing Ollama for this Windows user…")
+    result = subprocess.run(
+        [str(installer), "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"],
+        capture_output=True, text=True, timeout=900, check=False
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"Ollama installation failed (exit code {result.returncode}). {result.stderr.strip()}")
+    candidates = [
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
+        Path.home() / "AppData" / "Local" / "Programs" / "Ollama" / "ollama.exe",
+    ]
+    executable = shutil.which("ollama")
+    if executable:
+        return Path(executable)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise RuntimeError("Ollama installed, but its command-line executable could not be located.")
+
+
+def ensure_ollama_server(base_url: str, post) -> Path | None:
+    try:
+        with ollama_request(base_url, "/api/tags", timeout=3) as response:
+            if response.status == 200:
+                return None
+    except Exception:
+        pass
+    parsed = urllib.parse.urlsplit(base_url)
+    if parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise RuntimeError(f"The configured Ollama server at {base_url} is unavailable.")
+    executable = shutil.which("ollama")
+    if not executable:
+        local = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+        if local.is_file():
+            executable = str(local)
+    if not executable:
+        executable = str(install_ollama(post))
+    else:
+        executable = str(executable)
+    post("status", "Starting the Ollama service…")
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(
+        [executable, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL, close_fds=True, creationflags=creation_flags
+    )
+    for attempt in range(90):
+        try:
+            with ollama_request(base_url, "/api/tags", timeout=3) as response:
+                if response.status == 200:
+                    return Path(executable)
+        except Exception:
+            time.sleep(1)
+    raise RuntimeError("Ollama was installed or found, but its local service did not start.")
+
+
+def pull_ollama_model(base_url: str, model: str, post) -> None:
+    if ollama_model_installed(base_url, model):
+        post("status", f"AI model {model} is ready.")
+        return
+    post("status", f"Downloading Oblivion's AI model ({model})…")
+    request = urllib.request.Request(
+        base_url.rstrip("/") + "/api/pull",
+        data=json.dumps({"model": model, "stream": True}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
+    )
+    last_detail = "Preparing model download…"
+    with urllib.request.urlopen(request, timeout=180) as response:
+        for raw_line in response:
+            if not raw_line.strip():
+                continue
+            update = json.loads(raw_line.decode("utf-8"))
+            if update.get("error"):
+                raise RuntimeError(f"Ollama could not download {model}: {update['error']}")
+            status = str(update.get("status", "Downloading model…"))
+            total = int(update.get("total", 0) or 0)
+            completed = int(update.get("completed", 0) or 0)
+            if total:
+                percent = min(100, completed * 100 // total)
+                last_detail = f"{status}: {percent}% ({completed / 1073741824:.1f} / {total / 1073741824:.1f} GB)"
+            else:
+                last_detail = status
+            post("detail", last_detail[:110])
+    if not ollama_model_installed(base_url, model):
+        raise RuntimeError(f"Ollama finished downloading, but {model} is not listed as installed.")
+    post("status", "Oblivion's AI model is ready.")
 
 class Launcher:
     def __init__(self) -> None:
