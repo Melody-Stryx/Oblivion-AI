@@ -28,6 +28,11 @@ class VoiceListener(QThread):
 
     def pause(self) -> None:
         self._paused.set()
+        while True:
+            try:
+                self._audio.get_nowait()
+            except queue.Empty:
+                break
 
     def resume(self) -> None:
         self._paused.clear()
@@ -60,7 +65,7 @@ class VoiceListener(QThread):
                 self.model_name,
                 device="cpu",
                 compute_type="int8",
-                cpu_threads=max(2, min(6, (os.cpu_count() or 4) // 2)),
+                cpu_threads=2,
                 num_workers=1,
             )
             self.status.emit("Microphone active. Listening locally.")
