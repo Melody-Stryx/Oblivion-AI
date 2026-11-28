@@ -52,9 +52,9 @@ jobs:
       - name: Publish latest release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.3
+          tag_name: v0.2.4
           target_commitish: ${{ github.sha }}
-          name: Oblivion v0.2.3
+          name: Oblivion v0.2.4
           make_latest: true
           body: |
             Oblivion v0.2.3 adds its first conversational companion foundation:
