@@ -132,10 +132,13 @@ class OblivionWindow(QMainWindow):
         chat_row.addWidget(self.send_button)
         layout.addLayout(chat_row)
 
-        self.voice_toggle = QCheckBox("Enable live voice (local microphone and spoken replies)")
-        self.voice_toggle.setChecked(False)
+        self.voice_toggle = QCheckBox("Live voice enabled (local microphone and spoken replies)")
+        voice_default = os.getenv("OBLIVION_VOICE_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+        self.voice_toggle.setChecked(voice_default)
         self.voice_toggle.toggled.connect(self.toggle_voice)
         layout.addWidget(self.voice_toggle)
+        if voice_default:
+            self.toggle_voice(True)
 
         self.observe_toggle = QCheckBox("Enable screen observation (screenshots analysed only when enabled)")
         self.observe_toggle.setChecked(False)
