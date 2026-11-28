@@ -38,8 +38,8 @@ class AnalysisThread(QThread):
     def run(self) -> None:
         try:
             frame = self.capture.jpeg()
-            result = self.router.analyse(frame, PROMPT, self.mode)
-            self.completed.emit(self.mode, result)
+            actual_mode, result = self.router.analyse(frame, PROMPT, self.mode)
+            self.completed.emit(actual_mode, result)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
