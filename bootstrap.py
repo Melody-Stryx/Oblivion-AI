@@ -55,6 +55,44 @@ def read_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def normalize_ollama_url(value: str) -> str:
+    """Reject malformed local endpoint values and fall back to the safe default."""
+    candidate = (value or "").strip().strip('"').strip("'")
+    try:
+        parsed = urllib.parse.urlsplit(candidate)
+        # Accessing .port validates that any explicit port is numeric and in range.
+        port = parsed.port
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+            or (port is not None and not 1 <= port <= 65535)
+            or any(character in candidate for character in "\\r\\n\\t")
+        ):
+            raise ValueError("Invalid Ollama URL")
+        return candidate.rstrip("/")
+    except (TypeError, ValueError):
+        return "http://127.0.0.1:11434"
+
+
+def persist_ollama_url(path: Path, url: str) -> None:
+    """Repair only the Ollama URL setting, preserving all other user settings."""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    replaced = False
+    for index, line in enumerate(lines):
+        key, separator, _value = line.partition("=")
+        if separator and key.strip() == "OBLIVION_OLLAMA_URL":
+            lines[index] = f"OBLIVION_OLLAMA_URL={url}"
+            replaced = True
+            break
+    if not replaced:
+        lines.append(f"OBLIVION_OLLAMA_URL={url}")
+    path.write_text("\\n".join(lines).rstrip() + "\\n", encoding="utf-8")
+
+
 def ollama_request(base_url: str, endpoint: str, payload: dict | None = None, timeout: int = 20):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
@@ -416,7 +454,11 @@ class Launcher:
             config_file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
             settings = read_env_file(config_file)
-            ollama_url = settings.get("OBLIVION_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+            configured_ollama_url = settings.get("OBLIVION_OLLAMA_URL", "")
+            ollama_url = normalize_ollama_url(configured_ollama_url)
+            if ollama_url != configured_ollama_url.strip().rstrip("/"):
+                persist_ollama_url(config_file, ollama_url)
+                self.post("detail", "Repaired an invalid Ollama address in the configuration.")
             chat_model = settings.get("OBLIVION_CHAT_MODEL") or settings.get("OBLIVION_OLLAMA_MODEL") or DEFAULT_CHAT_MODEL
             ensure_ollama_server(ollama_url, self.post)
             pull_ollama_model(ollama_url, chat_model, self.post)
