@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ctypes
-import os
+from ctypes import wintypes
 import platform
 from dataclasses import dataclass
 
@@ -70,14 +70,14 @@ class ForegroundProbe:
             title_buffer = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, title_buffer, length + 1)
 
-            pid = ctypes.c_ulong()
+            pid = wintypes.DWORD()
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
             try:
                 process = psutil.Process(pid.value).name()
             except (psutil.Error, OSError):
                 process = "unknown"
 
-            rect = ctypes.wintypes.RECT()
+            rect = wintypes.RECT()
             user32.GetWindowRect(hwnd, ctypes.byref(rect))
             width = max(0, rect.right - rect.left)
             height = max(0, rect.bottom - rect.top)
@@ -133,7 +133,7 @@ class ResourceManager:
         cloud_available: bool,
         normal_interval: float = 2.5,
         game_interval: float = 6.0,
-        base_cooldown: float = 15.0,
+        base_cooldown: float = 3.5,
     ) -> ResourceDecision:
         # Critical pressure always wins, regardless of provider availability.
         critical = (
@@ -159,11 +159,13 @@ class ResourceManager:
         if pressure:
             if cloud_available:
                 reason = "Foreground game or elevated resource demand; using remote inference"
-                return ResourceDecision("cloud", reason, game_interval if game else 5.0, 30.0)
+                interval = game_interval if game else 5.0
+                return ResourceDecision("cloud", reason, interval, interval)
             reason = "Local inference deferred to protect the active workload"
-            return ResourceDecision("defer", reason, game_interval if game else 5.0, 45.0)
+            interval = game_interval if game else 5.0
+            return ResourceDecision("defer", reason, interval, interval)
 
         return ResourceDecision(
             "local", "Local inference has sufficient measured headroom",
-            normal_interval, base_cooldown
+            normal_interval, max(normal_interval, base_cooldown)
         )
