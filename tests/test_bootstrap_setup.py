@@ -18,7 +18,7 @@ class BootstrapSetupTests(unittest.TestCase):
             })
 
     def test_repairs_malformed_ollama_url_to_local_default(self):
-        malformed = "http://127.0.0.1:X7b\\nOBLIVION_CLOUD_BASE_URL=\\nOBLIVION_CLOUD_MODEL="
+        malformed = "http://127.0.0.1:X7b\nOBLIVION_CLOUD_BASE_URL=\nOBLIVION_CLOUD_MODEL="
         self.assertEqual(normalize_ollama_url(malformed), "http://127.0.0.1:11434")
 
     def test_preserves_valid_custom_ollama_url(self):
@@ -31,8 +31,8 @@ class BootstrapSetupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / ".env"
             path.write_text(
-                "OBLIVION_OLLAMA_URL=http://127.0.0.1:X7b\\nOBLIVION_CLOUD_MODEL=\\n"
-                "OBLIVION_CHAT_MODEL=qwen2.5vl:7b\\n",
+                "OBLIVION_OLLAMA_URL=http://127.0.0.1:X7b\nOBLIVION_CLOUD_MODEL=\n"
+                "OBLIVION_CHAT_MODEL=qwen2.5vl:7b\n",
                 encoding="utf-8",
             )
             persist_ollama_url(path, "http://127.0.0.1:11434")
