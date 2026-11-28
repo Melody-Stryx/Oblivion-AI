@@ -47,12 +47,18 @@ class ChatConfigTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             config = ChatConfig.from_environment()
         self.assertEqual(config.ollama_model, "qwen2.5vl:7b")
+        self.assertEqual(config.user_name, "")
         self.assertTrue(config.local_ready)
 
     def test_legacy_vision_model_is_used_when_chat_model_is_missing(self):
         with patch.dict(os.environ, {"OBLIVION_OLLAMA_MODEL": "custom-model"}, clear=True):
             config = ChatConfig.from_environment()
         self.assertEqual(config.ollama_model, "custom-model")
+
+    def test_user_name_is_loaded_from_environment(self):
+        with patch.dict(os.environ, {"OBLIVION_USER_NAME": "Melody"}, clear=True):
+            config = ChatConfig.from_environment()
+        self.assertEqual(config.user_name, "Melody")
 
     def test_explicit_chat_model_takes_priority(self):
         with patch.dict(os.environ, {
