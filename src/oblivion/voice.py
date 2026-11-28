@@ -28,11 +28,6 @@ FEMALE_VOICES = [
     ("bf_isabella", "Isabella · British English"),
     ("bf_alice", "Alice · British English"),
     ("bf_lily", "Lily · British English"),
-    ("ff_siwis", "Siwis · French"),
-    ("ef_dora", "Dora · Spanish"),
-    ("if_sara", "Sara · Italian"),
-    ("jf_alpha", "Alpha · Japanese"),
-    ("zf_xiaobei", "Xiaobei · Mandarin Chinese"),
 ]
 
 
@@ -86,6 +81,33 @@ def ensure_voice_assets(status) -> tuple[Path, Path]:
 
 def voice_speed(style: str) -> float:
     return {"sultry": 0.92, "measured": 1.0, "crisp": 1.08}.get(style, 0.92)
+
+
+_ENGINE = None
+_ENGINE_LOCK = threading.Lock()
+
+
+def get_voice_engine(status):
+    """Keep the local ONNX session warm between replies, with bounded CPU use."""
+    global _ENGINE
+    with _ENGINE_LOCK:
+        if _ENGINE is not None:
+            return _ENGINE
+        import onnxruntime as ort
+        from kokoro_onnx import Kokoro
+
+        model_path, voices_path = ensure_voice_assets(status)
+        status.emit("Loading Oblivion's neural voice for the first time…")
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 2
+        options.inter_op_num_threads = 1
+        options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        session = ort.InferenceSession(
+            str(model_path), sess_options=options, providers=["CPUExecutionProvider"]
+        )
+        _ENGINE = Kokoro.from_session(session, str(voices_path))
+        return _ENGINE
 
 
 class VoiceListener(QThread):
@@ -207,14 +229,10 @@ class SpeechOutputThread(QThread):
         self.speed = max(0.5, min(2.0, float(speed)))
 
     def run(self) -> None:
-        engine = None
         try:
             import sounddevice as sd
-            from kokoro_onnx import Kokoro
 
-            model_path, voices_path = ensure_voice_assets(self.status)
-            self.status.emit("Preparing Oblivion's voice…")
-            engine = Kokoro(str(model_path), str(voices_path))
+            engine = get_voice_engine(self.status)
             audio, sample_rate = engine.create(
                 self.text, voice=self.voice_id, speed=self.speed, lang="en-us"
             )
@@ -224,9 +242,3 @@ class SpeechOutputThread(QThread):
         except Exception as exc:
             self.failed.emit(f"Neural voice unavailable: {type(exc).__name__}: {exc}")
             self.completed.emit()
-        finally:
-            if engine is not None:
-                try:
-                    engine.voices = None
-                except Exception:
-                    pass
