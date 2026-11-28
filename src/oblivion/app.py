@@ -163,7 +163,7 @@ class OblivionWindow(QMainWindow):
             if self.chat_config.cloud_ready:
                 route = "cloud"
             else:
-                self.chat_output.append("<i>System resources are under pressure. Your message is queued until there is headroom.</i>")
+                self.status.setText("Your message is queued. I'm waiting for system headroom before using local inference.")
                 self.pending_message = message
                 self.send_button.setEnabled(False)
                 return
@@ -224,6 +224,11 @@ class OblivionWindow(QMainWindow):
         self.foreground.setText(f"Foreground: {snapshot.foreground_process}"
                                 + (f" | {title}" if title else "")
                                 + (" | GAME/FULLSCREEN" if snapshot.game_like else ""))
+        if self.pending_message is not None and not self.chat_busy and not (self.analysis_thread and self.analysis_thread.isRunning()):
+            message, self.pending_message = self.pending_message, None
+            self._start_chat(message)
+            if self.pending_message is not None or self.chat_busy:
+                return
         if not self.observing or self.chat_busy or self.pending_message is not None or (self.analysis_thread and self.analysis_thread.isRunning()):
             return
         if time.monotonic() < self.analysis_retry_after:
