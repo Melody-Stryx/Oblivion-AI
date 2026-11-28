@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from oblivion.companion import ChatConfig, IDENTITY
+from oblivion.companion import ChatConfig, IDENTITY, response_language_instruction
 
 
 class ChatConfigTests(unittest.TestCase):
@@ -11,6 +11,20 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn('"Yo", "Hey", or "Huh?"', IDENTITY)
         self.assertIn("earlier assistant response", IDENTITY)
         self.assertIn("asks for English", IDENTITY)
+
+    def test_short_greetings_keep_english_default(self):
+        self.assertEqual(response_language_instruction("Yo"), "Respond in English only.")
+
+    def test_english_message_explicitly_sets_english_for_current_turn(self):
+        self.assertEqual(
+            response_language_instruction("Still don't know English, huh?"),
+            "Respond in English only.",
+        )
+
+    def test_clear_spanish_message_selects_spanish(self):
+        self.assertIn("Respond only in es", response_language_instruction(
+            "Hola, ¿puedes ayudarme con este problema ahora?"
+        ))
 
     def test_missing_chat_model_uses_default(self):
         with patch.dict(os.environ, {}, clear=True):
