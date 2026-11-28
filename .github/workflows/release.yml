@@ -52,12 +52,12 @@ jobs:
       - name: Publish latest release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.4
+          tag_name: v0.2.5
           target_commitish: ${{ github.sha }}
-          name: Oblivion v0.2.4
+          name: Oblivion v0.2.5
           make_latest: true
           body: |
-            Oblivion v0.2.3 adds its first conversational companion foundation:
+            Oblivion v0.2.5 improves chat responsiveness and prioritises user messages over screen observation.
             persistent Oblivion identity, encrypted local conversation history, automatic Ollama installation, resilient service startup and model provisioning,
             and a Windows conversation interface. Voice and proactive awareness
             remain in development.
