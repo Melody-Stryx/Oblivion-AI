@@ -171,7 +171,8 @@ class OblivionWindow(QMainWindow):
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(self.memory_error)}")
             return
         self.chat_input.clear()
-        self.chat_output.append(f"<b>You:</b> {self._html(message)}")
+        speaker_name = self.chat_config.user_name or "You"
+        self.chat_output.append(f"<b>{self._html(speaker_name)}:</b> {self._html(message)}")
         # Queue chat behind an in-flight observation instead of dropping the click.
         if self.analysis_thread and self.analysis_thread.isRunning():
             self.pending_message = message
