@@ -21,6 +21,7 @@ ASSET_NAME = "Oblivion-runtime.zip"
 RUNTIME_DIR = "_OblivionRuntime"
 APP_EXE = "OblivionRuntime.exe"
 USER_AGENT = "Oblivion-AI-Bootstrap"
+DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
 
 
 def request_json(url: str) -> dict:
@@ -178,20 +179,30 @@ class Launcher:
                     shutil.rmtree(temp_root, ignore_errors=True)
 
             config_file = install_dir / ".env"
-            if not config_file.exists():
-                config_file.write_text(
-                    "OBLIVION_OLLAMA_URL=http://127.0.0.1:11434\n"
-                    "OBLIVION_OLLAMA_MODEL=qwen2.5vl:7b\n"
-                    "OBLIVION_CHAT_MODEL=qwen2.5vl:7b\n"
-                    "OBLIVION_CLOUD_BASE_URL=\n"
-                    "OBLIVION_CLOUD_MODEL=\n"
-                    "OBLIVION_CLOUD_API_KEY=\n"
-                    "OBLIVION_NORMAL_INTERVAL_SECONDS=2.5\n"
-                    "OBLIVION_GAME_INTERVAL_SECONDS=6\n"
-                    "OBLIVION_ANALYSIS_COOLDOWN_SECONDS=3.5\n"
-                    "OBLIVION_MAX_IMAGE_WIDTH=1024\n",
-                    encoding="utf-8",
-                )
+            defaults = {
+                "OBLIVION_OLLAMA_URL": "http://127.0.0.1:11434",
+                "OBLIVION_OLLAMA_MODEL": DEFAULT_CHAT_MODEL,
+                "OBLIVION_CHAT_MODEL": DEFAULT_CHAT_MODEL,
+                "OBLIVION_CLOUD_BASE_URL": "",
+                "OBLIVION_CLOUD_MODEL": "",
+                "OBLIVION_CLOUD_API_KEY": "",
+                "OBLIVION_NORMAL_INTERVAL_SECONDS": "2.5",
+                "OBLIVION_GAME_INTERVAL_SECONDS": "6",
+                "OBLIVION_ANALYSIS_COOLDOWN_SECONDS": "3.5",
+                "OBLIVION_MAX_IMAGE_WIDTH": "1024",
+            }
+            lines = config_file.read_text(encoding="utf-8").splitlines() if config_file.exists() else []
+            positions = {}
+            for index, line in enumerate(lines):
+                key, separator, value = line.partition("=")
+                if separator and key.strip() in defaults:
+                    positions[key.strip()] = index
+                    if not value.strip() and defaults[key.strip()]:
+                        lines[index] = f"{key.strip()}={defaults[key.strip()]}"
+            for key, value in defaults.items():
+                if key not in positions:
+                    lines.append(f"{key}={value}")
+            config_file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
             self.post("status", "Starting Oblivion…")
             self.post("launch", str(app_path))

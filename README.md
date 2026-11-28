@@ -14,7 +14,7 @@ Install [Ollama](https://ollama.com/) and pull a vision-capable chat model:
 ollama pull qwen2.5vl:7b
 ```
 
-The default configuration uses that model for conversation and screen analysis. Set `OBLIVION_CHAT_MODEL` separately to choose another local chat model.
+On first launch, Oblivion creates its `.env` configuration automatically. If an older configuration already exists, the launcher fills in missing or blank defaults without overwriting your other settings. The default model is configured for both conversation and screen analysis. Set `OBLIVION_CHAT_MODEL` separately only if you want a different local chat model.
 
 Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured.
 
