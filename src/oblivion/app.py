@@ -7,105 +7,122 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from PySide6.QtCore import QThread, QTimer, Signal
-from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QLabel, QMainWindow, QPushButton,
-    QTextEdit, QVBoxLayout, QWidget
-)
+from PySide6.QtWidgets import QApplication, QCheckBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QTextEdit, QVBoxLayout, QWidget
 
 from oblivion.capture import ScreenCapture
+from oblivion.companion import ChatConfig, Companion
+from oblivion.memory import EncryptedMemory
 from oblivion.providers import ModelRouter, ProviderConfig
 from oblivion.resource_manager import ResourceManager
 
-
-PROMPT = (
-    "You are Oblivion, a concise real-time desktop companion. "
-    "Describe only useful, clearly visible context. Point out an actionable detail "
-    "or potential issue if one is apparent. Do not invent details. If there is nothing "
-    "worth interrupting the user for, say so briefly. Keep the response under 100 words."
-)
+PROMPT = ("You are Oblivion, a concise real-time desktop companion. Describe only useful, clearly visible context. "
+          "Point out an actionable detail or potential issue if apparent. Do not invent details. Keep under 100 words.")
 
 
 class AnalysisThread(QThread):
     completed = Signal(str, str)
     failed = Signal(str)
 
-    def __init__(self, router: ModelRouter, capture: ScreenCapture, mode: str) -> None:
+    def __init__(self, router, capture, mode):
         super().__init__()
-        self.router = router
-        self.capture = capture
-        self.mode = mode
+        self.router, self.capture, self.mode = router, capture, mode
 
-    def run(self) -> None:
+    def run(self):
         try:
-            frame = self.capture.jpeg()
-            actual_mode, result = self.router.analyse(frame, PROMPT, self.mode)
+            actual_mode, result = self.router.analyse(self.capture.jpeg(), PROMPT, self.mode)
             self.completed.emit(actual_mode, result)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class ChatThread(QThread):
+    completed = Signal(str, str)
+    failed = Signal(str)
+
+    def __init__(self, companion, message, route):
+        super().__init__()
+        self.companion, self.message, self.route = companion, message, route
+
+    def run(self):
+        try:
+            route, answer = self.companion.respond(self.message, self.route)
+            self.completed.emit(route, answer)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class OblivionWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self):
         super().__init__()
         self.setWindowTitle("Oblivion AI")
-        self.resize(620, 560)
-
+        self.resize(760, 760)
         self.resources = ResourceManager()
         self.config = ProviderConfig.from_environment()
         self.router = ModelRouter(self.config)
-        max_width = int(os.getenv("OBLIVION_MAX_IMAGE_WIDTH", "1024"))
-        self.capture = ScreenCapture(max_width=max_width)
+        self.chat_config = ChatConfig.from_environment()
+        self.chat_thread = None
+        self.analysis_thread = None
+        self.chat_busy = False
+        self.memory_error = ""
+        try:
+            self.memory = EncryptedMemory()
+            self.companion = Companion(self.chat_config, self.memory)
+        except Exception as exc:
+            self.memory = self.companion = None
+            self.memory_error = f"Encrypted memory unavailable: {type(exc).__name__}: {exc}"
 
+        self.capture = ScreenCapture(max_width=int(os.getenv("OBLIVION_MAX_IMAGE_WIDTH", "1024")))
         self.normal_interval = float(os.getenv("OBLIVION_NORMAL_INTERVAL_SECONDS", "2.5"))
         self.game_interval = float(os.getenv("OBLIVION_GAME_INTERVAL_SECONDS", "6"))
         self.base_cooldown = float(os.getenv("OBLIVION_ANALYSIS_COOLDOWN_SECONDS", "3.5"))
         self.observing = False
-        self.worker: AnalysisThread | None = None
         self.last_analysis = 0.0
         self._close_pending = False
 
         root = QWidget()
         layout = QVBoxLayout(root)
         self.setCentralWidget(root)
-
         self.heading = QLabel("OBLIVION")
         self.heading.setStyleSheet("font-size: 24px; font-weight: 700;")
         layout.addWidget(self.heading)
-
-        self.status = QLabel("Idle. Your applications always have priority.")
+        self.status = QLabel("Present, not intrusive. Your applications always have priority.")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-
         self.metrics = QLabel("Waiting for system telemetry…")
-        self.metrics.setWordWrap(True)
         self.metrics.setStyleSheet("font-family: Consolas, monospace;")
         layout.addWidget(self.metrics)
-
         self.foreground = QLabel("Foreground application: detecting…")
         self.foreground.setWordWrap(True)
         layout.addWidget(self.foreground)
 
-        self.observe_toggle = QCheckBox(
-            "Enable screen observation (screenshots are analysed only when enabled)"
-        )
+        layout.addWidget(QLabel("Conversation"))
+        self.chat_output = QTextEdit()
+        self.chat_output.setReadOnly(True)
+        self.chat_output.setPlaceholderText("Talk to Oblivion. Conversation history is encrypted locally.")
+        layout.addWidget(self.chat_output, 3)
+        chat_row = QHBoxLayout()
+        self.chat_input = QLineEdit()
+        self.chat_input.setPlaceholderText("Message Oblivion…")
+        self.chat_input.returnPressed.connect(self.send_message)
+        self.send_button = QPushButton("Send")
+        self.send_button.clicked.connect(self.send_message)
+        chat_row.addWidget(self.chat_input, 1)
+        chat_row.addWidget(self.send_button)
+        layout.addLayout(chat_row)
+
+        self.observe_toggle = QCheckBox("Enable screen observation (screenshots analysed only when enabled)")
         self.observe_toggle.setChecked(False)
         self.observe_toggle.toggled.connect(self.on_observation_permission_changed)
         layout.addWidget(self.observe_toggle)
-
         self.start_button = QPushButton("Start observing")
         self.start_button.clicked.connect(self.toggle_observation)
         layout.addWidget(self.start_button)
-
         self.output = QTextEdit()
         self.output.setReadOnly(True)
-        self.output.setPlaceholderText(
-            "Oblivion's observations will appear here. No screenshots are saved to disk."
-        )
+        self.output.setMaximumHeight(120)
+        self.output.setPlaceholderText("Contextual observations appear here.")
         layout.addWidget(self.output)
-
-        self.footer = QLabel(
-            "Screen observation is OFF by default. Pause it before opening sensitive content."
-        )
+        self.footer = QLabel(self.memory_error or "Screen observation is OFF by default. Screenshots are not saved to disk.")
         self.footer.setWordWrap(True)
         self.footer.setStyleSheet("color: #888;")
         layout.addWidget(self.footer)
@@ -115,116 +132,140 @@ class OblivionWindow(QMainWindow):
         self.timer.start(1000)
         self.resources.snapshot()
 
-    def on_observation_permission_changed(self, enabled: bool) -> None:
+    def send_message(self):
+        message = self.chat_input.text().strip()
+        if not message or self.chat_busy:
+            return
+        if not self.companion:
+            self.chat_output.append(f"<b>Oblivion:</b> {self._html(self.memory_error)}")
+            return
+        snapshot = self.resources.snapshot()
+        decision = self.resources.decide(snapshot, cloud_available=self.chat_config.cloud_ready,
+                                         normal_interval=self.normal_interval, game_interval=self.game_interval,
+                                         base_cooldown=self.base_cooldown)
+        if decision.mode in {"paused", "defer"}:
+            if self.chat_config.cloud_ready:
+                route = "cloud"
+            else:
+                self.chat_output.append("<i>I'll wait until your system has headroom. Your active workload comes first.</i>")
+                return
+        else:
+            route = "local" if self.chat_config.local_ready else ("cloud" if self.chat_config.cloud_ready else "local")
+        self.chat_input.clear()
+        self.chat_output.append(f"<b>You:</b> {self._html(message)}")
+        self.chat_busy = True
+        self.send_button.setEnabled(False)
+        self.chat_input.setEnabled(False)
+        self.status.setText(f"Thinking ({route.upper()})…")
+        self.chat_thread = ChatThread(self.companion, message, route)
+        self.chat_thread.completed.connect(self.on_chat_response)
+        self.chat_thread.failed.connect(self.on_chat_error)
+        self.chat_thread.finished.connect(self.on_chat_finished)
+        self.chat_thread.start()
+
+    def on_chat_response(self, route, answer):
+        self.chat_output.append(f"<b>Oblivion:</b> {self._html(answer)}")
+        self.status.setText(f"Here. Last response used {route.upper()} inference.")
+
+    def on_chat_error(self, message):
+        self.chat_output.append(f"<b>Oblivion:</b> I couldn't complete that request. {self._html(message)}")
+        self.status.setText("Chat request failed. Existing memory remains intact.")
+
+    def on_chat_finished(self):
+        self.chat_busy = False
+        self.send_button.setEnabled(True)
+        self.chat_input.setEnabled(True)
+        self.chat_input.setFocus()
+        if self.chat_thread:
+            self.chat_thread.deleteLater()
+            self.chat_thread = None
+        if self._close_pending:
+            self.close()
+
+    def on_observation_permission_changed(self, enabled):
         if not enabled and self.observing:
             self.observing = False
             self.start_button.setText("Start observing")
             self.status.setText("Screen observation disabled. No new captures will be taken.")
 
-    def toggle_observation(self) -> None:
+    def toggle_observation(self):
         if not self.observing and not self.observe_toggle.isChecked():
             self.status.setText("Enable the screen-observation checkbox first.")
             return
         self.observing = not self.observing
         self.start_button.setText("Pause observation" if self.observing else "Start observing")
-        self.status.setText(
-            "Observation enabled. Resource policy is active."
-            if self.observing
-            else "Paused. No new screen captures or model requests will start."
-        )
+        self.status.setText("Observation enabled. Resource policy is active." if self.observing
+                            else "Paused. No new screen captures or model requests will start.")
         if self.observing:
             self.last_analysis = 0.0
 
-    def refresh(self) -> None:
+    def refresh(self):
         snapshot = self.resources.snapshot()
-        self.metrics.setText(
-            f"CPU {snapshot.cpu_percent:4.0f}%   RAM {snapshot.ram_percent:4.0f}% "
-            f"({snapshot.ram_available_gb:.1f} GB available)\n"
-            f"GPU {self._fmt(snapshot.gpu_util_percent)}   "
-            f"VRAM {self._fmt(snapshot.gpu_memory_percent)}"
-        )
+        self.metrics.setText(f"CPU {snapshot.cpu_percent:4.0f}%   RAM {snapshot.ram_percent:4.0f}% "
+                             f"({snapshot.ram_available_gb:.1f} GB available)\n"
+                             f"GPU {self._fmt(snapshot.gpu_util_percent)}   VRAM {self._fmt(snapshot.gpu_memory_percent)}")
         title = snapshot.foreground_title[:90]
-        self.foreground.setText(
-            f"Foreground: {snapshot.foreground_process}"
-            + (f" | {title}" if title else "")
-            + (" | GAME/FULLSCREEN" if snapshot.game_like else "")
-        )
-
-        if not self.observing or (self.worker and self.worker.isRunning()):
+        self.foreground.setText(f"Foreground: {snapshot.foreground_process}"
+                                + (f" | {title}" if title else "")
+                                + (" | GAME/FULLSCREEN" if snapshot.game_like else ""))
+        if not self.observing or (self.analysis_thread and self.analysis_thread.isRunning()):
             return
-
-        decision = self.resources.decide(
-            snapshot,
-            cloud_available=self.config.cloud_available,
-            normal_interval=self.normal_interval,
-            game_interval=self.game_interval,
-            base_cooldown=self.base_cooldown,
-        )
-        if decision.mode == "paused":
-            self.status.setText(f"Protective pause: {decision.reason}")
+        decision = self.resources.decide(snapshot, cloud_available=self.config.cloud_available,
+                                         normal_interval=self.normal_interval, game_interval=self.game_interval,
+                                         base_cooldown=self.base_cooldown)
+        if decision.mode in {"paused", "defer"}:
+            self.status.setText(f"Observation waiting: {decision.reason}")
             return
-        if decision.mode == "defer":
-            self.status.setText(f"Waiting: {decision.reason}")
-            return
-
         mode = decision.mode
         if mode == "local" and not self.config.local_available:
-            if self.config.cloud_available:
-                mode = "cloud"
-            else:
-                self.status.setText(
-                    "Monitoring is active, but no model is configured. "
-                    "Set OBLIVION_OLLAMA_MODEL or configure the optional cloud endpoint."
-                )
-                return
-
+            mode = "cloud" if self.config.cloud_available else "local"
+        if mode == "local" and not self.config.local_available:
+            self.status.setText("Monitoring is active, but no vision model is configured. Set OBLIVION_OLLAMA_MODEL.")
+            return
         now = time.monotonic()
         if now - self.last_analysis < decision.analysis_cooldown:
-            self.status.setText(
-                f"Ready | {mode.upper()} route | next analysis in "
-                f"{max(0, int(decision.analysis_cooldown - (now - self.last_analysis)))}s"
-            )
             return
-
-        self.status.setText(f"Analysing with {mode.upper()}: {decision.reason}")
+        self.status.setText(f"Observing with {mode.upper()}: {decision.reason}")
         self.last_analysis = now
-        self.worker = AnalysisThread(self.router, self.capture, mode)
-        self.worker.completed.connect(self.on_analysis)
-        self.worker.failed.connect(self.on_error)
-        self.worker.finished.connect(self.on_worker_finished)
-        self.worker.start()
+        self.analysis_thread = AnalysisThread(self.router, self.capture, mode)
+        self.analysis_thread.completed.connect(self.on_analysis)
+        self.analysis_thread.failed.connect(self.on_analysis_error)
+        self.analysis_thread.finished.connect(self.on_analysis_finished)
+        self.analysis_thread.start()
 
-    def on_analysis(self, mode: str, result: str) -> None:
-        stamp = time.strftime("%H:%M:%S")
-        self.output.append(f"[{stamp}] [{mode.upper()}]\n{result}\n")
-        self.status.setText(f"Ready | Last analysis used {mode.upper()} inference.")
+    def on_analysis(self, mode, result):
+        self.output.append(f"[{time.strftime('%H:%M:%S')}] [{mode.upper()}] {self._html(result)}")
 
-    def on_error(self, message: str) -> None:
-        self.output.append(f"[{time.strftime('%H:%M:%S')}] [ERROR] {message}\n")
-        self.status.setText("Analysis failed. Monitoring remains available.")
+    def on_analysis_error(self, message):
+        self.output.append(f"[{time.strftime('%H:%M:%S')}] [ERROR] {self._html(message)}")
 
-    def on_worker_finished(self) -> None:
-        if self.worker:
-            self.worker.deleteLater()
-            self.worker = None
+    def on_analysis_finished(self):
+        if self.analysis_thread:
+            self.analysis_thread.deleteLater()
+            self.analysis_thread = None
         if self._close_pending:
             self.close()
 
     @staticmethod
-    def _fmt(value: float | None) -> str:
+    def _html(value):
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
+
+    @staticmethod
+    def _fmt(value):
         return "n/a" if value is None else f"{value:.0f}%"
 
-    def closeEvent(self, event) -> None:
+    def closeEvent(self, event):
         self.observing = False
-        if self.worker and self.worker.isRunning():
+        active = [thread for thread in (self.chat_thread, self.analysis_thread) if thread and thread.isRunning()]
+        if active:
             self._close_pending = True
-            self.status.setText("Finishing the current request before closing…")
+            self.status.setText("Finishing active requests before closing…")
             event.ignore()
             return
         event.accept()
 
 
-def main() -> None:
+def main():
     load_dotenv(Path.cwd() / ".env")
     if sys.platform == "win32":
         try:
@@ -236,3 +277,7 @@ def main() -> None:
     window = OblivionWindow()
     window.show()
     sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
