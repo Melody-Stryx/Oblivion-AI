@@ -1,30 +1,22 @@
 # Oblivion AI
 
-A Windows-first, resource-aware desktop AI companion. The first build provides live system monitoring, foreground-app awareness, optional screen observation, and adaptive model routing.
+A Windows-first, resource-aware AI companion. The desktop application combines a local conversational companion, encrypted persistent conversation memory, system monitoring, foreground-app awareness, optional screen observation, and adaptive model routing.
 
 ## Download
 
-The release provides one launcher: **Oblivion.exe**.
+The latest GitHub release provides **Oblivion.exe**. Place it in a writable folder and run it. The launcher downloads and updates the runtime beside itself. Keep `Oblivion.exe`, `.env`, and `_OblivionRuntime` together.
 
-1. Download `Oblivion.exe` from the [latest GitHub release](https://github.com/Melody-Stryx/Oblivion-AI/releases/latest).
-2. Place it in a folder where you have write permission.
-3. Run it.
+## First run: local AI
 
-The launcher checks GitHub for the latest release. It downloads `Oblivion-runtime.zip` and extracts the application into an `_OblivionRuntime` folder beside the launcher. It then starts Oblivion. On later launches it checks for updates and replaces the runtime when a newer release is available. If GitHub is temporarily unavailable, it starts the already-installed version.
-
-The launcher creates a `.env` configuration file beside itself on first run. It does not overwrite your configuration on later updates. Keep `Oblivion.exe`, `.env`, and `_OblivionRuntime` together in the same folder. Do not run it from a read-only location such as `Program Files` unless permissions have been configured.
-
-## Local AI setup
-
-Oblivion's desktop application is downloaded automatically, but the local AI model is a separate large download and is not bundled into the GitHub release.
-
-For local vision analysis, install [Ollama](https://ollama.com/) and run:
+Install [Ollama](https://ollama.com/) and pull a vision-capable chat model:
 
 ```powershell
 ollama pull qwen2.5vl:7b
 ```
 
-The starter `.env` points to that model. You can edit it to choose another compatible vision model or configure an OpenAI-compatible remote endpoint. Remote screenshots are sent only when cloud credentials are explicitly configured and the resource policy chooses the cloud route.
+The default configuration uses that model for conversation and screen analysis. Set `OBLIVION_CHAT_MODEL` separately to choose another local chat model.
+
+Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured.
 
 ## Source development
 
@@ -41,27 +33,20 @@ Copy-Item .env.example .env
 python -m oblivion
 ```
 
-Run resource-policy tests:
-
-```powershell
-python -m unittest discover -s tests
-```
+Run tests with `python -m unittest discover -s tests`.
 
 ## Current capabilities
 
-- PySide6 desktop dashboard with CPU, RAM, GPU and VRAM telemetry.
-- Windows foreground-app and full-screen detection.
+- Conversational desktop interface with a persistent Oblivion identity.
+- Encrypted local conversation history, independent of the model provider.
+- Local Ollama chat and vision model support; optional OpenAI-compatible cloud endpoint.
+- CPU, RAM, GPU and VRAM telemetry.
+- Windows foreground-app and fullscreen detection.
 - Opt-in screen snapshots, captured only when analysis is due. Images are not saved to disk.
-- Local Ollama vision model support.
-- Optional OpenAI-compatible remote vision endpoint.
-- Adaptive routing: local inference with measured headroom, remote inference under moderate pressure, and suspension under critical pressure.
-- No autonomous input or control of games/apps.
+- Adaptive routing and protective suspension under high resource pressure.
 
-## Safety and limitations
+## Current limitations
 
-- The resource controller is independent of the model. It uses measured system pressure and foreground-app detection; it is rule-based at this stage, not yet a learned predictor.
-- The desktop process runs at below-normal CPU scheduling priority.
-- Critical resource pressure pauses new analysis. A game/full-screen app routes to cloud if configured; otherwise local inference is deferred.
-- A model request already in progress cannot be guaranteed to stop instantly if a game launches. Zero performance impact must be validated on the target PC.
-- The prototype does not yet have persistent memory, voice, application-specific game integrations, frame-time telemetry, or fine-grained per-process GPU accounting.
-- Screen observation is OFF by default. Pause it before opening sensitive content. Private-window exclusion is not implemented yet.
+This is an early companion foundation, not the finished autonomous system. Voice, always-on listening, proactive contextual behaviour, learned resource prediction, frame-time telemetry, application-specific game integrations, a character/avatar and independent model training are not implemented yet.
+
+Screen observation is OFF by default. Pause it before opening sensitive content. Private-window exclusion is not implemented yet. A model request already in progress cannot be guaranteed to stop instantly if a game launches. Zero performance impact must be validated on the target PC.

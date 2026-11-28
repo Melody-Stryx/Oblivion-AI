@@ -182,6 +182,7 @@ class Launcher:
                 config_file.write_text(
                     "OBLIVION_OLLAMA_URL=http://127.0.0.1:11434\n"
                     "OBLIVION_OLLAMA_MODEL=qwen2.5vl:7b\n"
+                    "OBLIVION_CHAT_MODEL=qwen2.5vl:7b\n"
                     "OBLIVION_CLOUD_BASE_URL=\n"
                     "OBLIVION_CLOUD_MODEL=\n"
                     "OBLIVION_CLOUD_API_KEY=\n"
