@@ -63,6 +63,9 @@ class OblivionWindow(QMainWindow):
         self.chat_thread = None
         self.analysis_thread = None
         self.chat_busy = False
+        self.pending_message = None
+        self.analysis_retry_after = 0.0
+        self.last_analysis_error = ""
         self.memory_error = ""
         try:
             self.memory = EncryptedMemory()
@@ -134,14 +137,24 @@ class OblivionWindow(QMainWindow):
 
     def send_message(self):
         message = self.chat_input.text().strip()
-        if not message or self.chat_busy:
-            return
-        if self.analysis_thread and self.analysis_thread.isRunning():
-            self.status.setText("I'll wait for the current observation to finish before starting another model request.")
+        if not message or self.chat_busy or self.pending_message is not None:
             return
         if not self.companion:
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(self.memory_error)}")
             return
+        self.chat_input.clear()
+        self.chat_output.append(f"<b>You:</b> {self._html(message)}")
+        # Queue chat behind an in-flight observation instead of dropping the click.
+        if self.analysis_thread and self.analysis_thread.isRunning():
+            self.pending_message = message
+            self.observing = False
+            self.start_button.setText("Start observing")
+            self.send_button.setEnabled(False)
+            self.status.setText("Message queued. Pausing screen observation so I can answer you.")
+            return
+        self._start_chat(message)
+
+    def _start_chat(self, message):
         snapshot = self.resources.snapshot()
         decision = self.resources.decide(snapshot, cloud_available=self.chat_config.cloud_ready,
                                          normal_interval=self.normal_interval, game_interval=self.game_interval,
@@ -150,12 +163,12 @@ class OblivionWindow(QMainWindow):
             if self.chat_config.cloud_ready:
                 route = "cloud"
             else:
-                self.chat_output.append("<i>I'll wait until your system has headroom. Your active workload comes first.</i>")
+                self.chat_output.append("<i>System resources are under pressure. Your message is queued until there is headroom.</i>")
+                self.pending_message = message
+                self.send_button.setEnabled(False)
                 return
         else:
             route = "local" if self.chat_config.local_ready else ("cloud" if self.chat_config.cloud_ready else "local")
-        self.chat_input.clear()
-        self.chat_output.append(f"<b>You:</b> {self._html(message)}")
         self.chat_busy = True
         self.send_button.setEnabled(False)
         self.chat_input.setEnabled(False)
@@ -211,7 +224,9 @@ class OblivionWindow(QMainWindow):
         self.foreground.setText(f"Foreground: {snapshot.foreground_process}"
                                 + (f" | {title}" if title else "")
                                 + (" | GAME/FULLSCREEN" if snapshot.game_like else ""))
-        if not self.observing or self.chat_busy or (self.analysis_thread and self.analysis_thread.isRunning()):
+        if not self.observing or self.chat_busy or self.pending_message is not None or (self.analysis_thread and self.analysis_thread.isRunning()):
+            return
+        if time.monotonic() < self.analysis_retry_after:
             return
         decision = self.resources.decide(snapshot, cloud_available=self.config.cloud_available,
                                          normal_interval=self.normal_interval, game_interval=self.game_interval,
@@ -237,15 +252,26 @@ class OblivionWindow(QMainWindow):
         self.analysis_thread.start()
 
     def on_analysis(self, mode, result):
+        self.analysis_retry_after = 0.0
+        self.last_analysis_error = ""
         self.output.append(f"[{time.strftime('%H:%M:%S')}] [{mode.upper()}] {self._html(result)}")
 
     def on_analysis_error(self, message):
-        self.output.append(f"[{time.strftime('%H:%M:%S')}] [ERROR] {self._html(message)}")
+        if message != self.last_analysis_error:
+            self.output.append(f"[{time.strftime('%H:%M:%S')}] [ERROR] {self._html(message)}")
+        self.last_analysis_error = message
+        delay = 30.0 if self.analysis_retry_after <= time.monotonic() else min(120.0, (self.analysis_retry_after - time.monotonic()) * 2)
+        self.analysis_retry_after = time.monotonic() + delay
+        self.status.setText(f"Screen analysis paused for {int(delay)} seconds after a model timeout. Chat remains available.")
 
     def on_analysis_finished(self):
         if self.analysis_thread:
             self.analysis_thread.deleteLater()
             self.analysis_thread = None
+        if self.pending_message is not None and not self._close_pending:
+            message, self.pending_message = self.pending_message, None
+            self._start_chat(message)
+            return
         if self._close_pending:
             self.close()
 
