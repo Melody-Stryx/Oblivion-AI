@@ -1,11 +1,91 @@
 from __future__ import annotations
 
 import os
-import queue
 import threading
-import time
+from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
+
+MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
+VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
+
+# Kokoro voice packs are identified by language and voice code. Keep the
+# selectable list feminine so Oblivion's established voice identity remains
+# consistent while allowing different accents and vocal characters.
+FEMALE_VOICES = [
+    ("af_bella", "Bella · American English"),
+    ("af_heart", "Heart · American English"),
+    ("af_nicole", "Nicole · American English"),
+    ("af_aoede", "Aoede · American English"),
+    ("af_kore", "Kore · American English"),
+    ("af_sarah", "Sarah · American English"),
+    ("af_alloy", "Alloy · American English"),
+    ("af_nova", "Nova · American English"),
+    ("af_jessica", "Jessica · American English"),
+    ("af_river", "River · American English"),
+    ("af_sky", "Sky · American English"),
+    ("bf_emma", "Emma · British English"),
+    ("bf_isabella", "Isabella · British English"),
+    ("bf_alice", "Alice · British English"),
+    ("bf_lily", "Lily · British English"),
+    ("ff_siwis", "Siwis · French"),
+    ("ef_dora", "Dora · Spanish"),
+    ("if_sara", "Sara · Italian"),
+    ("jf_alpha", "Alpha · Japanese"),
+    ("zf_xiaobei", "Xiaobei · Mandarin Chinese"),
+]
+
+
+def available_speech_voices() -> list[tuple[str, str]]:
+    """Return Kokoro's curated feminine voice choices (voice id, display name)."""
+    return list(FEMALE_VOICES)
+
+
+def voice_asset_directory() -> Path:
+    root = Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    return root / "OblivionAI" / "voice"
+
+
+def _download_asset(url: str, destination: Path, status) -> None:
+    import requests
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".download")
+    try:
+        status.emit(f"Downloading Oblivion's local voice model: {destination.name}…")
+        with requests.get(url, stream=True, timeout=(15, 120)) as response:
+            response.raise_for_status()
+            total = int(response.headers.get("content-length", 0))
+            downloaded = 0
+            with temporary.open("wb") as stream:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if not chunk:
+                        continue
+                    stream.write(chunk)
+                    downloaded += len(chunk)
+                    if total:
+                        status.emit(
+                            f"Downloading {destination.name}: {downloaded / total:.0%}"
+                        )
+        temporary.replace(destination)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def ensure_voice_assets(status) -> tuple[Path, Path]:
+    directory = voice_asset_directory()
+    model = directory / "kokoro-v1.0.onnx"
+    voices = directory / "voices-v1.0.bin"
+    if not model.is_file() or model.stat().st_size < 1_000_000:
+        _download_asset(MODEL_URL, model, status)
+    if not voices.is_file() or voices.stat().st_size < 100_000:
+        _download_asset(VOICES_URL, voices, status)
+    return model, voices
+
+
+def voice_speed(style: str) -> float:
+    return {"sultry": 0.92, "measured": 1.0, "crisp": 1.08}.get(style, 0.92)
 
 
 class VoiceListener(QThread):
@@ -20,7 +100,8 @@ class VoiceListener(QThread):
         self._stop = threading.Event()
         self._paused = threading.Event()
         self._paused.set()
-        self._audio: queue.Queue = queue.Queue(maxsize=160)
+        import queue
+        self._audio = queue.Queue(maxsize=160)
         self.sample_rate = 16000
         self.frame_samples = 480
         self.threshold = int(os.getenv("OBLIVION_VOICE_THRESHOLD", "450"))
@@ -31,7 +112,7 @@ class VoiceListener(QThread):
         while True:
             try:
                 self._audio.get_nowait()
-            except queue.Empty:
+            except Exception:
                 break
 
     def resume(self) -> None:
@@ -46,12 +127,11 @@ class VoiceListener(QThread):
             return
         try:
             self._audio.put_nowait(indata.copy())
-        except queue.Full:
-            # Drop oldest audio rather than allowing latency to accumulate.
+        except Exception:
             try:
                 self._audio.get_nowait()
                 self._audio.put_nowait(indata.copy())
-            except queue.Empty:
+            except Exception:
                 pass
 
     def run(self) -> None:
@@ -60,37 +140,30 @@ class VoiceListener(QThread):
             import sounddevice as sd
             from faster_whisper import WhisperModel
 
-            self.status.emit(f"Loading local speech model ({self.model_name})…")
+            self.status.emit(f"Loading local speech recognition ({self.model_name})…")
             model = WhisperModel(
-                self.model_name,
-                device="cpu",
-                compute_type="int8",
-                cpu_threads=2,
-                num_workers=1,
+                self.model_name, device="cpu", compute_type="int8",
+                cpu_threads=2, num_workers=1,
             )
             self.status.emit("Microphone active. Listening locally.")
-            silence_frames = 0
-            speech_frames = 0
+            silence_frames = speech_frames = 0
             recording = []
             max_frames = int(12 * self.sample_rate / self.frame_samples)
             silence_limit = int(0.72 * self.sample_rate / self.frame_samples)
 
             with sd.InputStream(
-                samplerate=self.sample_rate,
-                channels=1,
-                dtype="int16",
-                blocksize=self.frame_samples,
-                callback=self._callback,
+                samplerate=self.sample_rate, channels=1, dtype="int16",
+                blocksize=self.frame_samples, callback=self._callback,
             ):
                 while not self._stop.is_set():
                     if self._paused.is_set():
                         recording.clear()
                         speech_frames = silence_frames = 0
-                        time.sleep(0.05)
+                        self.msleep(50)
                         continue
                     try:
                         frame = self._audio.get(timeout=0.1)
-                    except queue.Empty:
+                    except Exception:
                         continue
                     rms = float(np.sqrt(np.mean(np.square(frame.astype(np.float32)))))
                     if rms >= self.threshold:
@@ -100,19 +173,17 @@ class VoiceListener(QThread):
                     elif recording:
                         recording.append(frame.copy())
                         silence_frames += 1
-
-                    if recording and (silence_frames >= silence_limit or len(recording) >= max_frames):
+                    if recording and (
+                        silence_frames >= silence_limit or len(recording) >= max_frames
+                    ):
                         if speech_frames >= 12 and not self._paused.is_set():
                             audio = np.concatenate(recording, axis=0).reshape(-1).astype(np.float32) / 32768.0
                             try:
                                 segments, _ = model.transcribe(
-                                    audio,
-                                    beam_size=1,
-                                    best_of=1,
-                                    vad_filter=True,
+                                    audio, beam_size=1, best_of=1, vad_filter=True,
                                     condition_on_previous_text=False,
                                 )
-                                text = " ".join(segment.text.strip() for segment in segments).strip()
+                                text = " ".join(s.text.strip() for s in segments).strip()
                                 if text and not self._paused.is_set():
                                     self.transcript.emit(text)
                             except Exception as exc:
@@ -124,41 +195,38 @@ class VoiceListener(QThread):
             self.failed.emit(f"Voice input unavailable: {type(exc).__name__}: {exc}")
 
 
-def available_speech_voices() -> list[tuple[str, str]]:
-    """Return installed SAPI voices as (voice id, display name)."""
-    try:
-        import pyttsx3
-        engine = pyttsx3.init("sapi5" if os.name == "nt" else None)
-        voices = [(voice.id, voice.name) for voice in engine.getProperty("voices")]
-        engine.stop()
-        return voices
-    except Exception:
-        return []
-
-
 class SpeechOutputThread(QThread):
     completed = Signal()
     failed = Signal(str)
+    status = Signal(str)
 
-    def __init__(self, text: str, voice_id: str = "", rate: int | None = None) -> None:
+    def __init__(self, text: str, voice_id: str = "af_bella", speed: float = 0.92) -> None:
         super().__init__()
         self.text = text
-        self.voice_id = voice_id
-        self.rate = rate
+        self.voice_id = voice_id or "af_bella"
+        self.speed = max(0.5, min(2.0, float(speed)))
 
     def run(self) -> None:
+        engine = None
         try:
-            import pyttsx3
-            engine = pyttsx3.init("sapi5" if os.name == "nt" else None)
-            if self.voice_id:
-                engine.setProperty("voice", self.voice_id)
-            speech_rate = self.rate if self.rate is not None else int(os.getenv("OBLIVION_SPEECH_RATE", "165"))
-            engine.setProperty("rate", speech_rate)
-            engine.setProperty("volume", 1.0)
-            engine.say(self.text)
-            engine.runAndWait()
-            engine.stop()
+            import sounddevice as sd
+            from kokoro_onnx import Kokoro
+
+            model_path, voices_path = ensure_voice_assets(self.status)
+            self.status.emit("Preparing Oblivion's voice…")
+            engine = Kokoro(str(model_path), str(voices_path))
+            audio, sample_rate = engine.create(
+                self.text, voice=self.voice_id, speed=self.speed, lang="en-us"
+            )
+            self.status.emit("Speaking…")
+            sd.play(audio, sample_rate, blocking=True)
             self.completed.emit()
         except Exception as exc:
-            self.failed.emit(f"Speech output unavailable: {type(exc).__name__}: {exc}")
+            self.failed.emit(f"Neural voice unavailable: {type(exc).__name__}: {exc}")
             self.completed.emit()
+        finally:
+            if engine is not None:
+                try:
+                    engine.voices = None
+                except Exception:
+                    pass
