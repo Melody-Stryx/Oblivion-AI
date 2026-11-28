@@ -161,6 +161,7 @@ class OblivionWindow(QMainWindow):
     def toggle_voice(self, enabled):
         self.voice_enabled = enabled
         if enabled:
+            self.voice_followup_until = 0.0
             self.voice_listener = VoiceListener()
             self.voice_listener.transcript.connect(self.on_voice_transcript)
             self.voice_listener.status.connect(self.status.setText)
@@ -170,6 +171,7 @@ class OblivionWindow(QMainWindow):
             self.status.setText("Starting local microphone and speech recognition…")
         else:
             if self.voice_listener and self.voice_listener.isRunning():
+                self.voice_toggle.setEnabled(False)
                 self.voice_listener.stop()
                 self.status.setText("Stopping microphone…")
             else:
@@ -178,7 +180,17 @@ class OblivionWindow(QMainWindow):
     def on_voice_transcript(self, message):
         if not self.voice_enabled or self.chat_busy or self.pending_message is not None:
             return
-        self.chat_input.setText(message)
+        import re
+        spoken = message.strip()
+        wake = re.match(r"^(?:hey\\s+)?oblivion[,.!?;:]?\\s*", spoken, flags=re.IGNORECASE)
+        if wake:
+            spoken = spoken[wake.end():].strip()
+            self.voice_followup_until = time.monotonic() + 15.0
+        elif time.monotonic() > self.voice_followup_until:
+            return
+        if not spoken:
+            return
+        self.chat_input.setText(spoken)
         self.send_message()
 
     def on_voice_error(self, message):
@@ -189,6 +201,7 @@ class OblivionWindow(QMainWindow):
         if not self.voice_enabled and self.voice_listener:
             self.voice_listener.deleteLater()
             self.voice_listener = None
+            self.voice_toggle.setEnabled(True)
         if self._close_pending:
             self.close()
 
@@ -197,6 +210,7 @@ class OblivionWindow(QMainWindow):
             self.speech_thread.deleteLater()
             self.speech_thread = None
         if self.voice_enabled and self.voice_listener and self.voice_listener.isRunning():
+            self.voice_followup_until = time.monotonic() + 15.0
             self.voice_listener.resume()
         if self._close_pending:
             self.close()
