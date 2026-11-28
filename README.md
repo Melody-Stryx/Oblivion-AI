@@ -35,7 +35,7 @@ The **Test** button previews the selected voice. **Save voice** stores the selec
 - **Measured:** 1.00x.
 - **Crisp:** 1.08x.
 
-These presets currently adjust pacing only. They do not independently change pitch, resonance, breathiness or emotional expression. More detailed voice shaping and adaptive voice preferences are future work. The neural speech engine uses ONNX Runtime's CPU execution provider with a two-thread limit; its model session remains loaded between replies.
+These presets currently adjust pacing only. They do not independently change pitch, resonance, breathiness or emotional expression. More detailed voice shaping and adaptive voice preferences are future work. The neural speech engine uses ONNX Runtime's CPU execution provider with a two-thread limit and conservative graph optimization during first-run initialization. Model and voice-embedding setup are reported as separate stages; its model session remains loaded between replies.
 
 Microphone audio is processed locally and transiently. The application does not write microphone recordings to disk. Voice recognition currently uses the Whisper `base` model with CPU int8 inference and two CPU threads. Wake-word detection is currently based on speech transcription, rather than a dedicated low-power wake-word chip/model. Recognition latency, noise handling and performance on the target PC still need real-world validation.
 
