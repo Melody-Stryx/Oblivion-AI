@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 import zipfile
@@ -42,34 +43,69 @@ class Launcher:
     def __init__(self) -> None:
         self.root = tk.Tk()
         self.root.title("Oblivion")
-        self.root.geometry("420x118")
+        self.root.geometry("440x132")
         self.root.resizable(False, False)
         self.root.attributes("-topmost", True)
         self.status = tk.StringVar(value="Checking for Oblivion updates…")
         ttk.Label(self.root, textvariable=self.status, padding=(16, 16, 16, 8)).pack(fill="x")
         self.progress = ttk.Progressbar(self.root, mode="indeterminate")
-        self.progress.pack(fill="x", padx=16, pady=(0, 16))
+        self.progress.pack(fill="x", padx=16, pady=(0, 8))
+        self.detail = ttk.Label(self.root, text="The launcher will remain responsive.")
+        self.detail.pack(padx=16, anchor="w")
         self.progress.start(12)
-        self.root.update()
+        self.messages: list[tuple[str, str]] = []
+        self.root.after(100, self.start_worker)
+        self.root.after(100, self.poll_worker)
 
-    def set_status(self, text: str) -> None:
-        self.status.set(text)
-        self.root.update_idletasks()
+    def post(self, kind: str, value: str) -> None:
+        self.messages.append((kind, value))
 
-    def run(self) -> None:
+    def poll_worker(self) -> None:
+        while self.messages:
+            kind, value = self.messages.pop(0)
+            if kind == "status":
+                self.status.set(value)
+            elif kind == "detail":
+                self.detail.configure(text=value)
+            elif kind == "error":
+                self.progress.stop()
+                messagebox.showerror("Oblivion could not start", value, parent=self.root)
+                self.root.destroy()
+                return
+            elif kind == "launch":
+                self.progress.stop()
+                self.root.destroy()
+                try:
+                    subprocess.Popen(
+                        [value],
+                        cwd=str(Path(sys.executable).resolve().parent),
+                        env=os.environ.copy(),
+                        close_fds=True,
+                    )
+                except Exception as exc:
+                    messagebox.showerror("Oblivion could not start", str(exc))
+                return
+        if self.root.winfo_exists():
+            self.root.after(100, self.poll_worker)
+
+    def start_worker(self) -> None:
+        threading.Thread(target=self.install_and_launch, daemon=True).start()
+
+    def install_and_launch(self) -> None:
         install_dir = Path(sys.executable).resolve().parent
         runtime_dir = install_dir / RUNTIME_DIR
+        app_path = runtime_dir / APP_EXE
+        marker = runtime_dir / ".release-version"
         try:
-            app_path = runtime_dir / APP_EXE
-            marker = runtime_dir / ".release-version"
             installed = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
             try:
+                self.post("status", "Checking GitHub for updates…")
                 release = request_json(
                     f"https://api.github.com/repos/{OWNER}/{REPO}/releases/latest"
                 )
             except Exception:
                 if app_path.is_file():
-                    self.set_status("GitHub is unavailable. Starting the installed version…")
+                    self.post("status", "GitHub unavailable. Starting installed version…")
                     release = None
                 else:
                     raise
@@ -79,7 +115,7 @@ class Launcher:
                 raise RuntimeError("GitHub did not return a release version.")
 
             if release and (installed != version or not app_path.is_file()):
-                self.set_status(f"Downloading Oblivion {version}…")
+                self.post("status", f"Downloading Oblivion {version}…")
                 asset = next(
                     (item for item in release.get("assets", []) if item.get("name") == ASSET_NAME),
                     None,
@@ -95,14 +131,23 @@ class Launcher:
                         asset["browser_download_url"], headers={"User-Agent": USER_AGENT}
                     )
                     with urllib.request.urlopen(req, timeout=60) as response, archive.open("wb") as out:
-                        shutil.copyfileobj(response, out)
+                        total = int(response.headers.get("Content-Length", "0") or 0)
+                        copied = 0
+                        while True:
+                            chunk = response.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            copied += len(chunk)
+                            if total:
+                                self.post("detail", f"Downloaded {copied / 1048576:.0f} / {total / 1048576:.0f} MB")
 
                     expected = asset.get("digest")
                     if expected and expected.startswith("sha256:"):
                         if sha256_file(archive).lower() != expected.split(":", 1)[1].lower():
                             raise RuntimeError("The downloaded runtime failed its SHA-256 check.")
 
-                    self.set_status("Installing Oblivion…")
+                    self.post("status", "Installing Oblivion…")
                     staging.mkdir()
                     with zipfile.ZipFile(archive) as bundle:
                         root = staging.resolve()
@@ -116,7 +161,6 @@ class Launcher:
                     if not staged_app.is_file():
                         raise RuntimeError("The downloaded package is missing OblivionRuntime.exe.")
 
-                    # Swap only after the new package has been fully downloaded and extracted.
                     old_dir = install_dir / (RUNTIME_DIR + ".old")
                     if old_dir.exists():
                         shutil.rmtree(old_dir, ignore_errors=True)
@@ -129,55 +173,37 @@ class Launcher:
                             old_dir.rename(runtime_dir)
                         raise
                     shutil.rmtree(old_dir, ignore_errors=True)
-                    marker = runtime_dir / ".release-version"
-                    marker.write_text(version, encoding="utf-8")
+                    (runtime_dir / ".release-version").write_text(version, encoding="utf-8")
                 finally:
                     shutil.rmtree(temp_root, ignore_errors=True)
 
             config_file = install_dir / ".env"
             if not config_file.exists():
                 config_file.write_text(
-                    "OBLIVION_OLLAMA_URL=http://127.0.0.1:11434\\n"
-                    "OBLIVION_OLLAMA_MODEL=qwen2.5vl:7b\\n"
-                    "OBLIVION_CLOUD_BASE_URL=\\n"
-                    "OBLIVION_CLOUD_MODEL=\\n"
-                    "OBLIVION_CLOUD_API_KEY=\\n"
-                    "OBLIVION_NORMAL_INTERVAL_SECONDS=2.5\\n"
-                    "OBLIVION_GAME_INTERVAL_SECONDS=6\\n"
-                    "OBLIVION_ANALYSIS_COOLDOWN_SECONDS=3.5\\n"
-                    "OBLIVION_MAX_IMAGE_WIDTH=1024\\n",
+                    "OBLIVION_OLLAMA_URL=http://127.0.0.1:11434\n"
+                    "OBLIVION_OLLAMA_MODEL=qwen2.5vl:7b\n"
+                    "OBLIVION_CLOUD_BASE_URL=\n"
+                    "OBLIVION_CLOUD_MODEL=\n"
+                    "OBLIVION_CLOUD_API_KEY=\n"
+                    "OBLIVION_NORMAL_INTERVAL_SECONDS=2.5\n"
+                    "OBLIVION_GAME_INTERVAL_SECONDS=6\n"
+                    "OBLIVION_ANALYSIS_COOLDOWN_SECONDS=3.5\n"
+                    "OBLIVION_MAX_IMAGE_WIDTH=1024\n",
                     encoding="utf-8",
                 )
 
-            self.set_status("Starting Oblivion…")
-            self.progress.stop()
-            self.root.destroy()
-            env = os.environ.copy()
-            subprocess.Popen(
-                [str(app_path)],
-                cwd=str(install_dir),
-                env=env,
-                close_fds=True,
-            )
+            self.post("status", "Starting Oblivion…")
+            self.post("launch", str(app_path))
         except (urllib.error.URLError, TimeoutError) as exc:
-            self.progress.stop()
-            messagebox.showerror(
-                "Oblivion could not update",
-                f"GitHub could not be reached. Check your internet connection and try again.\n\n{exc}",
-                parent=self.root,
-            )
-            self.root.destroy()
+            self.post("error", f"GitHub could not be reached. Check your internet connection and try again.\n\n{exc}")
         except Exception as exc:
-            self.progress.stop()
-            messagebox.showerror("Oblivion could not start", str(exc), parent=self.root)
-            self.root.destroy()
+            self.post("error", f"{type(exc).__name__}: {exc}")
 
 
 def main() -> None:
     if os.name != "nt":
         raise SystemExit("The Oblivion launcher is currently Windows-only.")
     launcher = Launcher()
-    launcher.root.after(100, launcher.run)
     launcher.root.mainloop()
 
 
