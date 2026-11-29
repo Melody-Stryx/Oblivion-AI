@@ -41,6 +41,7 @@ PROMPT = (
     "Do not infer what the user is currently doing from old conversation text or remembered screen content. "
     "If a game is the foreground application, prioritise the live game screen and ignore unrelated browser/chat content "
     "unless the user has brought it to the foreground. Do not infer mood, feelings, intentions, relationships or social atmosphere. "
+    "Do not read, summarise, or comment on unrelated browser pages, chat transcripts, or conversation history. Their text is not part of the current activity. " 
     "Do not paraphrase visible chat generically. Never ask what the user is doing when the screen shows it. "
     "Do not invent details, causes, app identity or system state. Ignore routine UI and repeated details. "
     "If there is no useful new detail supported by the current frame, output exactly [SKIP]. Keep observations under 60 words. "
