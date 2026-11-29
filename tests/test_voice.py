@@ -5,13 +5,16 @@ from unittest.mock import Mock, patch
 
 import oblivion.voice as voice
 
-from oblivion.voice import available_speech_voices, voice_speed
+from oblivion.voice import DEFAULT_VOICE, DEFAULT_VOICE_STYLE, available_speech_voices, voice_speed
 
 
 class VoiceConfigurationTests(unittest.TestCase):
     def test_voice_choices_are_feminine_and_english(self):
         voices = available_speech_voices()
         self.assertIn(("af_heart", "Heart · American English"), voices)
+        self.assertIn(("af_aoede", "Aoede · American English"), voices)
+        self.assertEqual(DEFAULT_VOICE, "af_aoede")
+        self.assertEqual(DEFAULT_VOICE_STYLE, "sultry")
         self.assertIn(("bf_emma", "Emma · British English"), voices)
         self.assertTrue(voices)
         self.assertTrue(all(name.endswith(("American English", "British English")) for _, name in voices))
