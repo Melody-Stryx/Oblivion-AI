@@ -141,6 +141,18 @@ def warm_voice_engine() -> None:
         threading.Thread(target=warm, name="OblivionVoiceWarmup", daemon=True).start()
 
 
+def _limit_speech_length(text: str, max_words: int = 100) -> str:
+    """Bound a spoken turn so TTS cannot run away on a model-generated monologue."""
+    words = text.strip().split()
+    if len(words) <= max_words:
+        return text.strip()
+    shortened = " ".join(words[:max_words]).rstrip(" ,;:-")
+    sentence_end = max(shortened.rfind("."), shortened.rfind("!"), shortened.rfind("?"))
+    if sentence_end >= len(shortened) * 0.55:
+        return shortened[:sentence_end + 1]
+    return shortened + "…"
+
+
 def _speech_chunks(text: str, max_chars: int = 220) -> list[str]:
     """Split replies into speakable chunks so playback starts before all audio is rendered."""
     sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", text.strip()) if part.strip()]
@@ -281,7 +293,7 @@ class SpeechOutputThread(QThread):
 
     def __init__(self, text: str, voice_id: str = DEFAULT_VOICE, speed: float = 0.92) -> None:
         super().__init__()
-        self.text = text
+        self.text = _limit_speech_length(text)
         self.voice_id = voice_id or DEFAULT_VOICE
         self.speed = max(0.5, min(2.0, float(speed)))
 
@@ -300,5 +312,10 @@ class SpeechOutputThread(QThread):
                 sd.play(audio, sample_rate, blocking=True)
             self.completed.emit()
         except Exception as exc:
+            try:
+                import sounddevice as sd
+                sd.stop()
+            except Exception:
+                pass
             self.failed.emit(f"Neural voice unavailable: {type(exc).__name__}: {exc}")
             self.completed.emit()
