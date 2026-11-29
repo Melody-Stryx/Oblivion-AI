@@ -307,6 +307,7 @@ class OblivionWindow(QMainWindow):
             os.environ["OBLIVION_CHAT_CLOUD_MODEL"] = model
             os.environ.pop("OBLIVION_CLOUD_API_KEY", None)
             self.config = ProviderConfig.from_environment()
+            self.router.config = self.config
             self.chat_config = ChatConfig.from_environment()
             if self.companion:
                 self.companion.config = self.chat_config
