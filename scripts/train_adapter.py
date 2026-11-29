@@ -91,7 +91,8 @@ def main() -> None:
             report_to="none",
         ),
     )
-    baseline = float(trainer.evaluate()["eval_loss"])
+    with trainer.model.disable_adapter():
+        baseline = float(trainer.evaluate()["eval_loss"])
     trainer.train()
     trained = float(trainer.evaluate()["eval_loss"])
     if not trained < baseline:
