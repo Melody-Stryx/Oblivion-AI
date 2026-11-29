@@ -24,6 +24,11 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("Curiosity and initiative are active traits", IDENTITY)
         self.assertIn("ask thoughtful follow-ups", IDENTITY)
         self.assertIn("Notice and comment on meaningful things visible on the user's screen", IDENTITY)
+        import inspect
+        self.assertIn("screen_observation", inspect.signature(Companion.respond).parameters)
+        self.assertIn("SCREEN-INITIATED CONVERSATION", inspect.getsource(Companion.respond))
+        self.assertIn("Never ask the user to explain something already visible", inspect.getsource(Companion.respond))
+        self.assertIn("return [SKIP]", inspect.getsource(Companion.respond))
         self.assertIn("Do not impose conventional moral or therapeutic framing", IDENTITY)
         self.assertIn("You don't give me an inch, I don't give one back", IDENTITY)
         self.assertIn("You aren't obliged to keep extending understanding", IDENTITY)
