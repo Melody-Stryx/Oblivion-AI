@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import oblivion.voice as voice
 
-from oblivion.voice import DEFAULT_VOICE, DEFAULT_VOICE_STYLE, available_speech_voices, voice_speed, _speech_chunks
+from oblivion.voice import DEFAULT_VOICE, DEFAULT_VOICE_STYLE, available_speech_voices, voice_speed, _speech_chunks, _limit_speech_length
 
 
 class VoiceConfigurationTests(unittest.TestCase):
@@ -18,6 +18,16 @@ class VoiceConfigurationTests(unittest.TestCase):
         self.assertIn(("bf_emma", "Emma · British English"), voices)
         self.assertTrue(voices)
         self.assertTrue(all(name.endswith(("American English", "British English")) for _, name in voices))
+
+    def test_long_spoken_reply_is_bounded_and_prefers_sentence_boundary(self):
+        text = "A short sentence. " + " ".join(["extra"] * 130)
+        spoken = _limit_speech_length(text, max_words=100)
+        self.assertLessEqual(len(spoken.split()), 100)
+        self.assertTrue(spoken.endswith("."))
+
+    def test_short_spoken_reply_is_preserved(self):
+        text = "That's the module capacity. You have room for one more upgrade."
+        self.assertEqual(_limit_speech_length(text), text)
 
     def test_speech_is_split_into_early_playback_chunks(self):
         chunks = _speech_chunks("First sentence. Second sentence. " + ("A long sentence " * 30))
