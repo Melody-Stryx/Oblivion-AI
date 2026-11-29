@@ -143,8 +143,12 @@ class ResourceManager:
             or (s.gpu_memory_percent is not None and s.gpu_memory_percent >= 96)
         )
         if critical:
+            if cloud_available:
+                return ResourceDecision(
+                    "cloud", "Critical local resource pressure; offloading inference", 12.0, 60.0
+                )
             return ResourceDecision(
-                "paused", "Critical system resource pressure", 12.0, 60.0
+                "paused", "Critical resource pressure; no cloud provider configured", 12.0, 60.0
             )
 
         game = s.game_like
