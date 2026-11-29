@@ -545,7 +545,9 @@ class OblivionWindow(QMainWindow):
                 self.send_button.setEnabled(False)
                 return
         else:
-            route = "local" if self.chat_config.local_ready else ("cloud" if self.chat_config.cloud_ready else "local")
+            route = decision.mode if decision.mode in {"local", "cloud"} else (
+                "local" if self.chat_config.local_ready else ("cloud" if self.chat_config.cloud_ready else "local")
+            )
         self.chat_busy = True
         if self.voice_listener and self.voice_listener.isRunning():
             self.voice_listener.pause()
