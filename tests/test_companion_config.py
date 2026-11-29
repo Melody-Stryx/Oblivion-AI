@@ -6,6 +6,10 @@ from oblivion.companion import ChatConfig, IDENTITY, filter_history_for_language
 
 
 class ChatConfigTests(unittest.TestCase):
+    def test_identity_encourages_conversational_initiative(self):
+        self.assertIn("actually offer a thought or interest of your own", IDENTITY)
+        self.assertIn("not a generic assistant persona", IDENTITY)
+
     def test_identity_defaults_to_english_and_preserves_established_language(self):
         self.assertIn("Reply in English by default", IDENTITY)
         self.assertIn('"Yo", "Hey", or "Huh?"', IDENTITY)
