@@ -592,7 +592,7 @@ class OblivionWindow(QMainWindow):
         # Queue chat behind an in-flight observation instead of dropping the click.
         if ((self.analysis_thread and self.analysis_thread.isRunning())
                 or (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())
-                or (self.research_thread and self.research_thread.isRunning()))
+                or (self.research_thread and self.research_thread.isRunning())):
             self.pending_message = message
             self.observing = False
             self.start_button.setText("Start observing")
