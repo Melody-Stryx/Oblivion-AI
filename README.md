@@ -51,6 +51,9 @@ Oblivion now keeps three distinct forms of persistent experience: encrypted conv
 
 Screen observation starts automatically by default and can be paused at any time. The resource manager controls analysis frequency and offloads screen analysis to cloud inference during high local resource pressure when configured; without cloud credentials, non-urgent work waits. Only the model's textual observation is retained as an experience; raw screenshots are not written to disk. Background learning runs separately from the visible chat response.
 
+### Local performance profile
+Local inference is deliberately bounded rather than disabled: chat and vision use a 4,096-token context by default, GPU batches are capped at 128, chat output at 384 tokens and vision output at 140. Conversation context is limited to the latest 12 stored turns. Screen snapshots default to 896 pixels wide and JPEG quality 60; observation cadence is about 5 seconds at idle and 8 seconds during games/full-screen workloads. Screen-derived memory consolidation is throttled to once every 2 minutes. Voice recognition uses one CPU inference thread. These defaults reduce VRAM pressure, image transfer size and redundant background inference while keeping chat, vision, voice, learning and research available. Override them through `.env` if the machine has additional headroom. The optional cloud provider remains a fallback, not a prerequisite.
+
 Four live personality sliders are available in the desktop interface: **Curiosity**, **Initiative**, **Warmth** and **Expressiveness**. Changes are persisted in encrypted local settings and affect the next response immediately. They are behavioural controls, not claims that the underlying model has become conscious or has acquired subjective feelings.
 
 ## Privacy and memory
