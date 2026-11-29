@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from oblivion.companion import ChatConfig, Companion, IDENTITY, filter_history_for_language, repair_conversational_response, response_language_instruction
+from oblivion.companion import ChatConfig, Companion, IDENTITY, filter_history_for_language, repair_conversational_response, response_language_instruction, is_invalid_screen_commentary
 
 
 class ChatConfigTests(unittest.TestCase):
@@ -69,6 +69,16 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn('User: "Why still?"', IDENTITY)
         self.assertIn('User: "You\'re my secretary?"', IDENTITY)
 
+    def test_screen_commentary_rejects_meta_feedback_template(self):
+        answer = (
+            "Certainly! Here's a natural way to comment on a screen observation based on the feedback examples provided. "
+            "Strength: The teacher effectively used screen sharing. Growth Area: Add interactive questions. "
+            "Next Step: Include polls in the next lesson."
+        )
+        self.assertTrue(is_invalid_screen_commentary(answer))
+
+    def test_screen_commentary_preserves_grounded_conversational_remarks(self):
+        self.assertFalse(is_invalid_screen_commentary("That upgrade is still locked despite the module being installed. Did you mean to leave it that way?"))
     def test_ai_disclaimer_is_replaced_with_a_specific_personal_thought(self):
         answer = "As an AI, I don't have personal thoughts or emotions."
         repaired = repair_conversational_response("What's on YOUR mind?", answer)
