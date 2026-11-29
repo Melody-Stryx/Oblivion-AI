@@ -31,6 +31,8 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("Notice and comment on meaningful things visible on the user's screen", IDENTITY)
         self.assertIn("screen_observation", inspect.signature(Companion.respond).parameters)
         self.assertIn("SCREEN-INITIATED CONVERSATION", inspect.getsource(Companion.respond))
+        self.assertIn("Never treat those as happening now", inspect.getsource(Companion.respond))
+        self.assertIn("there is no live audio observation", inspect.getsource(Companion.respond))
         self.assertIn("Never ask the user to explain something already visible", inspect.getsource(Companion.respond))
         self.assertIn("contribute your own relevant perspective", inspect.getsource(Companion.respond))
         self.assertIn("offer useful feedback", inspect.getsource(Companion.respond))
