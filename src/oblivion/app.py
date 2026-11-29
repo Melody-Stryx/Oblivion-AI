@@ -14,7 +14,10 @@ from oblivion.companion import ChatConfig, Companion
 from oblivion.memory import EncryptedMemory
 from oblivion.providers import ModelRouter, ProviderConfig
 from oblivion.resource_manager import ResourceManager
-from oblivion.voice import SpeechOutputThread, VoiceListener, available_speech_voices, voice_speed
+from oblivion.voice import (
+    DEFAULT_VOICE, DEFAULT_VOICE_STYLE, SpeechOutputThread, VoiceListener,
+    available_speech_voices, voice_speed,
+)
 
 PROMPT = ("You are Oblivion, a concise real-time desktop companion. Describe only useful, clearly visible context. "
           "Never infer a network failure, app identity, cause, or system state from appearance alone. "
@@ -186,7 +189,7 @@ class OblivionWindow(QMainWindow):
         self.installed_voices = available_speech_voices()
         for voice_id, voice_name in self.installed_voices:
             self.voice_choice.addItem(voice_name, voice_id)
-        saved_voice = os.getenv("OBLIVION_TTS_VOICE", os.getenv("OBLIVION_SPEECH_VOICE", "af_heart"))
+        saved_voice = os.getenv("OBLIVION_TTS_VOICE", os.getenv("OBLIVION_SPEECH_VOICE", DEFAULT_VOICE))
         saved_index = self.voice_choice.findData(saved_voice)
         self.voice_choice.setCurrentIndex(saved_index if saved_index >= 0 else 0)
         voice_row.addWidget(self.voice_choice, 1)
@@ -195,7 +198,7 @@ class OblivionWindow(QMainWindow):
         self.voice_style.addItem("Sultry", "sultry")
         self.voice_style.addItem("Measured", "measured")
         self.voice_style.addItem("Crisp", "crisp")
-        self.voice_style.setCurrentIndex(max(0, self.voice_style.findData(os.getenv("OBLIVION_VOICE_STYLE", "sultry"))))
+        self.voice_style.setCurrentIndex(max(0, self.voice_style.findData(os.getenv("OBLIVION_VOICE_STYLE", DEFAULT_VOICE_STYLE))))
         voice_row.addWidget(self.voice_style)
         self.save_voice_button = QPushButton("Save voice")
         self.save_voice_button.clicked.connect(self.save_voice_settings)
@@ -351,7 +354,7 @@ class OblivionWindow(QMainWindow):
         try:
             if not env_path.exists():
                 env_path.touch()
-            set_key(str(env_path), "OBLIVION_TTS_VOICE", self.voice_choice.currentData() or "af_heart")
+            set_key(str(env_path), "OBLIVION_TTS_VOICE", self.voice_choice.currentData() or DEFAULT_VOICE)
             set_key(str(env_path), "OBLIVION_VOICE_STYLE", self.voice_style.currentData() or "sultry")
             self.status.setText(f"Voice saved: {self.voice_choice.currentText()} ({self.voice_style.currentText()} delivery).")
         except Exception as exc:
@@ -364,7 +367,7 @@ class OblivionWindow(QMainWindow):
             self.voice_listener.pause()
         self.speech_thread = SpeechOutputThread(
             "Good evening. I'm listening. What would you like to explore?",
-            self.voice_choice.currentData() or "",
+            self.voice_choice.currentData() or DEFAULT_VOICE,
             self.selected_voice_speed(),
         )
         self.speech_thread.finished.connect(self.on_speech_finished)
