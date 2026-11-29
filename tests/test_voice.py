@@ -20,7 +20,7 @@ class VoiceConfigurationTests(unittest.TestCase):
         self.assertTrue(all(name.endswith(("American English", "British English")) for _, name in voices))
 
     def test_long_spoken_reply_is_bounded_and_prefers_sentence_boundary(self):
-        text = "A short sentence. " + " ".join(["extra"] * 130)
+        text = " ".join(["extra"] * 85) + " sentence ends here. " + " ".join(["tail"] * 30)
         spoken = _limit_speech_length(text, max_words=100)
         self.assertLessEqual(len(spoken.split()), 100)
         self.assertTrue(spoken.endswith("."))
