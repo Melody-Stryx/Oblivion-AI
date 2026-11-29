@@ -55,6 +55,17 @@ class EncryptedMemoryTests(unittest.TestCase):
             self.assertNotIn(b"visible application", experience_blob)
             self.assertNotIn(b"local Ollama", knowledge_blob)
 
+    def test_knowledge_is_deduplicated_and_freshness_is_tracked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            memory.remember_knowledge("fact", "The project uses local Ollama.", 0.7, "screen")
+            memory.remember_knowledge("fact", "  THE PROJECT uses local Ollama.  ", 0.95, "correction")
+            items = memory.learned_knowledge()
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["confidence"], 0.95)
+            self.assertEqual(items[0]["source"], "correction")
+            self.assertTrue(items[0]["updated_at"])
+
     def test_live_traits_persist_and_are_clamped(self):
         with tempfile.TemporaryDirectory() as folder:
             memory = self.make_memory(folder)
