@@ -131,10 +131,10 @@ class OblivionWindow(QMainWindow):
             self.memory = self.companion = None
             self.memory_error = f"Encrypted memory unavailable: {type(exc).__name__}: {exc}"
 
-        self.capture = ScreenCapture(max_width=int(os.getenv("OBLIVION_MAX_IMAGE_WIDTH", "1024")))
-        self.normal_interval = float(os.getenv("OBLIVION_NORMAL_INTERVAL_SECONDS", "2.5"))
-        self.game_interval = float(os.getenv("OBLIVION_GAME_INTERVAL_SECONDS", "6"))
-        self.base_cooldown = float(os.getenv("OBLIVION_ANALYSIS_COOLDOWN_SECONDS", "3.5"))
+        self.capture = ScreenCapture(max_width=int(os.getenv("OBLIVION_MAX_IMAGE_WIDTH", "896")))
+        self.normal_interval = float(os.getenv("OBLIVION_NORMAL_INTERVAL_SECONDS", "4.0"))
+        self.game_interval = float(os.getenv("OBLIVION_GAME_INTERVAL_SECONDS", "8.0"))
+        self.base_cooldown = float(os.getenv("OBLIVION_ANALYSIS_COOLDOWN_SECONDS", "5.0"))
         self.observing = False
         self.last_analysis = 0.0
         self._close_pending = False
@@ -397,7 +397,7 @@ class OblivionWindow(QMainWindow):
             return
         if source == "screen_observation":
             now = time.monotonic()
-            if now - self.last_screen_learning < 30.0:
+            if now - self.last_screen_learning < 120.0:
                 if self.learning_queue and self.learning_queue[-1][0] == source:
                     self.learning_queue[-1] = (source, content)
                 return
