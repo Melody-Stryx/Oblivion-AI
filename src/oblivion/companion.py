@@ -174,8 +174,9 @@ class Companion:
                 response = requests.post(
                     f"{self.config.ollama_url}/api/chat",
                     json={"model": self.config.ollama_model, "messages": messages, "stream": False,
-                          "keep_alive": os.getenv("OBLIVION_MODEL_KEEP_ALIVE", "5m"),
-                          "options": {"num_ctx": int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096")),
+                          "keep_alive": os.getenv("OBLIVION_MODEL_KEEP_ALIVE", "15m"),
+                          "options": {"num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
+                                      "num_ctx": int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096")),
                                       "num_batch": int(os.getenv("OBLIVION_GPU_BATCH", "128")),
                                       "num_predict": int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "384"))}},
                     timeout=(4, 120),
