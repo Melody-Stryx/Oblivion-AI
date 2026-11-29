@@ -47,7 +47,7 @@ Oblivion responds in English by default. It can follow a clearly established lan
 
 ## Learning and live personality
 
-Oblivion now keeps three distinct forms of persistent experience: encrypted conversation history, encrypted experience records, and encrypted knowledge extracted from those experiences. Successful conversations and analysed screen observations enter the experience store. A resource-aware background consolidation pass extracts durable preferences, corrections, project facts and useful knowledge. It uses local Ollama when the machine has headroom and the configured cloud provider when local resources are busy. Extracted items retain a category, confidence estimate and source; low-confidence or unsupported claims are discarded. Learned knowledge is supplied to future conversations independently of the model's temporary context window.
+Oblivion now keeps three distinct forms of persistent experience: encrypted conversation history, encrypted experience records, and encrypted knowledge extracted from those experiences. Successful conversations, analysed screen observations, foreground-window changes, and application process start/exit events enter the experience store. Application activity learning has its own toggle and records process/window metadata only; it does not capture keystrokes or command lines. A resource-aware background consolidation pass extracts durable preferences, corrections, project facts and useful knowledge. It uses local Ollama when the machine has headroom and the configured cloud provider when local resources are busy. Extracted items retain a category, confidence estimate and source; low-confidence or unsupported claims are discarded. Learned knowledge is supplied to future conversations independently of the model's temporary context window.
 
 Screen observation starts automatically by default and can be paused at any time. The resource manager controls analysis frequency and offloads screen analysis to cloud inference during high local resource pressure when configured; without cloud credentials, non-urgent work waits. Only the model's textual observation is retained as an experience; raw screenshots are not written to disk. Background learning runs separately from the visible chat response.
 
@@ -64,9 +64,9 @@ Screen observation is ON by default and can be paused at any time. Snapshots are
 - Conversational desktop interface with a persistent Oblivion identity.
 - Optional configured user name.
 - Encrypted conversation, experience and extracted knowledge memory, independent of the model provider.
-- Background learning from conversations and screen observations, with confidence and source tracking.
+- Background learning from conversations, screen observations and permitted application activity, with confidence, source and freshness tracking.
 - Live Curiosity, Initiative, Warmth and Expressiveness controls that persist and apply to the next response.
-- Continuous screen observation enabled by default, with resource-aware pacing and a pause control.
+- Continuous screen observation enabled by default, with resource-aware pacing and a pause control.\n- Application activity learning for foreground windows and process starts/exits, with a separate privacy toggle and no keylogging.
 - Local Ollama chat and vision model support; configurable OpenAI-compatible cloud endpoint with automatic resource-aware offloading.
 - Independent web research using public search results and retrieved source pages, with cited findings, automatic lookup for current/latest questions, and low-frequency background research triggered by knowledge gaps identified during conversation learning.
 - Background learning can use local or cloud inference according to live resource pressure.
