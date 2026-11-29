@@ -84,6 +84,7 @@ class OblivionWindow(QMainWindow):
         self.speech_thread = None
         self.learning_thread = None
         self.learning_queue = []
+        self.last_screen_learning = 0.0
         self.voice_enabled = False
         self.voice_followup_until = 0.0
         self.chat_busy = False
@@ -219,7 +220,7 @@ class OblivionWindow(QMainWindow):
         self.output.setMaximumHeight(120)
         self.output.setPlaceholderText("Contextual observations appear here.")
         layout.addWidget(self.output)
-        self.footer = QLabel(self.memory_error or "Screen observation is OFF by default. Screenshots are not saved to disk.")
+        self.footer = QLabel(self.memory_error or "Screen observation is ON by default. Pause it at any time. Raw screenshots are not saved to disk.")
         self.footer.setWordWrap(True)
         self.footer.setStyleSheet("color: #888;")
         layout.addWidget(self.footer)
@@ -239,11 +240,20 @@ class OblivionWindow(QMainWindow):
     def queue_learning(self, source, content):
         if not self.companion or not content.strip():
             return
+        if source == "screen_observation":
+            now = time.monotonic()
+            if now - self.last_screen_learning < 30.0:
+                if self.learning_queue and self.learning_queue[-1][0] == source:
+                    self.learning_queue[-1] = (source, content)
+                return
+            self.last_screen_learning = now
         self.learning_queue.append((source, content))
         self._start_next_learning()
 
     def _start_next_learning(self):
         if self.learning_thread and self.learning_thread.isRunning():
+            return
+        if self.chat_busy or (self.analysis_thread and self.analysis_thread.isRunning()):
             return
         if not self.learning_queue or not self.companion:
             return
@@ -454,6 +464,8 @@ class OblivionWindow(QMainWindow):
             self.voice_listener.resume()
         if self._close_pending:
             self.close()
+            return
+        self._start_next_learning()
 
     def on_observation_permission_changed(self, enabled):
         if not enabled and self.observing:
@@ -541,6 +553,8 @@ class OblivionWindow(QMainWindow):
             return
         if self._close_pending:
             self.close()
+            return
+        self._start_next_learning()
 
     @staticmethod
     def _html(value):
