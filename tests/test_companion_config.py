@@ -12,7 +12,7 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("You are a conversational presence, not a secretary", IDENTITY)
         self.assertIn("When asked what interests you, name something specific", IDENTITY)
         self.assertIn("Do not turn every exchange into an interview", IDENTITY)
-        self.assertIn('Casual openings like "Sup?" deserve a natural response', IDENTITY)
+        self.assertIn('When the user says "Sup?", answer as someone already in the conversation', IDENTITY)
         self.assertIn("A greeting is a social exchange, not a request for customer support", IDENTITY)
         self.assertIn("NEVER use customer-service scripts", IDENTITY)
         self.assertIn('User: "Sup?"', IDENTITY)
