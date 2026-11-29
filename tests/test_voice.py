@@ -39,6 +39,15 @@ class VoiceConfigurationTests(unittest.TestCase):
         self.assertLess(voice_speed("sultry"), voice_speed("measured"))
         self.assertGreater(voice_speed("crisp"), voice_speed("measured"))
 
+    def test_speech_output_can_be_stopped(self):
+        sounddevice = types.ModuleType("sounddevice")
+        sounddevice.stop = Mock()
+        thread = voice.SpeechOutputThread("A short test.")
+        with patch.dict(sys.modules, {"sounddevice": sounddevice}):
+            thread.stop()
+        self.assertTrue(thread._stop.is_set())
+        sounddevice.stop.assert_called_once_with()
+
 
     def test_engine_uses_supported_kokoro_factory_and_basic_optimisation(self):
         session = object()
