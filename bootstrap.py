@@ -34,6 +34,19 @@ def request_json(url: str) -> dict:
         return json.loads(response.read().decode("utf-8"))
 
 
+def select_runtime_release(releases: list[dict]) -> dict | None:
+    """Ignore launcher/source releases; only runtime-tagged releases can update the app."""
+    for release in releases:
+        tag = str(release.get("tag_name", "")).strip()
+        assets = release.get("assets", [])
+        if tag.startswith("runtime-") and any(
+            asset.get("name") == ASSET_NAME and asset.get("browser_download_url")
+            for asset in assets
+        ):
+            return release
+    return None
+
+
 def activate_staged_runtime(staging: Path, runtime_dir: Path, old_dir: Path) -> bool:
     """Swap runtimes when possible; defer safely if Windows has the current one locked."""
     if old_dir.exists():
@@ -370,10 +383,15 @@ class Launcher:
         try:
             installed = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
             try:
-                self.post("status", "Checking GitHub for updates…")
-                release = request_json(
-                    f"https://api.github.com/repos/{OWNER}/{REPO}/releases/latest"
+                self.post("status", "Checking GitHub for runtime updates…")
+                releases = request_json(
+                    f"https://api.github.com/repos/{OWNER}/{REPO}/releases?per_page=100"
                 )
+                release = select_runtime_release(releases if isinstance(releases, list) else [])
+                if release is None and app_path.is_file():
+                    self.post("status", "No runtime update is published. Starting installed version…")
+                elif release is None:
+                    raise RuntimeError("No published Oblivion runtime release was found.")
             except Exception:
                 if app_path.is_file():
                     self.post("status", "GitHub unavailable. Starting installed version…")
