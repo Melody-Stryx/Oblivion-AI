@@ -137,7 +137,20 @@ class EncryptedMemory:
             return
         confidence = max(0.0, min(float(confidence), 1.0))
         encrypted = self.cipher.encrypt(text.encode("utf-8"))
+        normalised = " ".join(text.casefold().split())
         with self._connection() as db:
+            rows = db.execute(
+                "SELECT id, encrypted_content, confidence FROM knowledge WHERE category=?",
+                (category[:40],),
+            ).fetchall()
+            for item_id, existing_encrypted, existing_confidence in rows:
+                existing = " ".join(self._decrypt(existing_encrypted).casefold().split())
+                if existing == normalised:
+                    db.execute(
+                        "UPDATE knowledge SET confidence=?, source=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                        (max(confidence, float(existing_confidence)), source[:80], item_id),
+                    )
+                    return
             db.execute(
                 "INSERT INTO knowledge(category, encrypted_content, confidence, source) VALUES (?, ?, ?, ?)",
                 (category[:40], encrypted, confidence, source[:80]),
@@ -147,7 +160,7 @@ class EncryptedMemory:
         limit = max(1, min(int(limit), 100))
         with self._connection() as db:
             rows = db.execute(
-                "SELECT category, encrypted_content, confidence, source FROM knowledge ORDER BY id DESC LIMIT ?",
+                "SELECT category, encrypted_content, confidence, source, updated_at FROM knowledge ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [
