@@ -178,7 +178,7 @@ class VoiceListener(QThread):
             self.status.emit(f"Loading local speech recognition ({self.model_name})…")
             model = WhisperModel(
                 self.model_name, device="cpu", compute_type="int8",
-                cpu_threads=2, num_workers=1,
+                cpu_threads=1, num_workers=1,
             )
             self.status.emit("Microphone active. Listening locally.")
             silence_frames = speech_frames = 0
