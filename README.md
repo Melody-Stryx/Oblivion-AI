@@ -68,7 +68,7 @@ Screen observation is ON by default and can be paused at any time. Snapshots are
 - Live Curiosity, Initiative, Warmth and Expressiveness controls that persist and apply to the next response.
 - Continuous screen observation enabled by default, with resource-aware pacing and a pause control.
 - Local Ollama chat and vision model support; configurable OpenAI-compatible cloud endpoint with automatic resource-aware offloading.
-- Independent web research using public search results and retrieved source pages, with cited findings and automatic lookup for current/latest questions.
+- Independent web research using public search results and retrieved source pages, with cited findings, automatic lookup for current/latest questions, and low-frequency background research triggered by knowledge gaps identified during conversation learning.
 - Background learning can use local or cloud inference according to live resource pressure.
 - Opt-in LoRA fine-tuning pipeline with explicit per-example approval and validation-loss acceptance checks.
 - Live microphone input, local Whisper transcription, wake-phrase activation and follow-up conversation windows.
