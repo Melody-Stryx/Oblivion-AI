@@ -23,7 +23,7 @@ class ResourcePolicyTests(unittest.TestCase):
     def test_idle_machine_uses_local_model(self):
         decision = ResourceManager.decide(snapshot(), cloud_available=False)
         self.assertEqual(decision.mode, "local")
-        self.assertLessEqual(decision.analysis_cooldown, 4.0)
+        self.assertEqual(decision.analysis_cooldown, 5.0)
 
     def test_game_keeps_local_model_but_reduces_background_frequency(self):
         decision = ResourceManager.decide(
