@@ -4,7 +4,7 @@ A Windows-first, resource-aware AI companion. The desktop application combines a
 
 ## Download and updates
 
-Download the permanent [Oblivion.exe launcher](https://github.com/Melody-Stryx/Oblivion-AI/releases/download/v0.2.6/Oblivion.exe) once. Keep it in a writable folder. **The launcher itself is not updated or replaced.** Each time it starts, it checks for the newest release tagged `runtime-*` with the runtime ZIP asset and downloads only the application runtime into `_OblivionRuntime`. It ignores ordinary versioned launcher releases. New fixes and features arrive without downloading a new EXE.
+Download the permanent [Oblivion.exe launcher](https://github.com/Melody-Stryx/Oblivion-AI/releases/download/v0.2.6/Oblivion.exe) once. Keep it in a writable folder. **The launcher itself is not updated or replaced.** Each time it starts, it checks the latest runtime release built from `main` and downloads only the application runtime into `_OblivionRuntime`. New fixes and features arrive without downloading a new EXE.
 
 Keep `Oblivion.exe`, `.env`, and `_OblivionRuntime` together. Your configuration and local memory remain separate from runtime updates. Runtime releases contain application files only; they do not replace the launcher or your personal configuration.
 
