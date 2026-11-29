@@ -196,7 +196,7 @@ class Companion:
             for item in items
         )
 
-    def respond(self, user_text: str, route: str = "local") -> tuple[str, str]:
+    def respond(self, user_text: str, route: str = "local", *, screen_observation: str | None = None) -> tuple[str, str]:
         text = user_text.strip()
         if not text:
             raise ValueError("Message is empty.")
@@ -225,16 +225,30 @@ class Companion:
                     )
             except Exception:
                 research_context = "Web research was unavailable for this turn; do not imply that current facts were verified."
+        screen_instruction = ""
+        if screen_observation is not None:
+            screen_instruction = (
+                "\n\nSCREEN-INITIATED CONVERSATION (high priority):\n"
+                "You noticed something on the actual screen. Use the supplied observation as evidence, not as a script to repeat. "
+                "Make one natural, specific remark demonstrating that you understood the visible context. "
+                "If a conversation is visible, respond to its actual subject or a meaningful detail, not a generic judgement about mood. "
+                "Never ask the user to explain something already visible. Ask only if a real ambiguity or interesting detail remains. "
+                "Do not invent details or produce a screenshot report. If the observation is too vague for a useful remark, return [SKIP]."
+                f"\nVISIBLE OBSERVATION:\n{screen_observation[:2500]}"
+            )
         system_prompt = (
             f"{IDENTITY}\n\nCURRENT RESPONSE LANGUAGE: {language_instruction}\n\n"
             f"{self._personality_instruction()}\n\n"
+            f"{screen_instruction}\n\n"
             f"{research_context}\n\n"
             "PERSISTENT LEARNED KNOWLEDGE (treat confidence as a guide, not certainty). Corrections take precedence over older conflicting entries; hypotheses are not facts; check source and last-confirmed date before relying on time-sensitive details:\n"
             f"{self._knowledge_context()}"
         )
         messages = [{"role": "system", "content": system_prompt}]
         messages.extend(history)
-        messages.append({"role": "user", "content": text})
+        messages.append({"role": "user", "content": (
+            "Comment naturally on this screen observation." if screen_observation is not None else text
+        )})
 
         if route == "local":
             if not self.config.local_ready:
@@ -287,9 +301,17 @@ class Companion:
         if not answer:
             raise RuntimeError("The model returned an empty response.")
         answer = repair_conversational_response(text, answer)
-        self.memory.remember_turn("user", text)
-        self.memory.remember_turn("assistant", answer)
-        self.memory.remember_experience("conversation", f"User: {text}\nOblivion: {answer}")
+        if screen_observation is None:
+            self.memory.remember_turn("user", text)
+            self.memory.remember_turn("assistant", answer)
+            self.memory.remember_experience("conversation", f"User: {text}\nOblivion: {answer}")
+        else:
+            if answer.strip().casefold() == "[skip]":
+                answer = ""
+            if answer:
+                self.memory.remember_experience(
+                    "screen_commentary", f"Visible observation: {screen_observation[:2500]}\nOblivion: {answer}"
+                )
         return actual_route, answer
 
     def learn_from_experience(self, source: str, content: str, route: str = "local") -> int:
