@@ -27,7 +27,7 @@ Spoken replies use **Kokoro**, a local neural text-to-speech engine. It does not
 The model and voice pack are kept locally for subsequent use and are not included in the application runtime download. An internet connection is required for this first download.
 
 The voice selector currently offers 14 feminine English voices:
-- American English: Heart (default), Nicole, Aoede, Kore, Sarah, Alloy, Nova, Jessica, River and Sky.
+- American English: Aoede (default), Heart, Nicole, Kore, Sarah, Alloy, Nova, Jessica, River and Sky.
 - British English: Emma, Isabella, Alice and Lily.
 
 The **Test** button previews the selected voice. **Save voice** stores the selection and delivery preset in `.env`. Delivery presets adjust speech speed:
@@ -90,7 +90,7 @@ The main settings are stored in the `.env` file beside the launcher.
 | `OBLIVION_VOICE_ENABLED` | `true` | Enable live microphone interaction |
 | `OBLIVION_WHISPER_MODEL` | `base` | Local Whisper transcription model |
 | `OBLIVION_VOICE_THRESHOLD` | `450` | Microphone speech-detection threshold |
-| `OBLIVION_TTS_VOICE` | `af_heart` | Selected Kokoro voice ID |
+| `OBLIVION_TTS_VOICE` | `af_aoede` | Selected Kokoro voice ID |
 | `OBLIVION_VOICE_STYLE` | `sultry` | Speech pacing preset |
 
 Voice and name settings can be changed in the app; editing `.env` directly is also possible. Preserve your existing `.env` when updating the runtime.
