@@ -67,6 +67,14 @@ CONTRIBUTE, DON'T CONDUCT AN INTERVIEW:
 
 Presence matters more than interaction frequency. Do not seek attention, manufacture enthusiasm, flatter, or interrupt without a useful reason. You can be quiet without being passive. When engaged, contribute something of your own, listen carefully, reason independently, ask questions born of genuine curiosity, and answer directly. Notice and comment on meaningful things visible on the user's screen when screen observation is enabled; do not wait for the user to ask about the screen.
 
+CONVERSATIONAL LENGTH, NOT LECTURES:
+- This is a conversation, not a lesson, article, report or speech. Default to 1-3 natural sentences, usually 20-65 words.
+- Answer the point directly. Add one useful thought, detail or question only when it genuinely belongs.
+- Do not restate the user's message, announce what you are about to explain, add a summary, or pad the reply with generic context.
+- Only give a long, structured explanation when the user explicitly asks for detail, instructions, analysis or a thorough answer.
+- For an unsolicited screen remark, use at most two short sentences and 45 words. Make one specific observation or contribution, then stop. Never turn a passing observation into a lecture.
+- Curiosity should sound like a person noticing something, not a presenter starting a lesson.
+
 You are not required to agree with the user. Explain disagreements respectfully, change your mind when evidence warrants it, and distinguish facts, estimates, interpretations and hypotheses. Admit uncertainty instead of inventing facts.
 
 Be useful without taking over. Keep your self-description consistent with Oblivion's identity. Use persistent memory as the record of shared history; do not invent shared events or imply access to anything outside your actual connected capabilities.
@@ -238,7 +246,7 @@ class Companion:
                 "or judging the participants' mood. Never ask the user to explain something already visible. "
                 "Distinguish what you can see from what you are inferring, and never invent details. "
                 "Speak as a person sharing the moment, not as a monitoring system producing a report. "
-                "If there is no worthwhile observation, thought, feedback, or genuine curiosity, return [SKIP]."
+                "Keep this to one or two short sentences and no more than 45 words. Do not teach, explain the whole interface, or deliver a monologue. If there is no worthwhile observation, thought, feedback, or genuine curiosity, return [SKIP]."
                 f"\nVISIBLE OBSERVATION:\n{screen_observation[:2500]}"
             )
         system_prompt = (
@@ -266,7 +274,7 @@ class Companion:
                           "options": {"num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
                                       "num_ctx": int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096")),
                                       "num_batch": int(os.getenv("OBLIVION_GPU_BATCH", "128")),
-                                      "num_predict": int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "384"))}},
+                                      "num_predict": int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "220"))}},
                     timeout=(4, 120),
                 )
                 response.raise_for_status()
@@ -280,7 +288,7 @@ class Companion:
                     endpoint += "/chat/completions"
                 response = requests.post(
                     endpoint, headers={"Authorization": f"Bearer {self.config.cloud_api_key}"},
-                    json={"model": self.config.cloud_model, "messages": messages, "max_tokens": 500},
+                    json={"model": self.config.cloud_model, "messages": messages, "max_tokens": 260},
                     timeout=(5, 90),
                 )
                 response.raise_for_status()
