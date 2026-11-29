@@ -343,6 +343,9 @@ class Companion:
             "Look for explicit user preferences, stable facts shared, corrections, decisions, ongoing project facts, "
             "repeated patterns, and objective knowledge worth retaining. Do not infer sensitive traits, invent facts, "
             "store fleeting details, or treat speculation as fact. Separate observation from interpretation. "
+            "For source screen_observation, treat visual-model descriptions as unverified hypotheses, not facts. "
+            "Never store a guessed application, activity, setting, object identity, mood, or scene classification as durable knowledge. "
+            "Only retain screen-derived facts when independently corroborated by foreground process/window metadata or explicitly confirmed by the user. "
             'Return JSON only: {"memories":[{"category":"preference|fact|correction|project|knowledge|hypothesis",'
             '"content":"one concise standalone statement","confidence":0.0}],"research_queries":[]} . '
             "Use confidence from 0 to 1. Return an empty memories array when nothing durable was learned. "
