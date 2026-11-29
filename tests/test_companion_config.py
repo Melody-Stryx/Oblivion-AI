@@ -13,6 +13,10 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("When asked what interests you, name something specific", IDENTITY)
         self.assertIn("Do not turn every exchange into an interview", IDENTITY)
         self.assertIn('Casual openings like "Sup?" deserve a natural response', IDENTITY)
+        self.assertIn("A greeting is a social exchange, not a request for customer support", IDENTITY)
+        self.assertIn("NEVER use customer-service scripts", IDENTITY)
+        self.assertIn('User: "Sup?"', IDENTITY)
+        self.assertIn('User: "You\'re my secretary?"', IDENTITY)
 
     def test_identity_defaults_to_english_and_preserves_established_language(self):
         self.assertIn("Reply in English by default", IDENTITY)
