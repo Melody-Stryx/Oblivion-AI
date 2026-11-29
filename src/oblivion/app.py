@@ -22,29 +22,36 @@ from oblivion.voice import (
     available_speech_voices, voice_speed, warm_voice_engine,
 )
 
-PROMPT = ("You are Oblivion's visual perception. Identify concrete, newly visible details that could support a worthwhile "
-          "conversation or useful feedback. Focus on the actual content, task, design, code, media, conversation, or problem on screen. "
-          "Notice details the user might have overlooked, apparent inconsistencies, possible improvements, interesting patterns, "
-          "and subjects that could reasonably make you curious. Include enough specific context for Oblivion's conversational mind "
-          "to form her own opinion or ask a meaningful question. Do not write the final conversational remark; provide concise evidence "
-          "for it. Do not infer the user's mood, feelings, intentions, relationships, or social atmosphere from appearances. "
-          "Do not paraphrase visible chat as generic commentary. Never ask what the user is doing when the screen shows it. "
-          "Do not invent details, causes, app identity, network failures, or system state. Distinguish visible evidence from uncertainty. "
-          "Ignore routine interface elements, idle screens, and repeated details unless something genuinely matters. "
-          "If there is no useful new detail, output exactly [SKIP]. Keep observations concise, under 120 words.")
+PROMPT = (
+    "You are Oblivion's visual perception. First identify the actual application and task from visible evidence. "
+    "Use the foreground application/window context supplied below as a clue, not as unquestionable truth. "
+    "Recognise game interfaces correctly: inventory, equipment, character builds, mod/module management, upgrade grids, "
+    "stat panels, loadouts, crafting and item cards are game systems, not classrooms, lessons, spreadsheets or office work. "
+    "The First Descendant (TFD) modding screens contain game equipment, module slots, capacity, stats and upgrade controls. "
+    "Do not call them classrooms merely because they contain rows, tiles, cards, numbers or panels. "
+    "Do not classify a screen from one superficial visual similarity. If the application or activity is uncertain, describe "
+    "visible elements and state uncertainty rather than inventing a setting. Identify concrete, newly visible details that "
+    "could support worthwhile conversation or useful feedback. Notice overlooked details, inconsistencies, improvements "
+    "and interesting patterns. Provide concise evidence, not the final remark. Do not infer mood, feelings, intentions, "
+    "relationships or social atmosphere. Do not paraphrase visible chat generically. Never ask what the user is doing when "
+    "the screen shows it. Do not invent details, causes, app identity or system state. Ignore routine UI and repeated details. "
+    "If there is no useful new detail, output exactly [SKIP]. Keep observations under 100 words. "
+    "\nFOREGROUND CONTEXT: {context}"
+)
 
 
 class AnalysisThread(QThread):
     completed = Signal(str, str)
     failed = Signal(str)
 
-    def __init__(self, router, capture, mode):
+    def __init__(self, router, capture, mode, context=""):
         super().__init__()
-        self.router, self.capture, self.mode = router, capture, mode
+        self.router, self.capture, self.mode, self.context = router, capture, mode, context
 
     def run(self):
         try:
-            actual_mode, result = self.router.analyse(self.capture.jpeg(), PROMPT, self.mode)
+            prompt = PROMPT.format(context=self.context or "Unavailable; identify only what is visible.")
+            actual_mode, result = self.router.analyse(self.capture.jpeg(), prompt, self.mode)
             self.completed.emit(actual_mode, result)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
@@ -760,7 +767,12 @@ class OblivionWindow(QMainWindow):
             return
         self.status.setText(f"Observing with {mode.upper()}: {decision.reason}")
         self.last_analysis = now
-        self.analysis_thread = AnalysisThread(self.router, self.capture, mode)
+        foreground_context = (
+            f"Process: {snapshot.foreground_process or 'unknown'}; "
+            f"window title: {snapshot.foreground_title or 'unknown'}; "
+            f"game-like/fullscreen: {snapshot.game_like}"
+        )
+        self.analysis_thread = AnalysisThread(self.router, self.capture, mode, foreground_context)
         self.analysis_thread.completed.connect(self.on_analysis)
         self.analysis_thread.failed.connect(self.on_analysis_error)
         self.analysis_thread.finished.connect(self.on_analysis_finished)
