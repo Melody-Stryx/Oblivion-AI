@@ -4,10 +4,24 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bootstrap import ollama_api_ready, ollama_model_installed, normalize_ollama_url, persist_ollama_url, read_env_file
+from bootstrap import ollama_api_ready, ollama_model_installed, normalize_ollama_url, persist_ollama_url, read_env_file, select_runtime_release
 
 
 class BootstrapSetupTests(unittest.TestCase):
+    def test_runtime_release_selection_ignores_non_runtime_latest_release(self):
+        releases = [
+            {"tag_name": "v0.2.6", "assets": [{"name": "Oblivion.exe", "browser_download_url": "https://example.invalid/launcher"}]},
+            {"tag_name": "runtime-181-abc", "assets": [{"name": "Oblivion-runtime.zip", "browser_download_url": "https://example.invalid/runtime"}]},
+        ]
+        self.assertEqual(select_runtime_release(releases), releases[1])
+
+    def test_runtime_release_selection_requires_runtime_asset(self):
+        releases = [
+            {"tag_name": "runtime-182-def", "assets": [{"name": "source.zip", "browser_download_url": "https://example.invalid/source"}]},
+            {"tag_name": "v0.2.7", "assets": [{"name": "Oblivion-runtime.zip", "browser_download_url": "https://example.invalid/wrong-tag"}]},
+        ]
+        self.assertIsNone(select_runtime_release(releases))
+
     def test_reads_existing_launcher_configuration(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / ".env"
