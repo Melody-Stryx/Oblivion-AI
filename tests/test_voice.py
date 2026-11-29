@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import oblivion.voice as voice
 
-from oblivion.voice import DEFAULT_VOICE, DEFAULT_VOICE_STYLE, available_speech_voices, voice_speed
+from oblivion.voice import DEFAULT_VOICE, DEFAULT_VOICE_STYLE, available_speech_voices, voice_speed, _speech_chunks
 
 
 class VoiceConfigurationTests(unittest.TestCase):
@@ -18,6 +18,12 @@ class VoiceConfigurationTests(unittest.TestCase):
         self.assertIn(("bf_emma", "Emma · British English"), voices)
         self.assertTrue(voices)
         self.assertTrue(all(name.endswith(("American English", "British English")) for _, name in voices))
+
+    def test_speech_is_split_into_early_playback_chunks(self):
+        chunks = _speech_chunks("First sentence. Second sentence. " + ("A long sentence " * 30))
+        self.assertEqual(chunks[0], "First sentence. Second sentence.")
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(0 < len(chunk) <= 220 for chunk in chunks))
 
     def test_voice_delivery_presets_change_speed(self):
         self.assertLess(voice_speed("sultry"), voice_speed("measured"))
