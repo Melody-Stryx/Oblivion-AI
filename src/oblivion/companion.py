@@ -428,4 +428,12 @@ class Companion:
         )
         result = answer + citations
         self.memory.remember_experience("web_research", f"Query: {query}\n{result}")
+        # Consolidate verified findings into searchable long-term knowledge so
+        # future conversations can use them without repeating the web search.
+        try:
+            self.learn_from_experience("web_research", f"Research question: {query}\n{result}", route)
+        except Exception:
+            # The research answer remains available even if memory consolidation
+            # is deferred or the selected inference provider is temporarily down.
+            pass
         return result
