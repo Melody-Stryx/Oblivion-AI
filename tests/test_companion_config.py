@@ -116,7 +116,7 @@ class ChatConfigTests(unittest.TestCase):
         from oblivion.companion import Companion
         prompt_source = inspect.getsource(Companion.learn_from_experience)
         self.assertIn("Do not wait for the user to say 'research'", prompt_source)
-        self.assertIn("challenges or corrects a factual claim", prompt_source)
+        self.assertIn("user challenges or corrects a factual", prompt_source)
         self.assertIn("grounded in the actual conversation", prompt_source)
         self.assertIn("Pokémon Generation VI competitive builds", prompt_source)
         self.assertIn("Never research an unrelated topic", prompt_source)
