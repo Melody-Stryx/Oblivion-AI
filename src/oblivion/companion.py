@@ -123,7 +123,7 @@ class Companion:
         if not items:
             return "No extracted long-term knowledge yet."
         return "\n".join(
-            f"- [{item['category']}; confidence {item['confidence']:.2f}; source: {item['source']}] {item['content']}"
+            f"- [{item['category']}; confidence {item['confidence']:.2f}; source: {item['source']}; last confirmed: {item.get('updated_at', 'unknown')}] {item['content']}"
             for item in items
         )
 
@@ -160,7 +160,7 @@ class Companion:
             f"{IDENTITY}\n\nCURRENT RESPONSE LANGUAGE: {language_instruction}\n\n"
             f"{self._personality_instruction()}\n\n"
             f"{research_context}\n\n"
-            "PERSISTENT LEARNED KNOWLEDGE (treat confidence as a guide, not certainty):\n"
+            "PERSISTENT LEARNED KNOWLEDGE (treat confidence as a guide, not certainty). Corrections take precedence over older conflicting entries; hypotheses are not facts; check source and last-confirmed date before relying on time-sensitive details:\n"
             f"{self._knowledge_context()}"
         )
         messages = [{"role": "system", "content": system_prompt}]
