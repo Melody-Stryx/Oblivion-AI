@@ -152,9 +152,9 @@ class ResourceManager:
     def decide(
         s: ResourceSnapshot,
         cloud_available: bool,
-        normal_interval: float = 2.5,
-        game_interval: float = 6.0,
-        base_cooldown: float = 3.5,
+        normal_interval: float = 4.0,
+        game_interval: float = 8.0,
+        base_cooldown: float = 5.0,
     ) -> ResourceDecision:
         # Critical pressure always wins, regardless of provider availability.
         critical = (
