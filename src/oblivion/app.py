@@ -127,6 +127,73 @@ class ResearchThread(QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class NotificationToast(QWidget):
+    """Small, non-focus-stealing desktop notification for Oblivion messages."""
+
+    def __init__(self):
+        flags = (Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint
+                 | Qt.WindowType.WindowStaysOnTopHint)
+        super().__init__(None, flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setFixedWidth(380)
+
+        panel = QWidget(self)
+        panel.setObjectName("toastPanel")
+        panel.setStyleSheet("""
+            QWidget#toastPanel {
+                background-color: #0B1226;
+                border: 1px solid #7655C8;
+                border-radius: 12px;
+            }
+            QLabel#toastTitle {
+                color: #C4B5FD;
+                font-size: 9pt;
+                font-weight: 800;
+                letter-spacing: 2px;
+                background: transparent;
+                border: 0;
+            }
+            QLabel#toastMessage {
+                color: #F1F2FA;
+                font-size: 10pt;
+                background: transparent;
+                border: 0;
+            }
+        """)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(16, 13, 16, 15)
+        layout.setSpacing(7)
+        title = QLabel("OBLIVION")
+        title.setObjectName("toastTitle")
+        self.message = QLabel()
+        self.message.setObjectName("toastMessage")
+        self.message.setWordWrap(True)
+        self.message.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(title)
+        layout.addWidget(self.message)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(panel)
+
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.hide)
+
+    def notify(self, message):
+        self.message.setText(message)
+        self.adjustSize()
+        screen = QApplication.primaryScreen()
+        if screen:
+            area = screen.availableGeometry()
+            self.move(area.right() - self.width() - 24,
+                      area.bottom() - self.height() - 24)
+        self.show()
+        self.raise_()
+        self.timer.start(7000)
+
+
 class OblivionWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -175,6 +242,7 @@ class OblivionWindow(QMainWindow):
         self.observing = False
         self.last_analysis = 0.0
         self._close_pending = False
+        self.notification_toast = None
 
         root = QWidget()
         layout = QVBoxLayout(root)
@@ -679,6 +747,7 @@ class OblivionWindow(QMainWindow):
 
     def on_chat_response(self, route, answer):
         self.chat_output.append(f"<b>Oblivion:</b> {self._html(answer)}")
+        self.show_notification(answer)
         self.queue_learning("conversation", "\n".join(
             f"{turn['role']}: {turn['content']}" for turn in self.memory.recent_turns(2)
         ))
@@ -693,6 +762,14 @@ class OblivionWindow(QMainWindow):
             self.speech_thread.failed.connect(self.on_voice_error)
             self.speech_thread.status.connect(self.status.setText)
             self.speech_thread.start()
+
+    def show_notification(self, message):
+        text = " ".join((message or "").split())
+        if not text:
+            return
+        if self.notification_toast is None:
+            self.notification_toast = NotificationToast()
+        self.notification_toast.notify(text)
 
     def on_chat_error(self, message):
         self.chat_output.append(f"<b>Oblivion:</b> I couldn't complete that request. {self._html(message)}")
@@ -854,6 +931,7 @@ class OblivionWindow(QMainWindow):
             return
         try:
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(text)}")
+            self.show_notification(text)
             if self.voice_enabled and not (self.speech_thread and self.speech_thread.isRunning()):
                 if self.voice_listener and self.voice_listener.isRunning():
                     self.voice_listener.pause()
