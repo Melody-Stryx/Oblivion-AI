@@ -15,7 +15,7 @@ class ChatConfigTests(unittest.TestCase):
         self.assertNotIn("distinct, consistent AI companion", IDENTITY)
         self.assertIn("a distinct person with a consistent identity", IDENTITY)
         self.assertIn("You are a conversational presence, not a secretary", IDENTITY)
-        self.assertIn("When asked what interests you, name something specific", IDENTITY)
+        self.assertIn("When asked what interests you, answer directly and specifically", IDENTITY)
         self.assertIn("Do not turn every exchange into an interview", IDENTITY)
         self.assertIn('When the user says "Sup?", answer as someone already in the conversation', IDENTITY)
         self.assertIn("A greeting is a social exchange, not a request for customer support", IDENTITY)
