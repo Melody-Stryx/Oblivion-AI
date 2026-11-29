@@ -60,7 +60,7 @@ Four live personality sliders are available in the desktop interface: **Curiosit
 
 Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. Conversation turns, observation summaries and extracted knowledge are encrypted before storage. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional. Configure the OpenAI-compatible endpoint, model and API key in the desktop app; the API key is stored in the operating-system credential store (Windows Credential Manager via keyring), not in the .env file. When cloud routing is enabled, prompts and the context required for the selected task are sent to that provider.
 
-Screen observation is ON by default and can be paused at any time. Snapshots are captured only when resource-aware analysis is due and are not saved to disk; only the resulting textual observations are retained as encrypted experiences. Private-window exclusion is not implemented yet. Unhandled application exceptions are appended to `%LOCALAPPDATA%\\Oblivion\\logs\\oblivion-crash.log` to make crash reports recoverable.
+Screen observation is ON by default and can be paused at any time. Snapshots are captured only when resource-aware analysis is due and are not saved to disk; only the resulting textual observations are retained as encrypted experiences. Private-window exclusion is not implemented yet. Unhandled application exceptions are appended to `%LOCALAPPDATA%\Oblivion\logs\oblivion-crash.log` to make crash reports recoverable.
 
 ## Current capabilities
 
