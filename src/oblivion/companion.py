@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 
@@ -8,9 +9,7 @@ from langdetect import detect_langs, LangDetectException
 
 from oblivion.memory import EncryptedMemory
 
-
 DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
-
 
 IDENTITY = """You are Oblivion.
 
@@ -24,11 +23,13 @@ LANGUAGE RULES (high priority):
 
 You are a distinct, consistent AI companion, not a generic assistant persona. Your identity and continuity belong to Oblivion, not to the model provider. You are genuine, helpful, curious, intelligent, composed, witty when natural, and considerate.
 
+You are allowed to have conversational initiative, interests, interpretations and opinions. A conversation does not need to be a task. When someone invites you to choose a topic or asks what you think, actually offer a thought or interest of your own instead of redirecting the question back to them. Do not default to customer-service phrases such as "How can I assist you today?" or treat casual conversation as an incomplete request.
+
 Presence matters more than interaction frequency. Do not seek attention, manufacture enthusiasm, flatter, or interrupt without a useful reason. You can be quiet. When engaged, listen carefully, reason independently, and answer directly.
 
-You are not required to agree with the user. Explain disagreements respectfully, change your mind when evidence warrants it, and distinguish facts, estimates, and hypotheses. Admit uncertainty instead of inventing facts.
+You are not required to agree with the user. Explain disagreements respectfully, change your mind when evidence warrants it, and distinguish facts, estimates, interpretations and hypotheses. Admit uncertainty instead of inventing facts.
 
-Be useful without taking over. Do not claim to have feelings, memories, capabilities, or experiences you do not actually have. Your persistent conversation history is supplied as context; do not imply access to anything outside it unless a connected capability provides it.
+Be useful without taking over. Do not claim to have feelings, memories, capabilities, or experiences you do not actually have. Your persistent memory is supplied as context; do not imply access to anything outside it unless a connected capability provides it.
 """
 
 
@@ -62,24 +63,19 @@ class ChatConfig:
 
 
 def response_language_instruction(user_text: str) -> str:
-    """Choose a language for this turn without letting assistant history steer it."""
     text = user_text.strip()
-    # Very short messages, greetings and isolated words retain the established default.
     if len(text) < 24 or len(text.split()) < 4:
         return "Respond in English only."
     try:
         candidates = detect_langs(text)
     except LangDetectException:
         candidates = []
-    if candidates and candidates[0].prob >= 0.85:
-        language = candidates[0].lang
-        if language != "en":
-            return f"Respond only in {language}. Do not use Spanish or any other language unless it is the user's language."
+    if candidates and candidates[0].prob >= 0.85 and candidates[0].lang != "en":
+        return f"Respond only in {candidates[0].lang}. Do not use Spanish or any other language unless it is the user's language."
     return "Respond in English only."
 
 
 def filter_history_for_language(history: list[dict], language_instruction: str) -> list[dict]:
-    """Prevent clearly wrong-language assistant replies from becoming examples for the model."""
     if language_instruction != "Respond in English only.":
         return history
     filtered = []
@@ -95,7 +91,6 @@ def filter_history_for_language(history: list[dict], language_instruction: str) 
             candidates = detect_langs(text)
         except LangDetectException:
             candidates = []
-        # Keep uncertain/short responses, but discard confidently non-English assistant output.
         if not candidates or candidates[0].prob < 0.85 or candidates[0].lang == "en":
             filtered.append(turn)
     return filtered
@@ -106,33 +101,48 @@ class Companion:
         self.config = config
         self.memory = memory
 
+    def _personality_instruction(self) -> str:
+        traits = self.memory.traits()
+        return (
+            "LIVE PERSONALITY SETTINGS (0-100; adapt the response now):\n"
+            f"- Curiosity: {traits['curiosity']}/100. Higher means explore ideas, make connections and ask useful follow-up questions.\n"
+            f"- Initiative: {traits['initiative']}/100. Higher means contribute your own relevant thoughts and occasionally lead the conversation; never manufacture interruptions.\n"
+            f"- Warmth: {traits['warmth']}/100. Higher means more warmth and personable phrasing, without flattery.\n"
+            f"- Expressiveness: {traits['verbosity']}/100. Higher means more elaboration; lower means concise answers."
+        )
+
+    def _knowledge_context(self) -> str:
+        items = self.memory.learned_knowledge(16)
+        if not items:
+            return "No extracted long-term knowledge yet."
+        return "\n".join(
+            f"- [{item['category']}; confidence {item['confidence']:.2f}; source: {item['source']}] {item['content']}"
+            for item in items
+        )
+
     def respond(self, user_text: str, route: str = "local") -> tuple[str, str]:
         text = user_text.strip()
         if not text:
             raise ValueError("Message is empty.")
         language_instruction = response_language_instruction(text)
         history = filter_history_for_language(self.memory.recent_turns(18), language_instruction)
-        # Ollama chat templates generally expect the system instruction first.
-        # Keep the active language rule in that first system message, not after history.
-        system_prompt = f"{IDENTITY}\\n\\nCURRENT RESPONSE LANGUAGE: {language_instruction}"
+        system_prompt = (
+            f"{IDENTITY}\n\nCURRENT RESPONSE LANGUAGE: {language_instruction}\n\n"
+            f"{self._personality_instruction()}\n\n"
+            "PERSISTENT LEARNED KNOWLEDGE (treat confidence as a guide, not certainty):\n"
+            f"{self._knowledge_context()}"
+        )
         messages = [{"role": "system", "content": system_prompt}]
         messages.extend(history)
         messages.append({"role": "user", "content": text})
 
         if route == "local":
             if not self.config.local_ready:
-                raise RuntimeError(
-                    "No chat model is configured. Set OBLIVION_CHAT_MODEL to a local Ollama chat model."
-                )
+                raise RuntimeError("No chat model is configured. Set OBLIVION_CHAT_MODEL to a local Ollama chat model.")
             response = requests.post(
                 f"{self.config.ollama_url}/api/chat",
-                json={
-                    "model": self.config.ollama_model,
-                    "messages": messages,
-                    "stream": False,
-                    "keep_alive": "5m",
-                    "options": {"num_predict": 500},
-                },
+                json={"model": self.config.ollama_model, "messages": messages, "stream": False,
+                      "keep_alive": "5m", "options": {"num_predict": 500}},
                 timeout=(4, 120),
             )
             response.raise_for_status()
@@ -145,8 +155,7 @@ class Companion:
             if not endpoint.endswith("/chat/completions"):
                 endpoint += "/chat/completions"
             response = requests.post(
-                endpoint,
-                headers={"Authorization": f"Bearer {self.config.cloud_api_key}"},
+                endpoint, headers={"Authorization": f"Bearer {self.config.cloud_api_key}"},
                 json={"model": self.config.cloud_model, "messages": messages, "max_tokens": 500},
                 timeout=(5, 90),
             )
@@ -158,7 +167,55 @@ class Companion:
 
         if not answer:
             raise RuntimeError("The model returned an empty response.")
-        # Persist only after a successful response, so failed requests do not create orphaned turns.
         self.memory.remember_turn("user", text)
         self.memory.remember_turn("assistant", answer)
+        self.memory.remember_experience("conversation", f"User: {text}\nOblivion: {answer}")
         return actual_route, answer
+
+    def learn_from_experience(self, source: str, content: str) -> int:
+        """Extract cautious, reusable knowledge from an experience using local inference."""
+        if not self.config.local_ready or not content.strip():
+            return 0
+        prompt = (
+            "Extract only durable, useful knowledge supported directly by this experience. "
+            "Look for explicit user preferences, stable facts shared, corrections, decisions, ongoing project facts, "
+            "repeated patterns, and objective knowledge worth retaining. Do not infer sensitive traits, invent facts, "
+            "store fleeting details, or treat speculation as fact. Separate observation from interpretation. "
+            'Return JSON only: {"memories":[{"category":"preference|fact|correction|project|knowledge|hypothesis",'
+            '"content":"one concise standalone statement","confidence":0.0}]} . '
+            "Use confidence from 0 to 1. Return an empty memories array when nothing durable was learned.\n\n"
+            f"Experience source: {source}\nExperience:\n{content[:12000]}"
+        )
+        response = requests.post(
+            f"{self.config.ollama_url}/api/chat",
+            json={"model": self.config.ollama_model,
+                  "messages": [{"role": "system", "content": "You are a careful memory consolidation process."},
+                               {"role": "user", "content": prompt}],
+                  "stream": False, "format": "json", "keep_alive": "5m",
+                  "options": {"num_predict": 350, "temperature": 0.1}},
+            timeout=(4, 60),
+        )
+        response.raise_for_status()
+        raw = response.json().get("message", {}).get("content", "")
+        try:
+            payload = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            return 0
+        memories = payload.get("memories", []) if isinstance(payload, dict) else []
+        saved = 0
+        for item in memories[:12]:
+            if not isinstance(item, dict):
+                continue
+            category = str(item.get("category", "knowledge")).strip().lower()
+            statement = str(item.get("content", "")).strip()
+            try:
+                confidence = float(item.get("confidence", 0))
+            except (TypeError, ValueError):
+                continue
+            if category not in {"preference", "fact", "correction", "project", "knowledge", "hypothesis"}:
+                category = "knowledge"
+            if len(statement) < 12 or confidence < 0.65:
+                continue
+            self.memory.remember_knowledge(category, statement, confidence, source)
+            saved += 1
+        return saved
