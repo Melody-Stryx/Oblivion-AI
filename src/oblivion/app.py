@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from dotenv import load_dotenv, set_key
-from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtCore import QThread, QTimer, Qt, Signal
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QTextEdit, QVBoxLayout, QWidget
 
 from oblivion.capture import ScreenCapture
@@ -150,7 +150,7 @@ class OblivionWindow(QMainWindow):
             trait_row = QHBoxLayout()
             trait_row.addWidget(QLabel(trait_label))
             slider = QSlider()
-            slider.setOrientation(1)
+            slider.setOrientation(Qt.Orientation.Horizontal)
             slider.setRange(0, 100)
             slider.setValue(initial_traits[trait_key])
             value_label = QLabel(str(initial_traits[trait_key]))
@@ -550,7 +550,7 @@ class OblivionWindow(QMainWindow):
         self.voice_enabled = False
         if self.voice_listener and self.voice_listener.isRunning():
             self.voice_listener.stop()
-        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.voice_listener, self.speech_thread) if thread and thread.isRunning()]
+        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.voice_listener, self.speech_thread, self.learning_thread) if thread and thread.isRunning()]
         if active:
             self._close_pending = True
             self.status.setText("Finishing active requests before closing…")
