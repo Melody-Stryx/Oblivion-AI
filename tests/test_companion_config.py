@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from oblivion.companion import ChatConfig, IDENTITY, filter_history_for_language, repair_conversational_response, response_language_instruction
+from oblivion.companion import ChatConfig, Companion, IDENTITY, filter_history_for_language, repair_conversational_response, response_language_instruction
 
 
 class ChatConfigTests(unittest.TestCase):
