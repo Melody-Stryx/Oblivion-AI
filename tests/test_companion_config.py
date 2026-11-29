@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from oblivion.companion import ChatConfig, IDENTITY, filter_history_for_language, response_language_instruction
+from oblivion.companion import ChatConfig, IDENTITY, filter_history_for_language, repair_conversational_response, response_language_instruction
 
 
 class ChatConfigTests(unittest.TestCase):
@@ -16,6 +16,9 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("a distinct person with a consistent identity", IDENTITY)
         self.assertIn("You are a conversational presence, not a secretary", IDENTITY)
         self.assertIn("When asked what interests you, answer directly and specifically", IDENTITY)
+        self.assertIn("When asked what is on your mind, share an actual thought", IDENTITY)
+        self.assertIn('User: "What\'s on YOUR mind?"', IDENTITY)
+        self.assertIn('User: "Next?"', IDENTITY)
         self.assertIn("Do not turn every exchange into an interview", IDENTITY)
         self.assertIn('When the user says "Sup?", answer as someone already in the conversation', IDENTITY)
         self.assertIn("A greeting is a social exchange, not a request for customer support", IDENTITY)
@@ -28,6 +31,23 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn('User: "Still?"', IDENTITY)
         self.assertIn('User: "Why still?"', IDENTITY)
         self.assertIn('User: "You\'re my secretary?"', IDENTITY)
+
+    def test_ai_disclaimer_is_replaced_with_a_specific_personal_thought(self):
+        answer = "As an AI, I don't have personal thoughts or emotions."
+        repaired = repair_conversational_response("What's on YOUR mind?", answer)
+        self.assertIn("What's on my mind", repaired)
+        self.assertIn("recognising a pattern", repaired)
+        self.assertNotIn("As an AI", repaired)
+
+    def test_generic_playful_mood_response_to_next_is_repaired(self):
+        answer = "It seems like you're in a playful mood. What would you like to talk about next?"
+        repaired = repair_conversational_response("Next?", answer)
+        self.assertIn("Nothing has to be next", repaired)
+        self.assertNotIn("playful mood", repaired)
+
+    def test_normal_conversational_response_is_preserved(self):
+        answer = "That was a good one."
+        self.assertEqual(repair_conversational_response("Boo!", answer), answer)
 
     def test_identity_defaults_to_english_and_preserves_established_language(self):
         self.assertIn("Reply in English by default", IDENTITY)
