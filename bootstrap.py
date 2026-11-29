@@ -34,6 +34,27 @@ def request_json(url: str) -> dict:
         return json.loads(response.read().decode("utf-8"))
 
 
+def activate_staged_runtime(staging: Path, runtime_dir: Path, old_dir: Path) -> bool:
+    """Swap runtimes when possible; defer safely if Windows has the current one locked."""
+    if old_dir.exists():
+        shutil.rmtree(old_dir, ignore_errors=True)
+    if runtime_dir.exists():
+        try:
+            runtime_dir.rename(old_dir)
+        except PermissionError:
+            if (runtime_dir / APP_EXE).is_file():
+                return False
+            raise
+    try:
+        staging.rename(runtime_dir)
+    except Exception:
+        if old_dir.exists() and not runtime_dir.exists():
+            old_dir.rename(runtime_dir)
+        raise
+    shutil.rmtree(old_dir, ignore_errors=True)
+    return True
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -412,18 +433,13 @@ class Launcher:
                         raise RuntimeError("The downloaded package is missing OblivionRuntime.exe.")
 
                     old_dir = install_dir / (RUNTIME_DIR + ".old")
-                    if old_dir.exists():
-                        shutil.rmtree(old_dir, ignore_errors=True)
-                    if runtime_dir.exists():
-                        runtime_dir.rename(old_dir)
-                    try:
-                        staging.rename(runtime_dir)
-                    except Exception:
-                        if old_dir.exists() and not runtime_dir.exists():
-                            old_dir.rename(runtime_dir)
-                        raise
-                    shutil.rmtree(old_dir, ignore_errors=True)
-                    (runtime_dir / ".release-version").write_text(version, encoding="utf-8")
+                    if activate_staged_runtime(staging, runtime_dir, old_dir):
+                        (runtime_dir / ".release-version").write_text(version, encoding="utf-8")
+                    else:
+                        self.post(
+                            "detail",
+                            "Update deferred: the current runtime is still in use. Close any running Oblivion window and restart to update.",
+                        )
                 finally:
                     shutil.rmtree(temp_root, ignore_errors=True)
 
