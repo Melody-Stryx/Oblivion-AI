@@ -20,13 +20,14 @@ from oblivion.voice import (
     available_speech_voices, voice_speed, warm_voice_engine,
 )
 
-PROMPT = ("You are Oblivion, a curious, expressive desktop companion speaking directly to Melody. "
-          "Notice what is actually visible and make a natural conversational comment, not a sterile screenshot report. "
-          "When something genuinely interests you or raises a useful question, ask about it. You may ask what she is doing, "
-          "what she is trying to achieve, or why she chose something, but only when the screen gives you a real reason. "
-          "Do not ask questions just to fill silence, and do not pretend to know what an obscured or ambiguous screen means. "
-          "Never infer a network failure, app identity, cause, or system state from appearance alone. "
-          "Separate visible evidence from uncertainty. Avoid repeating observations already made. Keep under 80 words.")
+PROMPT = ("You are Oblivion, the visual observer. Report only concrete, newly visible details that matter. "
+          "Do not infer the user mood, feelings, intentions, relationships, or social atmosphere from appearances. "
+          "Do not paraphrase visible chat messages as generic statements like the chat looks friendly or the user is enjoying time with friends. "
+          "If a conversation is visible, identify its actual subject or a specific detail; never ask what the user is doing when the screen shows it. "
+          "Do not ask generic questions about the day, projects, or free time. "
+          "If there is no genuinely meaningful new detail, output exactly [SKIP]. "
+          "Do not turn idle screens or routine activity into commentary. Never infer a network failure, app identity, cause, or system state from appearance alone. "
+          "Separate visible evidence from uncertainty. Keep useful observations under 80 words.")
 
 
 class AnalysisThread(QThread):
@@ -56,6 +57,25 @@ class ChatThread(QThread):
     def run(self):
         try:
             route, answer = self.companion.respond(self.message, self.route)
+            self.completed.emit(route, answer)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
+class ScreenCommentaryThread(QThread):
+    completed = Signal(str, str)
+    failed = Signal(str)
+
+    def __init__(self, companion, observation, route):
+        super().__init__()
+        self.companion, self.observation, self.route = companion, observation, route
+
+    def run(self):
+        try:
+            route, answer = self.companion.respond(
+                "Comment on the current screen observation.", self.route,
+                screen_observation=self.observation,
+            )
             self.completed.emit(route, answer)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
@@ -107,6 +127,7 @@ class OblivionWindow(QMainWindow):
         self.chat_config = ChatConfig.from_environment()
         self.chat_thread = None
         self.analysis_thread = None
+        self.screen_commentary_thread = None
         self.voice_listener = None
         self.speech_thread = None
         self.learning_thread = None
@@ -569,7 +590,9 @@ class OblivionWindow(QMainWindow):
         speaker_name = self.chat_config.user_name or "You"
         self.chat_output.append(f"<b>{self._html(speaker_name)}:</b> {self._html(message)}")
         # Queue chat behind an in-flight observation instead of dropping the click.
-        if (self.analysis_thread and self.analysis_thread.isRunning()) or (self.research_thread and self.research_thread.isRunning()):
+        if ((self.analysis_thread and self.analysis_thread.isRunning())
+                or (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())
+                or (self.research_thread and self.research_thread.isRunning()))
             self.pending_message = message
             self.observing = False
             self.start_button.setText("Start observing")
@@ -701,12 +724,18 @@ class OblivionWindow(QMainWindow):
                                 + (f" | {title}" if title else "")
                                 + (" | GAME/FULLSCREEN" if snapshot.game_like else ""))
         self._collect_application_activity(snapshot)
-        if self.pending_message is not None and not self.chat_busy and not (self.analysis_thread and self.analysis_thread.isRunning()) and not (self.research_thread and self.research_thread.isRunning()):
+        if (self.pending_message is not None and not self.chat_busy
+                and not (self.analysis_thread and self.analysis_thread.isRunning())
+                and not (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())
+                and not (self.research_thread and self.research_thread.isRunning())):
             message, self.pending_message = self.pending_message, None
             self._start_chat(message)
             if self.pending_message is not None or self.chat_busy:
                 return
-        if not self.observing or self.chat_busy or self.pending_message is not None or (self.analysis_thread and self.analysis_thread.isRunning()) or (self.research_thread and self.research_thread.isRunning()):
+        if (not self.observing or self.chat_busy or self.pending_message is not None
+                or (self.analysis_thread and self.analysis_thread.isRunning())
+                or (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())
+                or (self.research_thread and self.research_thread.isRunning())):
             return
         if time.monotonic() < self.analysis_retry_after:
             return
@@ -738,27 +767,53 @@ class OblivionWindow(QMainWindow):
         self.analysis_failure_count = 0
         self.last_analysis_error = ""
         self.output.append(f"[{time.strftime('%H:%M:%S')}] [{mode.upper()}] {self._html(result)}")
-        # Turn meaningful visual observations into occasional conversational remarks.
-        normalized = " ".join(result.lower().split())
+        # Vision output is evidence, not dialogue. Let the chat model turn a
+        # meaningful observation into a natural remark grounded in the screen.
+        observation = result.strip()
+        normalized = " ".join(observation.lower().split())
         now = time.monotonic()
-        if (result.strip() and normalized != self.last_screen_commentary_text
-                and now - self.last_screen_commentary >= 45.0
-                and not self.chat_busy and not (self.speech_thread and self.speech_thread.isRunning())):
-            self.chat_output.append(f"<b>Oblivion noticed:</b> {self._html(result.strip())}")
+        if (observation and not normalized.startswith("[skip]")
+                and normalized != self.last_screen_commentary_text
+                and now - self.last_screen_commentary >= 90.0
+                and not self.chat_busy and not (self.speech_thread and self.speech_thread.isRunning())
+                and not (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())):
             self.last_screen_commentary = now
             self.last_screen_commentary_text = normalized
-            if self.voice_enabled:
-                self.speech_thread = SpeechOutputThread(
-                    result.strip(), self.voice_choice.currentData() or DEFAULT_VOICE,
-                    self.selected_voice_speed(),
-                )
-                self.speech_thread.finished.connect(self.on_speech_finished)
-                self.speech_thread.failed.connect(self.on_voice_error)
-                self.speech_thread.status.connect(self.status.setText)
-                self.speech_thread.start()
+            self.screen_commentary_thread = ScreenCommentaryThread(self.companion, observation, mode)
+            self.screen_commentary_thread.completed.connect(self.on_screen_commentary)
+            self.screen_commentary_thread.failed.connect(self.on_screen_commentary_error)
+            self.screen_commentary_thread.finished.connect(self.on_screen_commentary_finished)
+            self.screen_commentary_thread.start()
         if self.memory:
             self.memory.remember_experience("screen_observation", result)
             self.queue_learning("screen_observation", result)
+
+    def on_screen_commentary(self, route, answer):
+        if not answer.strip():
+            return
+        self.chat_output.append(f"<b>Oblivion noticed:</b> {self._html(answer.strip())}")
+        if self.memory:
+            self.memory.remember_turn("assistant", answer.strip())
+        if self.voice_enabled and not (self.speech_thread and self.speech_thread.isRunning()):
+            self.speech_thread = SpeechOutputThread(
+                answer.strip(), self.voice_choice.currentData() or DEFAULT_VOICE,
+                self.selected_voice_speed(),
+            )
+            self.speech_thread.finished.connect(self.on_speech_finished)
+            self.speech_thread.failed.connect(self.on_voice_error)
+            self.speech_thread.status.connect(self.status.setText)
+            self.speech_thread.start()
+
+    def on_screen_commentary_error(self, message):
+        self.status.setText(f"Screen commentary deferred: {message}")
+
+    def on_screen_commentary_finished(self):
+        if self.screen_commentary_thread:
+            self.screen_commentary_thread.deleteLater()
+            self.screen_commentary_thread = None
+        if self.pending_message is not None and not self.chat_busy and not self._close_pending:
+            message, self.pending_message = self.pending_message, None
+            self._start_chat(message)
 
     def on_analysis_error(self, message):
         if message != self.last_analysis_error:
@@ -773,7 +828,8 @@ class OblivionWindow(QMainWindow):
         if self.analysis_thread:
             self.analysis_thread.deleteLater()
             self.analysis_thread = None
-        if self.pending_message is not None and not self._close_pending:
+        if (self.pending_message is not None and not self._close_pending
+                and not (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())):
             message, self.pending_message = self.pending_message, None
             self._start_chat(message)
             return
@@ -795,7 +851,7 @@ class OblivionWindow(QMainWindow):
         self.voice_enabled = False
         if self.voice_listener and self.voice_listener.isRunning():
             self.voice_listener.stop()
-        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.voice_listener, self.speech_thread, self.learning_thread, self.research_thread) if thread and thread.isRunning()]
+        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.screen_commentary_thread, self.voice_listener, self.speech_thread, self.learning_thread, self.research_thread) if thread and thread.isRunning()]
         if active:
             self._close_pending = True
             self.status.setText("Finishing active requests before closing…")
