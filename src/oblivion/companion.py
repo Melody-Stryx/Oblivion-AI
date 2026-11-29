@@ -326,15 +326,20 @@ class Companion:
         if route == "local":
             if not self.config.local_ready:
                 raise RuntimeError("No local model is configured for research.")
-            response = requests.post(
-                f"{self.config.ollama_url}/api/chat",
-                json={"model": self.config.ollama_model, "messages": messages, "stream": False,
-                      "keep_alive": "5m", "options": {"num_predict": 900, "temperature": 0.2}},
-                timeout=(4, 150),
-            )
-            response.raise_for_status()
-            answer = response.json().get("message", {}).get("content", "").strip()
-        elif route == "cloud":
+            try:
+                response = requests.post(
+                    f"{self.config.ollama_url}/api/chat",
+                    json={"model": self.config.ollama_model, "messages": messages, "stream": False,
+                          "keep_alive": "5m", "options": {"num_predict": 900, "temperature": 0.2}},
+                    timeout=(4, 150),
+                )
+                response.raise_for_status()
+                answer = response.json().get("message", {}).get("content", "").strip()
+            except requests.RequestException:
+                if not self.config.cloud_ready:
+                    raise
+                route = "cloud"
+        if route == "cloud":
             if not self.config.cloud_ready:
                 raise RuntimeError("Cloud inference is not configured.")
             endpoint = self.config.cloud_url
