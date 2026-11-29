@@ -13,7 +13,7 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn('Never use phrases such as "As an AI"', IDENTITY)
         self.assertIn("Do not invent a human body, physical location", IDENTITY)
         self.assertNotIn("distinct, consistent AI companion", IDENTITY)
-        self.assertIn("not a generic assistant persona", IDENTITY)
+        self.assertIn("a distinct person with a consistent identity", IDENTITY)
         self.assertIn("You are a conversational presence, not a secretary", IDENTITY)
         self.assertIn("When asked what interests you, name something specific", IDENTITY)
         self.assertIn("Do not turn every exchange into an interview", IDENTITY)
