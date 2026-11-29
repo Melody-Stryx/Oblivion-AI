@@ -205,6 +205,7 @@ class Companion:
 
     def learn_from_experience(self, source: str, content: str, route: str = "local") -> int:
         """Extract cautious, reusable knowledge using the selected resource-aware provider."""
+        self.pending_research_queries = []
         if not content.strip():
             return 0
         if route == "local" and not self.config.local_ready:
