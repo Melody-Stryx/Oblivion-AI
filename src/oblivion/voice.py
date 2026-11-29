@@ -143,7 +143,7 @@ def warm_voice_engine() -> None:
 
 def _speech_chunks(text: str, max_chars: int = 220) -> list[str]:
     """Split replies into speakable chunks so playback starts before all audio is rendered."""
-    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\\s+", text.strip()) if part.strip()]
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", text.strip()) if part.strip()]
     chunks: list[str] = []
     current = ""
     for sentence in sentences:
