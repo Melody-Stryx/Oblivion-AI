@@ -61,13 +61,13 @@ class LearningThread(QThread):
     completed = Signal(int)
     failed = Signal(str)
 
-    def __init__(self, companion, source, content):
+    def __init__(self, companion, source, content, route):
         super().__init__()
-        self.companion, self.source, self.content = companion, source, content
+        self.companion, self.source, self.content, self.route = companion, source, content, route
 
     def run(self):
         try:
-            self.completed.emit(self.companion.learn_from_experience(self.source, self.content))
+            self.completed.emit(self.companion.learn_from_experience(self.source, self.content, self.route))
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -262,8 +262,20 @@ class OblivionWindow(QMainWindow):
             return
         if not self.learning_queue or not self.companion:
             return
+        snapshot = self.resources.snapshot()
+        decision = self.resources.decide(snapshot, cloud_available=self.chat_config.cloud_ready,
+                                         normal_interval=self.normal_interval, game_interval=self.game_interval,
+                                         base_cooldown=self.base_cooldown)
+        if decision.mode in {"paused", "defer"}:
+            self.status.setText(f"Background learning waiting for system headroom: {decision.reason}")
+            return
+        route = decision.mode
+        if route == "local" and not self.chat_config.local_ready:
+            route = "cloud" if self.chat_config.cloud_ready else "defer"
+        if route == "defer":
+            return
         source, content = self.learning_queue.pop(0)
-        self.learning_thread = LearningThread(self.companion, source, content)
+        self.learning_thread = LearningThread(self.companion, source, content, route)
         self.learning_thread.completed.connect(self.on_learning_completed)
         self.learning_thread.failed.connect(self.on_learning_failed)
         self.learning_thread.finished.connect(self.on_learning_finished)
@@ -284,7 +296,7 @@ class OblivionWindow(QMainWindow):
             self.learning_queue.clear()
             self.close()
             return
-        QTimer.singleShot(0, self._start_next_learning)
+        QTimer.singleShot(5000, self._start_next_learning)
 
     def toggle_voice(self, enabled):
         self.voice_enabled = enabled
@@ -418,7 +430,7 @@ class OblivionWindow(QMainWindow):
             if self.chat_config.cloud_ready:
                 route = "cloud"
             else:
-                self.status.setText("Your message is queued. I'm waiting for system headroom before using local inference.")
+                self.status.setText("Your message is queued. I'm waiting for system headroom or cloud configuration.")
                 self.pending_message = message
                 self.send_button.setEnabled(False)
                 return
