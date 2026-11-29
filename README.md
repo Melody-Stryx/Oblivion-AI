@@ -55,7 +55,7 @@ Four live personality sliders are available in the desktop interface: **Curiosit
 
 ## Privacy and memory
 
-Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. Conversation turns, observation summaries and extracted knowledge are encrypted before storage. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional. Configure the OpenAI-compatible endpoint, model and API key in the desktop app; the key is stored in the local .env file and is never committed to the repository. When cloud routing is enabled, prompts and the context required for the selected task are sent to that provider.
+Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. Conversation turns, observation summaries and extracted knowledge are encrypted before storage. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional. Configure the OpenAI-compatible endpoint, model and API key in the desktop app; the API key is stored in the operating-system credential store (Windows Credential Manager via keyring), not in the .env file. When cloud routing is enabled, prompts and the context required for the selected task are sent to that provider.
 
 Screen observation is ON by default and can be paused at any time. Snapshots are captured only when resource-aware analysis is due and are not saved to disk; only the resulting textual observations are retained as encrypted experiences. Private-window exclusion is not implemented yet.
 
@@ -86,7 +86,7 @@ The main settings are stored in the `.env` file beside the launcher.
 | `OBLIVION_CLOUD_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible cloud endpoint (API key required) |
 | `OBLIVION_CLOUD_MODEL` | `gpt-4.1-mini` | Cloud model used for analysis and learning |
 | `OBLIVION_CHAT_CLOUD_MODEL` | `gpt-4.1-mini` | Cloud chat model |
-| `OBLIVION_CLOUD_API_KEY` | Empty | Cloud API key; enter in the app to enable remote inference |
+| `OBLIVION_CLOUD_API_KEY` | Empty | Cloud API key; entered in the app and stored in OS Credential Manager |
 | `OBLIVION_VOICE_ENABLED` | `true` | Enable live microphone interaction |
 | `OBLIVION_WHISPER_MODEL` | `base` | Local Whisper transcription model |
 | `OBLIVION_VOICE_THRESHOLD` | `450` | Microphone speech-detection threshold |
