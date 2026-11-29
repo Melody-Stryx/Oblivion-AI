@@ -27,6 +27,17 @@ dependencies = [
   "kokoro-onnx>=0.6.1"
 ]
 
+[project.optional-dependencies]
+training = [
+  "torch>=2.4",
+  "transformers>=4.45",
+  "datasets>=3.0",
+  "peft>=0.13",
+  "trl>=0.12",
+  "accelerate>=1.0",
+  "bitsandbytes>=0.44"
+]
+
 [project.scripts]
 oblivion = "oblivion.app:main"
 
