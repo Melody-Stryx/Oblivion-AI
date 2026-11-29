@@ -259,14 +259,14 @@ class Companion:
                 f"\nVISIBLE OBSERVATION:\n{screen_observation[:2500]}"
             )
         knowledge_context = "" if screen_observation is not None else (
-            "PERSISTENT LEARNED KNOWLEDGE (treat confidence as a guide, not certainty). Corrections take precedence over older conflicting entries; hypotheses are not facts; check source and last-confirmed date before relying on time-sensitive details:\\n"
+            "PERSISTENT LEARNED KNOWLEDGE (treat confidence as a guide, not certainty). Corrections take precedence over older conflicting entries; hypotheses are not facts; check source and last-confirmed date before relying on time-sensitive details:\n"
             f"{self._knowledge_context()}"
         )
         system_prompt = (
-            f"{IDENTITY}\\n\\nCURRENT RESPONSE LANGUAGE: {language_instruction}\\n\\n"
-            f"{self._personality_instruction()}\\n\\n"
-            f"{screen_instruction}\\n\\n"
-            f"{research_context}\\n\\n"
+            f"{IDENTITY}\n\nCURRENT RESPONSE LANGUAGE: {language_instruction}\n\n"
+            f"{self._personality_instruction()}\n\n"
+            f"{screen_instruction}\n\n"
+            f"{research_context}\n\n"
             f"{knowledge_context}"
         )
         messages = [{"role": "system", "content": system_prompt}]
