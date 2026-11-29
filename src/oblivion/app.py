@@ -209,7 +209,7 @@ class OblivionWindow(QMainWindow):
             self.toggle_voice(True)
 
         self.observe_toggle = QCheckBox("Enable continuous screen observation (visual context is learned in the background)")
-        self.observe_toggle.setChecked(True)
+        self.observe_toggle.setChecked(\n            self.memory.get_setting("screen_observation_enabled", "true") == "true" if self.memory else True\n        )
         self.observe_toggle.toggled.connect(self.on_observation_permission_changed)
         layout.addWidget(self.observe_toggle)
         self.start_button = QPushButton("Start observing")
@@ -468,6 +468,8 @@ class OblivionWindow(QMainWindow):
         self._start_next_learning()
 
     def on_observation_permission_changed(self, enabled):
+        if self.memory:
+            self.memory.set_setting("screen_observation_enabled", "true" if enabled else "false")
         if not enabled and self.observing:
             self.observing = False
             self.start_button.setText("Start observing")
