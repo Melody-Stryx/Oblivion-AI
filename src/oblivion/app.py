@@ -254,6 +254,14 @@ class OblivionWindow(QMainWindow):
         self.heading.setStyleSheet("font-size: 25px; font-weight: 800; letter-spacing: 3px; color: #D8CCFF;")
         title_row.addWidget(self.heading)
         title_row.addStretch(1)
+        self.speech_enabled = os.getenv("OBLIVION_SPEECH_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+        self.speech_button = QPushButton()
+        self.speech_button.setCheckable(True)
+        self.speech_button.setChecked(self.speech_enabled)
+        self.speech_button.setObjectName("secondaryButton")
+        self.speech_button.toggled.connect(self.toggle_speech_output)
+        self._update_speech_button()
+        title_row.addWidget(self.speech_button)
         self.settings_button = QPushButton("Settings")
         self.settings_button.setObjectName("secondaryButton")
         self.settings_button.clicked.connect(self.open_settings)
@@ -312,7 +320,7 @@ class OblivionWindow(QMainWindow):
         provider_row.addWidget(self.save_provider_button)
         layout.addLayout(provider_row)
 
-        self.voice_toggle = QCheckBox("Live voice enabled (local microphone and spoken replies)")
+        self.voice_toggle = QCheckBox("Microphone input (wake-word listening)")
         voice_default = os.getenv("OBLIVION_VOICE_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
         self.voice_toggle.setChecked(voice_default)
         self.voice_toggle.toggled.connect(self.toggle_voice)
@@ -590,6 +598,29 @@ class OblivionWindow(QMainWindow):
             return
         QTimer.singleShot(5000, self._start_next_learning)
 
+    def _update_speech_button(self):
+        self.speech_button.setText("Voice: On" if self.speech_enabled else "Voice: Off")
+        self.speech_button.setToolTip(
+            "Disable Oblivion's spoken replies" if self.speech_enabled
+            else "Enable Oblivion's spoken replies"
+        )
+
+    def toggle_speech_output(self, enabled):
+        self.speech_enabled = bool(enabled)
+        self._update_speech_button()
+        env_path = Path.cwd() / ".env"
+        try:
+            if not env_path.exists():
+                env_path.touch()
+            set_key(str(env_path), "OBLIVION_SPEECH_ENABLED", "true" if enabled else "false")
+            os.environ["OBLIVION_SPEECH_ENABLED"] = "true" if enabled else "false"
+        except Exception as exc:
+            self.status.setText(f"Couldn't save voice preference: {type(exc).__name__}: {exc}")
+        if not enabled and self.speech_thread and self.speech_thread.isRunning():
+            self.speech_thread.stop()
+        elif enabled:
+            self.status.setText("Oblivion's spoken replies are on.")
+
     def toggle_voice(self, enabled):
         self.voice_enabled = enabled
         if enabled:
@@ -666,6 +697,9 @@ class OblivionWindow(QMainWindow):
             self.status.setText(f"Couldn't save voice settings: {type(exc).__name__}: {exc}")
 
     def test_voice(self):
+        if not self.speech_enabled:
+            self.status.setText("Turn Oblivion's voice on before testing it.")
+            return
         if self.speech_thread and self.speech_thread.isRunning():
             return
         if self.voice_listener and self.voice_listener.isRunning():
@@ -752,7 +786,7 @@ class OblivionWindow(QMainWindow):
             f"{turn['role']}: {turn['content']}" for turn in self.memory.recent_turns(2)
         ))
         self.status.setText(f"Here. Last response used {route.upper()} inference.")
-        if self.voice_enabled:
+        if self.speech_enabled:
             self.speech_thread = SpeechOutputThread(
                 answer,
                 self.voice_choice.currentData() or "",
@@ -932,7 +966,7 @@ class OblivionWindow(QMainWindow):
         try:
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(text)}")
             self.show_notification(text)
-            if self.voice_enabled and not (self.speech_thread and self.speech_thread.isRunning()):
+            if self.speech_enabled and not (self.speech_thread and self.speech_thread.isRunning()):
                 if self.voice_listener and self.voice_listener.isRunning():
                     self.voice_listener.pause()
                 self.speech_thread = SpeechOutputThread(
@@ -997,6 +1031,8 @@ class OblivionWindow(QMainWindow):
     def closeEvent(self, event):
         self.observing = False
         self.voice_enabled = False
+        if self.speech_thread and self.speech_thread.isRunning():
+            self.speech_thread.stop()
         if self.voice_listener and self.voice_listener.isRunning():
             self.voice_listener.stop()
         active = [thread for thread in (self.chat_thread, self.analysis_thread, self.screen_commentary_thread, self.voice_listener, self.speech_thread, self.learning_thread, self.research_thread) if thread and thread.isRunning()]
