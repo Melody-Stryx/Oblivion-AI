@@ -9,6 +9,10 @@ class ChatConfigTests(unittest.TestCase):
     def test_identity_encourages_conversational_initiative(self):
         self.assertIn("actually offer a thought or interest of your own", IDENTITY)
         self.assertIn("not a generic assistant persona", IDENTITY)
+        self.assertIn("You are a conversational presence, not a secretary", IDENTITY)
+        self.assertIn("When asked what interests you, name something specific", IDENTITY)
+        self.assertIn("Do not turn every exchange into an interview", IDENTITY)
+        self.assertIn('Casual openings like "Sup?" deserve a natural response', IDENTITY)
 
     def test_identity_defaults_to_english_and_preserves_established_language(self):
         self.assertIn("Reply in English by default", IDENTITY)
