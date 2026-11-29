@@ -31,7 +31,8 @@ class VoiceConfigurationTests(unittest.TestCase):
             GraphOptimizationLevel=types.SimpleNamespace(ORT_ENABLE_BASIC="basic"),
             InferenceSession=Mock(return_value=session),
         )
-        kokoro = types.SimpleNamespace(from_session=Mock(return_value=engine))
+        kokoro = types.ModuleType("kokoro_onnx")
+        kokoro.Kokoro = types.SimpleNamespace(from_session=Mock(return_value=engine))
         status = types.SimpleNamespace(emit=Mock())
 
         with patch.dict(sys.modules, {
