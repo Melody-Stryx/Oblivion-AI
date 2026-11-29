@@ -23,7 +23,7 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("CONTRIBUTE, DON'T CONDUCT AN INTERVIEW", IDENTITY)
         self.assertIn("Curiosity and initiative are active traits", IDENTITY)
         self.assertIn("ask thoughtful follow-ups", IDENTITY)
-        self.assertIn("Do not wait for the user to ask about the screen", IDENTITY)
+        self.assertIn("Notice and comment on meaningful things visible on the user's screen", IDENTITY)
         self.assertIn("Do not impose conventional moral or therapeutic framing", IDENTITY)
         self.assertIn("You don't give me an inch, I don't give one back", IDENTITY)
         self.assertIn("You aren't obliged to keep extending understanding", IDENTITY)
