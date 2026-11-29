@@ -72,6 +72,21 @@ class LearningThread(QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class ResearchThread(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, companion, query, route):
+        super().__init__()
+        self.companion, self.query, self.route = companion, query, route
+
+    def run(self):
+        try:
+            self.completed.emit(self.companion.research(self.query, self.route))
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class OblivionWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -86,6 +101,7 @@ class OblivionWindow(QMainWindow):
         self.voice_listener = None
         self.speech_thread = None
         self.learning_thread = None
+        self.research_thread = None
         self.learning_queue = []
         self.last_screen_learning = 0.0
         self.voice_enabled = False
@@ -177,6 +193,32 @@ class OblivionWindow(QMainWindow):
         chat_row.addWidget(self.send_button)
         layout.addLayout(chat_row)
 
+        research_row = QHBoxLayout()
+        self.research_input = QLineEdit()
+        self.research_input.setPlaceholderText("Research a question across public web sources…")
+        self.research_input.returnPressed.connect(self.start_research)
+        self.research_button = QPushButton("Research")
+        self.research_button.clicked.connect(self.start_research)
+        research_row.addWidget(self.research_input, 1)
+        research_row.addWidget(self.research_button)
+        layout.addLayout(research_row)
+
+        provider_row = QHBoxLayout()
+        self.cloud_endpoint_input = QLineEdit(os.getenv("OBLIVION_CLOUD_BASE_URL", "https://api.openai.com/v1"))
+        self.cloud_endpoint_input.setPlaceholderText("OpenAI-compatible API base URL")
+        self.cloud_model_input = QLineEdit(os.getenv("OBLIVION_CLOUD_MODEL", "gpt-4.1-mini"))
+        self.cloud_model_input.setPlaceholderText("Cloud model name")
+        self.cloud_key_input = QLineEdit(os.getenv("OBLIVION_CLOUD_API_KEY", ""))
+        self.cloud_key_input.setPlaceholderText("Cloud API key (stored in local .env)")
+        self.cloud_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.save_provider_button = QPushButton("Save cloud")
+        self.save_provider_button.clicked.connect(self.save_provider_settings)
+        provider_row.addWidget(self.cloud_endpoint_input, 2)
+        provider_row.addWidget(self.cloud_model_input, 1)
+        provider_row.addWidget(self.cloud_key_input, 2)
+        provider_row.addWidget(self.save_provider_button)
+        layout.addLayout(provider_row)
+
         self.voice_toggle = QCheckBox("Live voice enabled (local microphone and spoken replies)")
         voice_default = os.getenv("OBLIVION_VOICE_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
         self.voice_toggle.setChecked(voice_default)
@@ -235,6 +277,74 @@ class OblivionWindow(QMainWindow):
         self.timer.start(1000)
         self.resources.snapshot()
         self.toggle_observation()
+
+    def save_provider_settings(self):
+        endpoint = self.cloud_endpoint_input.text().strip().rstrip("/")
+        model = self.cloud_model_input.text().strip()
+        api_key = self.cloud_key_input.text().strip()
+        if endpoint and not endpoint.startswith(("https://", "http://")):
+            self.status.setText("Cloud endpoint must be an HTTP(S) URL.")
+            return
+        env_path = Path.cwd() / ".env"
+        try:
+            if not env_path.exists():
+                env_path.touch()
+            set_key(str(env_path), "OBLIVION_CLOUD_BASE_URL", endpoint)
+            set_key(str(env_path), "OBLIVION_CLOUD_MODEL", model)
+            set_key(str(env_path), "OBLIVION_CHAT_CLOUD_MODEL", model)
+            set_key(str(env_path), "OBLIVION_CLOUD_API_KEY", api_key)
+            os.environ["OBLIVION_CLOUD_BASE_URL"] = endpoint
+            os.environ["OBLIVION_CLOUD_MODEL"] = model
+            os.environ["OBLIVION_CHAT_CLOUD_MODEL"] = model
+            os.environ["OBLIVION_CLOUD_API_KEY"] = api_key
+            self.config = ProviderConfig.from_environment()
+            self.chat_config = ChatConfig.from_environment()
+            if self.companion:
+                self.companion.config = self.chat_config
+            self.status.setText("Cloud provider saved locally. " +
+                                ("Remote inference is ready." if self.chat_config.cloud_ready
+                                 else "Add an endpoint, model and API key to enable cloud routing."))
+        except Exception as exc:
+            self.status.setText(f"Couldn't save cloud settings: {type(exc).__name__}: {exc}")
+
+    def start_research(self):
+        query = self.research_input.text().strip()
+        if not query or not self.companion or (self.research_thread and self.research_thread.isRunning()):
+            return
+        snapshot = self.resources.snapshot()
+        decision = self.resources.decide(snapshot, cloud_available=self.chat_config.cloud_ready,
+                                         normal_interval=self.normal_interval, game_interval=self.game_interval,
+                                         base_cooldown=self.base_cooldown)
+        route = decision.mode
+        if route in {"paused", "defer"}:
+            if self.chat_config.cloud_ready:
+                route = "cloud"
+            else:
+                self.status.setText("Research is waiting for system headroom. Configure cloud inference to offload it.")
+                return
+        if route == "local" and not self.chat_config.local_ready:
+            route = "cloud" if self.chat_config.cloud_ready else "local"
+        self.research_input.clear()
+        self.research_button.setEnabled(False)
+        self.status.setText(f"Researching with {route.upper()} inference…")
+        self.research_thread = ResearchThread(self.companion, query, route)
+        self.research_thread.completed.connect(self.on_research_completed)
+        self.research_thread.failed.connect(self.on_research_failed)
+        self.research_thread.finished.connect(self.on_research_finished)
+        self.research_thread.start()
+
+    def on_research_completed(self, result):
+        self.chat_output.append(f"<b>Oblivion's research:</b> {self._html(result)}")
+
+    def on_research_failed(self, message):
+        self.status.setText(f"Research failed: {message}")
+
+    def on_research_finished(self):
+        if self.research_thread:
+            self.research_thread.deleteLater()
+            self.research_thread = None
+        self.research_button.setEnabled(True)
+        self.status.setText("Research complete.")
 
     def update_trait(self, key, value, label):
         label.setText(str(value))
@@ -505,6 +615,8 @@ class OblivionWindow(QMainWindow):
 
     def refresh(self):
         snapshot = self.resources.snapshot()
+        if self.learning_queue and not self.chat_busy and not (self.analysis_thread and self.analysis_thread.isRunning()):
+            self._start_next_learning()
         self.metrics.setText(f"CPU {snapshot.cpu_percent:4.0f}%   RAM {snapshot.ram_percent:4.0f}% "
                              f"({snapshot.ram_available_gb:.1f} GB available)\n"
                              f"GPU {self._fmt(snapshot.gpu_util_percent)}   VRAM {self._fmt(snapshot.gpu_memory_percent)}")
@@ -588,7 +700,7 @@ class OblivionWindow(QMainWindow):
         self.voice_enabled = False
         if self.voice_listener and self.voice_listener.isRunning():
             self.voice_listener.stop()
-        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.voice_listener, self.speech_thread, self.learning_thread) if thread and thread.isRunning()]
+        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.voice_listener, self.speech_thread, self.learning_thread, self.research_thread) if thread and thread.isRunning()]
         if active:
             self._close_pending = True
             self.status.setText("Finishing active requests before closing…")
