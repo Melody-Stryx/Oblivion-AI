@@ -12,7 +12,8 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QHBoxLayout, Q
 from oblivion.capture import ScreenCapture
 from oblivion.companion import ChatConfig, Companion
 from oblivion.memory import EncryptedMemory
-from oblivion.providers import ModelRouter, ProviderConfig
+from oblivion.providers import ModelRouter, ProviderConfig, get_cloud_api_key
+import keyring
 from oblivion.resource_manager import ResourceManager
 from oblivion.voice import (
     DEFAULT_VOICE, DEFAULT_VOICE_STYLE, SpeechOutputThread, VoiceListener,
@@ -208,7 +209,7 @@ class OblivionWindow(QMainWindow):
         self.cloud_endpoint_input.setPlaceholderText("OpenAI-compatible API base URL")
         self.cloud_model_input = QLineEdit(os.getenv("OBLIVION_CLOUD_MODEL", "gpt-4.1-mini"))
         self.cloud_model_input.setPlaceholderText("Cloud model name")
-        self.cloud_key_input = QLineEdit(os.getenv("OBLIVION_CLOUD_API_KEY", ""))
+        self.cloud_key_input = QLineEdit(get_cloud_api_key())
         self.cloud_key_input.setPlaceholderText("Cloud API key (stored in local .env)")
         self.cloud_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.save_provider_button = QPushButton("Save cloud")
@@ -292,11 +293,11 @@ class OblivionWindow(QMainWindow):
             set_key(str(env_path), "OBLIVION_CLOUD_BASE_URL", endpoint)
             set_key(str(env_path), "OBLIVION_CLOUD_MODEL", model)
             set_key(str(env_path), "OBLIVION_CHAT_CLOUD_MODEL", model)
-            set_key(str(env_path), "OBLIVION_CLOUD_API_KEY", api_key)
+            keyring.set_password("OblivionAI", "cloud-api-key", api_key)
             os.environ["OBLIVION_CLOUD_BASE_URL"] = endpoint
             os.environ["OBLIVION_CLOUD_MODEL"] = model
             os.environ["OBLIVION_CHAT_CLOUD_MODEL"] = model
-            os.environ["OBLIVION_CLOUD_API_KEY"] = api_key
+            os.environ.pop("OBLIVION_CLOUD_API_KEY", None)
             self.config = ProviderConfig.from_environment()
             self.chat_config = ChatConfig.from_environment()
             if self.companion:
@@ -344,7 +345,8 @@ class OblivionWindow(QMainWindow):
             self.research_thread.deleteLater()
             self.research_thread = None
         self.research_button.setEnabled(True)
-        self.status.setText("Research complete.")
+        if self._close_pending:
+            self.close()
 
     def update_trait(self, key, value, label):
         label.setText(str(value))
