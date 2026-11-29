@@ -207,8 +207,8 @@ class OblivionWindow(QMainWindow):
         if voice_default:
             self.toggle_voice(True)
 
-        self.observe_toggle = QCheckBox("Enable screen observation (screenshots analysed only when enabled)")
-        self.observe_toggle.setChecked(False)
+        self.observe_toggle = QCheckBox("Enable continuous screen observation (visual context is learned in the background)")
+        self.observe_toggle.setChecked(True)
         self.observe_toggle.toggled.connect(self.on_observation_permission_changed)
         layout.addWidget(self.observe_toggle)
         self.start_button = QPushButton("Start observing")
@@ -228,6 +228,7 @@ class OblivionWindow(QMainWindow):
         self.timer.timeout.connect(self.refresh)
         self.timer.start(1000)
         self.resources.snapshot()
+        self.toggle_observation()
 
     def update_trait(self, key, value, label):
         label.setText(str(value))
