@@ -352,7 +352,7 @@ class Companion:
             )
             response.raise_for_status()
             answer = response.json()["choices"][0]["message"]["content"].strip()
-        else:
+        elif route != "local":
             raise ValueError(f"Unknown research route: {route}")
         citations = "\n\nSources:\n" + "\n".join(
             f"[{i}] {item.title} - {item.url}" for i, item in enumerate(sources, 1)
