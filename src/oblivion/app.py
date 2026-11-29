@@ -112,6 +112,10 @@ class OblivionWindow(QMainWindow):
         self.background_research_queue = []
         self.last_background_research = 0.0
         self.last_screen_learning = 0.0
+        self.last_process_scan = 0.0
+        self.last_activity_learning = 0.0
+        self.last_foreground_signature = None
+        self.pending_activity_events = []
         self.voice_enabled = False
         self.voice_followup_until = 0.0
         self.chat_busy = False
@@ -267,6 +271,12 @@ class OblivionWindow(QMainWindow):
         )
         self.observe_toggle.toggled.connect(self.on_observation_permission_changed)
         layout.addWidget(self.observe_toggle)
+        self.activity_toggle = QCheckBox("Learn from application activity (app/window metadata only; no keystrokes)")
+        self.activity_toggle.setChecked(
+            self.memory.get_setting("application_activity_enabled", "true") == "true" if self.memory else True
+        )
+        self.activity_toggle.toggled.connect(self.on_activity_permission_changed)
+        layout.addWidget(self.activity_toggle)
         self.start_button = QPushButton("Start observing")
         self.start_button.clicked.connect(self.toggle_observation)
         layout.addWidget(self.start_button)
@@ -635,6 +645,32 @@ class OblivionWindow(QMainWindow):
             self.start_button.setText("Start observing")
             self.status.setText("Screen observation disabled. No new captures will be taken.")
 
+    def on_activity_permission_changed(self, enabled):
+        if self.memory:
+            self.memory.set_setting("application_activity_enabled", "true" if enabled else "false")
+        if not enabled:
+            self.pending_activity_events.clear()
+
+    def _collect_application_activity(self, snapshot):
+        if not self.memory or not self.companion or not self.activity_toggle.isChecked():
+            return
+        now = time.monotonic()
+        signature = (snapshot.foreground_process, snapshot.foreground_title[:180])
+        if signature != self.last_foreground_signature:
+            self.pending_activity_events.append(
+                f"Foreground application/window: {signature[0]} | {signature[1]}"
+            )
+            self.last_foreground_signature = signature
+        if now - self.last_process_scan >= 5.0:
+            self.pending_activity_events.extend(self.resources.activity_events())
+            self.last_process_scan = now
+        if self.pending_activity_events and now - self.last_activity_learning >= 30.0:
+            content = "\n".join(self.pending_activity_events[-40:])
+            self.pending_activity_events.clear()
+            self.last_activity_learning = now
+            self.memory.remember_experience("application_activity", content)
+            self.queue_learning("application_activity", content)
+
     def toggle_observation(self):
         if not self.observing and not self.observe_toggle.isChecked():
             self.status.setText("Enable the screen-observation checkbox first.")
@@ -658,6 +694,7 @@ class OblivionWindow(QMainWindow):
         self.foreground.setText(f"Foreground: {snapshot.foreground_process}"
                                 + (f" | {title}" if title else "")
                                 + (" | GAME/FULLSCREEN" if snapshot.game_like else ""))
+        self._collect_application_activity(snapshot)
         if self.pending_message is not None and not self.chat_busy and not (self.analysis_thread and self.analysis_thread.isRunning()) and not (self.research_thread and self.research_thread.isRunning()):
             message, self.pending_message = self.pending_message, None
             self._start_chat(message)
