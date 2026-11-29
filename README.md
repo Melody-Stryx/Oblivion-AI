@@ -45,9 +45,17 @@ The desktop interface includes a **Your name** field. Save a name to have Oblivi
 
 Oblivion responds in English by default. It can follow a clearly established language change in the user's latest substantive message. Short greetings, isolated words and ambiguous snippets do not by themselves trigger a language switch. The language instruction is applied independently of the assistant's previous response language, to reduce accidental language drift.
 
+## Learning and live personality
+
+Oblivion now keeps three distinct forms of persistent experience: encrypted conversation history, encrypted experience records, and encrypted knowledge extracted from those experiences. Successful conversations and analysed screen observations enter the experience store. A background local Ollama pass consolidates durable preferences, corrections, project facts and useful knowledge into long-term memory. Extracted items retain a category, confidence estimate and source; low-confidence or unsupported claims are discarded. Learned knowledge is supplied to future conversations independently of the model's temporary context window.
+
+Screen observation starts automatically by default and can be paused at any time. The resource manager still controls analysis frequency and pauses work when system headroom is low. Only the model's textual observation is retained as an experience; raw screenshots are not written to disk. Background learning runs separately from the visible chat response.
+
+Four live personality sliders are available in the desktop interface: **Curiosity**, **Initiative**, **Warmth** and **Expressiveness**. Changes are persisted in encrypted local settings and affect the next response immediately. They are behavioural controls, not claims that the underlying model has become conscious or has acquired subjective feelings.
+
 ## Privacy and memory
 
-Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured.
+Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. Conversation turns, observation summaries and extracted knowledge are encrypted before storage. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured.
 
 Screen observation is opt-in and OFF by default. When enabled, snapshots are captured only when analysis is due and are not saved to disk. Pause screen observation before opening sensitive content. Private-window exclusion is not implemented yet.
 
@@ -55,7 +63,7 @@ Screen observation is opt-in and OFF by default. When enabled, snapshots are cap
 
 - Conversational desktop interface with a persistent Oblivion identity.
 - Optional configured user name.
-- Encrypted local conversation history, independent of the model provider.
+- Encrypted conversation, experience and extracted knowledge memory, independent of the model provider.\n- Background learning from conversations and screen observations, with confidence and source tracking.\n- Live Curiosity, Initiative, Warmth and Expressiveness controls that persist and apply to the next response.\n- Continuous screen observation enabled by default, with resource-aware pacing and a pause control.
 - Local Ollama chat and vision model support; optional OpenAI-compatible cloud endpoint.
 - Live microphone input, local Whisper transcription, wake-phrase activation and follow-up conversation windows.
 - Local Kokoro neural speech with 14 selectable feminine English voices, voice preview and saved delivery presets.
