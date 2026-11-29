@@ -187,6 +187,27 @@ def filter_history_for_language(history: list[dict], language_instruction: str) 
             filtered.append(turn)
     return filtered
 
+def is_invalid_screen_commentary(answer: str) -> bool:
+    """Reject model meta-responses and canned evaluation templates as screen remarks."""
+    text = " ".join((answer or "").casefold().split())
+    if not text:
+        return True
+    meta_openers = (
+        "certainly! here's a natural way",
+        "here's a natural way to comment",
+        "based on the feedback examples",
+        "this comment follows the structure",
+        "as an ai",
+    )
+    if any(text.startswith(phrase) or phrase in text for phrase in meta_openers):
+        return True
+    template_labels = ("strength:", "growth area:", "next step:")
+    if sum(label in text for label in template_labels) >= 2:
+        return True
+    if "teacher" in text and "students" in text and ("lesson" in text or "presentation" in text):
+        return True
+    return False
+
 
 class Companion:
     def __init__(self, config: ChatConfig, memory: EncryptedMemory) -> None:
@@ -336,6 +357,8 @@ class Companion:
         if not answer:
             raise RuntimeError("The model returned an empty response.")
         answer = repair_conversational_response(text, answer)
+        if screen_observation is not None and is_invalid_screen_commentary(answer):
+            answer = "[SKIP]"
         if screen_observation is None:
             self.memory.remember_turn("user", text)
             self.memory.remember_turn("assistant", answer)
