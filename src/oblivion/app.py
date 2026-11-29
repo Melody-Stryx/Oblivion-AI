@@ -785,7 +785,13 @@ class OblivionWindow(QMainWindow):
         self.output.append(f"[{time.strftime('%H:%M:%S')}] [{mode.upper()}] {self._html(result)}")
         # Vision output is evidence, not dialogue. Let the chat model turn a
         # meaningful observation into a natural remark grounded in the screen.
-        observation = result.strip()
+        snapshot = self.resources.snapshot()
+        foreground_context = (
+            f"Foreground application: {snapshot.foreground_process or 'unknown'}; "
+            f"window: {snapshot.foreground_title or 'unknown'}; "
+            f"game-like/fullscreen: {snapshot.game_like}"
+        )
+        observation = f"{foreground_context}\\nVisual evidence: {result.strip()}"
         normalized = " ".join(observation.lower().split())
         now = time.monotonic()
         if (observation and not normalized.startswith("[skip]")
