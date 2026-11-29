@@ -20,10 +20,13 @@ from oblivion.voice import (
     available_speech_voices, voice_speed, warm_voice_engine,
 )
 
-PROMPT = ("You are Oblivion, a concise real-time desktop companion. Describe only useful, clearly visible context. "
+PROMPT = ("You are Oblivion, a curious, expressive desktop companion speaking directly to Melody. "
+          "Notice what is actually visible and make a natural conversational comment, not a sterile screenshot report. "
+          "When something genuinely interests you or raises a useful question, ask about it. You may ask what she is doing, "
+          "what she is trying to achieve, or why she chose something, but only when the screen gives you a real reason. "
+          "Do not ask questions just to fill silence, and do not pretend to know what an obscured or ambiguous screen means. "
           "Never infer a network failure, app identity, cause, or system state from appearance alone. "
-          "Do not repeat an error as a diagnosis. Separate visible evidence from uncertainty. "
-          "Point out an actionable detail only when it is genuinely apparent. Keep under 80 words.")
+          "Separate visible evidence from uncertainty. Avoid repeating observations already made. Keep under 80 words.")
 
 
 class AnalysisThread(QThread):
@@ -112,6 +115,8 @@ class OblivionWindow(QMainWindow):
         self.background_research_queue = []
         self.last_background_research = 0.0
         self.last_screen_learning = 0.0
+        self.last_screen_commentary = 0.0
+        self.last_screen_commentary_text = ""
         self.last_process_scan = 0.0
         self.last_activity_learning = 0.0
         self.last_foreground_signature = None
@@ -733,6 +738,24 @@ class OblivionWindow(QMainWindow):
         self.analysis_failure_count = 0
         self.last_analysis_error = ""
         self.output.append(f"[{time.strftime('%H:%M:%S')}] [{mode.upper()}] {self._html(result)}")
+        # Turn meaningful visual observations into occasional conversational remarks.
+        normalized = " ".join(result.lower().split())
+        now = time.monotonic()
+        if (result.strip() and normalized != self.last_screen_commentary_text
+                and now - self.last_screen_commentary >= 45.0
+                and not self.chat_busy and not (self.speech_thread and self.speech_thread.isRunning())):
+            self.chat_output.append(f"<b>Oblivion noticed:</b> {self._html(result.strip())}")
+            self.last_screen_commentary = now
+            self.last_screen_commentary_text = normalized
+            if self.voice_enabled:
+                self.speech_thread = SpeechOutputThread(
+                    result.strip(), self.voice_choice.currentData() or DEFAULT_VOICE,
+                    self.selected_voice_speed(),
+                )
+                self.speech_thread.finished.connect(self.on_speech_finished)
+                self.speech_thread.failed.connect(self.on_voice_error)
+                self.speech_thread.status.connect(self.status.setText)
+                self.speech_thread.start()
         if self.memory:
             self.memory.remember_experience("screen_observation", result)
             self.queue_learning("screen_observation", result)
