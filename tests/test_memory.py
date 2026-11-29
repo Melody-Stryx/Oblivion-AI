@@ -7,39 +7,63 @@ from oblivion.memory import EncryptedMemory
 
 
 class EncryptedMemoryTests(unittest.TestCase):
+    def make_memory(self, folder):
+        store = {}
+        patches = [
+            patch("oblivion.memory.keyring.get_password", side_effect=lambda service, name: store.get((service, name))),
+            patch("oblivion.memory.keyring.set_password", side_effect=lambda service, name, value: store.__setitem__((service, name), value)),
+        ]
+        for item in patches:
+            item.start()
+            self.addCleanup(item.stop)
+        return EncryptedMemory(Path(folder) / "memory.sqlite3")
+
     def test_round_trip_and_order(self):
         with tempfile.TemporaryDirectory() as folder:
-            store = {}
-            with patch("oblivion.memory.keyring.get_password", side_effect=lambda service, name: store.get((service, name))), \
-                 patch("oblivion.memory.keyring.set_password", side_effect=lambda service, name, value: store.__setitem__((service, name), value)):
-                memory = EncryptedMemory(Path(folder) / "memory.sqlite3")
-                memory.remember_turn("user", "Hello")
-                memory.remember_turn("assistant", "Hello there.")
-                self.assertEqual(memory.recent_turns(), [
-                    {"role": "user", "content": "Hello"},
-                    {"role": "assistant", "content": "Hello there."},
-                ])
+            memory = self.make_memory(folder)
+            memory.remember_turn("user", "Hello")
+            memory.remember_turn("assistant", "Hello there.")
+            self.assertEqual(memory.recent_turns(), [
+                {"role": "user", "content": "Hello"},
+                {"role": "assistant", "content": "Hello there."},
+            ])
 
     def test_rejects_invalid_role(self):
         with tempfile.TemporaryDirectory() as folder:
-            store = {}
-            with patch("oblivion.memory.keyring.get_password", side_effect=lambda service, name: store.get((service, name))), \
-                 patch("oblivion.memory.keyring.set_password", side_effect=lambda service, name, value: store.__setitem__((service, name), value)):
-                memory = EncryptedMemory(Path(folder) / "memory.sqlite3")
-                with self.assertRaises(ValueError):
-                    memory.remember_turn("system", "not allowed")
+            memory = self.make_memory(folder)
+            with self.assertRaises(ValueError):
+                memory.remember_turn("system", "not allowed")
 
     def test_database_does_not_contain_plaintext(self):
         with tempfile.TemporaryDirectory() as folder:
-            store = {}
-            with patch("oblivion.memory.keyring.get_password", side_effect=lambda service, name: store.get((service, name))), \
-                 patch("oblivion.memory.keyring.set_password", side_effect=lambda service, name, value: store.__setitem__((service, name), value)):
-                path = Path(folder) / "memory.sqlite3"
-                memory = EncryptedMemory(path)
-                memory.remember_turn("user", "this should be encrypted")
-                with memory._connection() as db:
-                    blob = db.execute("SELECT encrypted_content FROM conversation").fetchone()[0]
-                self.assertNotIn(b"this should be encrypted", blob)
+            memory = self.make_memory(folder)
+            memory.remember_turn("user", "this should be encrypted")
+            with memory._connection() as db:
+                blob = db.execute("SELECT encrypted_content FROM conversation").fetchone()[0]
+            self.assertNotIn(b"this should be encrypted", blob)
+
+    def test_experiences_and_knowledge_are_encrypted_and_retrievable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            memory.remember_experience("screen", "A visible application window")
+            memory.remember_knowledge("fact", "The project uses local Ollama.", 0.9, "conversation")
+            self.assertEqual(memory.recent_experiences()[0]["content"], "A visible application window")
+            self.assertEqual(memory.learned_knowledge()[0]["content"], "The project uses local Ollama.")
+            with memory._connection() as db:
+                experience_blob = db.execute("SELECT encrypted_content FROM experience").fetchone()[0]
+                knowledge_blob = db.execute("SELECT encrypted_content FROM knowledge").fetchone()[0]
+            self.assertNotIn(b"visible application", experience_blob)
+            self.assertNotIn(b"local Ollama", knowledge_blob)
+
+    def test_live_traits_persist_and_are_clamped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            memory.set_setting("trait_curiosity", 120)
+            memory.set_setting("trait_initiative", 20)
+            traits = memory.traits()
+            self.assertEqual(traits["curiosity"], 100)
+            self.assertEqual(traits["initiative"], 20)
+            self.assertEqual(traits["warmth"], 65)
 
 
 if __name__ == "__main__":
