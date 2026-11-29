@@ -63,8 +63,14 @@ Screen observation is ON by default and can be paused at any time. Snapshots are
 
 - Conversational desktop interface with a persistent Oblivion identity.
 - Optional configured user name.
-- Encrypted conversation, experience and extracted knowledge memory, independent of the model provider.\n- Background learning from conversations and screen observations, with confidence and source tracking.\n- Live Curiosity, Initiative, Warmth and Expressiveness controls that persist and apply to the next response.\n- Continuous screen observation enabled by default, with resource-aware pacing and a pause control.
-- Local Ollama chat and vision model support; configurable OpenAI-compatible cloud endpoint with automatic resource-aware offloading.\n- Independent web research using public search results and retrieved source pages, with cited findings and automatic lookup for current/latest questions.\n- Background learning can use local or cloud inference according to live resource pressure.\n- Opt-in LoRA fine-tuning pipeline with explicit per-example approval and validation-loss acceptance checks.
+- Encrypted conversation, experience and extracted knowledge memory, independent of the model provider.
+- Background learning from conversations and screen observations, with confidence and source tracking.
+- Live Curiosity, Initiative, Warmth and Expressiveness controls that persist and apply to the next response.
+- Continuous screen observation enabled by default, with resource-aware pacing and a pause control.
+- Local Ollama chat and vision model support; configurable OpenAI-compatible cloud endpoint with automatic resource-aware offloading.
+- Independent web research using public search results and retrieved source pages, with cited findings and automatic lookup for current/latest questions.
+- Background learning can use local or cloud inference according to live resource pressure.
+- Opt-in LoRA fine-tuning pipeline with explicit per-example approval and validation-loss acceptance checks.
 - Live microphone input, local Whisper transcription, wake-phrase activation and follow-up conversation windows.
 - Local Kokoro neural speech with 14 selectable feminine English voices, voice preview and saved delivery presets.
 - English-by-default response-language handling, with clear user language changes respected.
