@@ -96,6 +96,7 @@ class ResourceManager:
     def __init__(self) -> None:
         self.gpu = GpuProbe()
         self.foreground = ForegroundProbe()
+        self._process_snapshot = self._read_processes()
         self._game_names = {
             "eldenring.exe", "cyberpunk2077.exe", "witcher3.exe",
             "bg3.exe", "helldivers2.exe", "warframe.x64.exe",
@@ -104,6 +105,26 @@ class ResourceManager:
             "r5apex.exe", "rocketleague.exe", "gta5.exe",
             "starfield.exe", "reddeadredemption2.exe"
         }
+
+    @staticmethod
+    def _read_processes() -> dict[int, str]:
+        processes = {}
+        for process in psutil.process_iter(["pid", "name"]):
+            try:
+                info = process.info
+                processes[int(info["pid"])] = str(info.get("name") or "unknown")
+            except (psutil.Error, OSError, TypeError, ValueError):
+                continue
+        return processes
+
+    def activity_events(self) -> list[str]:
+        """Return process start/exit metadata only; never reads input or command lines."""
+        current = self._read_processes()
+        previous = self._process_snapshot
+        started = [f"Started: {name}" for pid, name in current.items() if pid not in previous]
+        stopped = [f"Closed: {name}" for pid, name in previous.items() if pid not in current]
+        self._process_snapshot = current
+        return started + stopped
 
     def snapshot(self) -> ResourceSnapshot:
         cpu = psutil.cpu_percent(interval=None)
