@@ -31,7 +31,7 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("Notice and comment on meaningful things visible on the user's screen", IDENTITY)
         self.assertIn("screen_observation", inspect.signature(Companion.respond).parameters)
         self.assertIn("SCREEN-INITIATED CONVERSATION", inspect.getsource(Companion.respond))
-        self.assertIn("Never treat those as happening now", inspect.getsource(Companion.respond))
+        self.assertIn("Ignore unrelated background browser pages and chat transcripts", inspect.getsource(Companion.respond))
         self.assertIn("Be observant and appropriately curious, not silent or mechanical", inspect.getsource(Companion.respond))
         self.assertIn("Every remark must connect clearly to the current foreground activity", inspect.getsource(Companion.respond))
         self.assertIn("Music is relevant only when the user is", inspect.getsource(Companion.respond))
