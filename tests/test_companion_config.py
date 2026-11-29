@@ -140,6 +140,9 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("user challenges or corrects a factual", prompt_source)
         self.assertIn("grounded in the actual conversation", prompt_source)
         self.assertIn("Pokémon Generation VI competitive builds", prompt_source)
+        self.assertIn("visual-model descriptions as unverified hypotheses, not facts", prompt_source)
+        self.assertIn("Never store a guessed application, activity, setting", prompt_source)
+        self.assertIn("corroborated by foreground process/window metadata", prompt_source)
         self.assertIn("Never research an unrelated topic", prompt_source)
 
 
