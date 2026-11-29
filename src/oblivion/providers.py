@@ -5,6 +5,14 @@ import os
 from dataclasses import dataclass
 
 import requests
+import keyring
+
+
+def get_cloud_api_key() -> str:
+    try:
+        return keyring.get_password("OblivionAI", "cloud-api-key") or os.getenv("OBLIVION_CLOUD_API_KEY", "").strip()
+    except Exception:
+        return os.getenv("OBLIVION_CLOUD_API_KEY", "").strip()
 
 
 @dataclass(frozen=True)
@@ -22,7 +30,7 @@ class ProviderConfig:
             ollama_model=os.getenv("OBLIVION_OLLAMA_MODEL", "").strip(),
             cloud_base_url=os.getenv("OBLIVION_CLOUD_BASE_URL", "").rstrip("/"),
             cloud_model=os.getenv("OBLIVION_CLOUD_MODEL", "").strip(),
-            cloud_api_key=os.getenv("OBLIVION_CLOUD_API_KEY", "").strip(),
+            cloud_api_key=get_cloud_api_key(),
         )
 
     @property
