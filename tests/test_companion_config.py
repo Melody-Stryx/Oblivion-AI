@@ -40,7 +40,7 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("notice useful details the user may have overlooked", app_source)
         self.assertIn("A music reference is relevant only", app_source)
         self.assertIn("Ignore all background browser/chat content", app_source)
-        self.assertIn("there is no live audio observation", inspect.getsource(Companion.respond))
+        self.assertIn("You have no live audio feed", inspect.getsource(Companion.respond))
         self.assertIn("history = [] if screen_observation is not None", inspect.getsource(Companion.respond))
         self.assertIn('knowledge_context = "" if screen_observation is not None', inspect.getsource(Companion.respond))
         self.assertIn("WhoStoleMyPizza is the user's own artist name", IDENTITY)
