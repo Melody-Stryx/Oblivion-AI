@@ -57,7 +57,7 @@ Four live personality sliders are available in the desktop interface: **Curiosit
 
 Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. Conversation turns, observation summaries and extracted knowledge are encrypted before storage. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured.
 
-Screen observation is opt-in and OFF by default. When enabled, snapshots are captured only when analysis is due and are not saved to disk. Pause screen observation before opening sensitive content. Private-window exclusion is not implemented yet.
+Screen observation is ON by default and can be paused at any time. Snapshots are captured only when resource-aware analysis is due and are not saved to disk; only the resulting textual observations are retained as encrypted experiences. Private-window exclusion is not implemented yet.
 
 ## Current capabilities
 
