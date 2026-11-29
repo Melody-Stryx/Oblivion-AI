@@ -9,6 +9,9 @@ from PySide6.QtCore import QThread, Signal
 MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
 VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
 
+DEFAULT_VOICE = "af_aoede"
+DEFAULT_VOICE_STYLE = "sultry"
+
 # Kokoro voice packs are identified by language and voice code. Keep the
 # selectable list feminine so Oblivion's established voice identity remains
 # consistent while allowing different accents and vocal characters.
@@ -232,10 +235,10 @@ class SpeechOutputThread(QThread):
     failed = Signal(str)
     status = Signal(str)
 
-    def __init__(self, text: str, voice_id: str = "af_heart", speed: float = 0.92) -> None:
+    def __init__(self, text: str, voice_id: str = DEFAULT_VOICE, speed: float = 0.92) -> None:
         super().__init__()
         self.text = text
-        self.voice_id = voice_id or "af_heart"
+        self.voice_id = voice_id or DEFAULT_VOICE
         self.speed = max(0.5, min(2.0, float(speed)))
 
     def run(self) -> None:
