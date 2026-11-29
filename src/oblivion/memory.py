@@ -9,9 +9,9 @@ from typing import Iterator
 import keyring
 from cryptography.fernet import Fernet, InvalidToken
 
-
 SERVICE_NAME = "OblivionAI"
 KEY_NAME = "memory-encryption-key"
+DEFAULT_TRAITS = {"curiosity": 80, "initiative": 55, "warmth": 65, "verbosity": 45}
 
 
 def default_data_dir() -> Path:
@@ -22,17 +22,16 @@ def default_data_dir() -> Path:
 
 
 class EncryptedMemory:
-    """Encrypted, local conversation memory. The encryption key lives in the OS key store."""
+    """Encrypted, local memory for conversations, experiences and learned knowledge."""
 
     def __init__(self, database: Path | None = None) -> None:
-        self.directory = (database.parent if database else default_data_dir())
+        self.directory = database.parent if database else default_data_dir()
         self.directory.mkdir(parents=True, exist_ok=True)
         self.database = database or (self.directory / "memory.sqlite3")
         key = keyring.get_password(SERVICE_NAME, KEY_NAME)
         if key is None:
             key = Fernet.generate_key().decode("ascii")
             keyring.set_password(SERVICE_NAME, KEY_NAME, key)
-            # Refuse to create an unencrypted fallback if the OS key store is unavailable.
             if keyring.get_password(SERVICE_NAME, KEY_NAME) != key:
                 raise RuntimeError("The operating system could not securely store Oblivion's memory key.")
         self.cipher = Fernet(key.encode("ascii"))
@@ -63,6 +62,36 @@ class EncryptedMemory:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS experience (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source TEXT NOT NULL,
+                    encrypted_content BLOB NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS knowledge (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL,
+                    encrypted_content BLOB NOT NULL,
+                    confidence REAL NOT NULL DEFAULT 0.7,
+                    source TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                )
+            """)
+
+    def _decrypt(self, encrypted: bytes) -> str:
+        try:
+            return self.cipher.decrypt(encrypted).decode("utf-8")
+        except (InvalidToken, UnicodeDecodeError) as exc:
+            raise RuntimeError("Oblivion's encrypted memory could not be read; data was not discarded.") from exc
 
     def remember_turn(self, role: str, content: str) -> None:
         if role not in {"user", "assistant"}:
@@ -71,26 +100,81 @@ class EncryptedMemory:
             return
         encrypted = self.cipher.encrypt(content.encode("utf-8"))
         with self._connection() as db:
-            db.execute(
-                "INSERT INTO conversation(role, encrypted_content) VALUES (?, ?)",
-                (role, encrypted),
-            )
+            db.execute("INSERT INTO conversation(role, encrypted_content) VALUES (?, ?)", (role, encrypted))
 
     def recent_turns(self, limit: int = 16) -> list[dict[str, str]]:
         limit = max(1, min(int(limit), 100))
         with self._connection() as db:
             rows = db.execute(
-                "SELECT role, encrypted_content FROM conversation ORDER BY id DESC LIMIT ?",
+                "SELECT role, encrypted_content FROM conversation ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [{"role": role, "content": self._decrypt(encrypted)} for role, encrypted in reversed(rows)]
+
+    def remember_experience(self, source: str, content: str) -> int | None:
+        if not source.strip() or not content.strip():
+            return None
+        encrypted = self.cipher.encrypt(content.encode("utf-8"))
+        with self._connection() as db:
+            cursor = db.execute(
+                "INSERT INTO experience(source, encrypted_content) VALUES (?, ?)", (source[:80], encrypted)
+            )
+            return int(cursor.lastrowid)
+
+    def recent_experiences(self, limit: int = 20) -> list[dict[str, str]]:
+        limit = max(1, min(int(limit), 100))
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT source, encrypted_content, created_at FROM experience ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [
+            {"source": source, "content": self._decrypt(encrypted), "created_at": created}
+            for source, encrypted, created in reversed(rows)
+        ]
+
+    def remember_knowledge(self, category: str, content: str, confidence: float, source: str) -> None:
+        text = content.strip()
+        if not text:
+            return
+        confidence = max(0.0, min(float(confidence), 1.0))
+        encrypted = self.cipher.encrypt(text.encode("utf-8"))
+        with self._connection() as db:
+            db.execute(
+                "INSERT INTO knowledge(category, encrypted_content, confidence, source) VALUES (?, ?, ?, ?)",
+                (category[:40], encrypted, confidence, source[:80]),
+            )
+
+    def learned_knowledge(self, limit: int = 20) -> list[dict[str, str | float]]:
+        limit = max(1, min(int(limit), 100))
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT category, encrypted_content, confidence, source FROM knowledge ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
-        turns = []
-        for role, encrypted in reversed(rows):
+        return [
+            {"category": category, "content": self._decrypt(encrypted), "confidence": confidence, "source": source}
+            for category, encrypted, confidence, source in rows
+        ]
+
+    def get_setting(self, key: str, default: str | None = None) -> str | None:
+        with self._connection() as db:
+            row = db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row[0] if row else default
+
+    def set_setting(self, key: str, value: str | int | float) -> None:
+        with self._connection() as db:
+            db.execute(
+                "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, str(value)),
+            )
+
+    def traits(self) -> dict[str, int]:
+        result = {}
+        for key, default in DEFAULT_TRAITS.items():
             try:
-                content = self.cipher.decrypt(encrypted).decode("utf-8")
-            except (InvalidToken, UnicodeDecodeError) as exc:
-                raise RuntimeError("Oblivion's encrypted memory could not be read; data was not discarded.") from exc
-            turns.append({"role": role, "content": content})
-        return turns
+                result[key] = max(0, min(100, int(self.get_setting(f"trait_{key}", str(default)))))
+            except (TypeError, ValueError):
+                result[key] = default
+        return result
 
     def clear_conversation(self) -> None:
         with self._connection() as db:
