@@ -52,9 +52,25 @@ class ResourcePolicyTests(unittest.TestCase):
 
     def test_high_vram_pressure_routes_away_from_local_gpu(self):
         decision = ResourceManager.decide(
-            snapshot(gpu_memory_percent=88.0), cloud_available=True
+            snapshot(gpu_memory_percent=92.0), cloud_available=True
         )
         self.assertEqual(decision.mode, "cloud")
+
+    def test_high_gpu_compute_with_free_vram_stays_local_and_slows_background_work(self):
+        decision = ResourceManager.decide(
+            snapshot(gpu_util_percent=95.0, gpu_memory_percent=55.0),
+            cloud_available=True,
+        )
+        self.assertEqual(decision.mode, "local")
+        self.assertGreaterEqual(decision.capture_interval, 8.0)
+        self.assertIn("VRAM is available", decision.reason)
+
+    def test_high_gpu_compute_without_cloud_does_not_pause_when_vram_is_free(self):
+        decision = ResourceManager.decide(
+            snapshot(gpu_util_percent=90.0, gpu_memory_percent=60.0),
+            cloud_available=False,
+        )
+        self.assertEqual(decision.mode, "local")
 
 
 if __name__ == "__main__":
