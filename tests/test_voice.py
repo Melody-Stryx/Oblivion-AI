@@ -46,7 +46,7 @@ class VoiceConfigurationTests(unittest.TestCase):
         self.assertEqual(options.inter_op_num_threads, 1)
         self.assertEqual(options.execution_mode, "sequential")
         self.assertEqual(options.graph_optimization_level, "basic")
-        kokoro.from_session.assert_called_once_with(session, "voices.bin")
+        kokoro.Kokoro.from_session.assert_called_once_with(session, "voices.bin")
         self.assertIn("Neural voice ready.", [call.args[0] for call in status.emit.call_args_list])
 
 
