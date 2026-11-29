@@ -293,6 +293,7 @@ class OblivionWindow(QMainWindow):
             set_key(str(env_path), "OBLIVION_CLOUD_BASE_URL", endpoint)
             set_key(str(env_path), "OBLIVION_CLOUD_MODEL", model)
             set_key(str(env_path), "OBLIVION_CHAT_CLOUD_MODEL", model)
+            set_key(str(env_path), "OBLIVION_CLOUD_API_KEY", "")
             keyring.set_password("OblivionAI", "cloud-api-key", api_key)
             os.environ["OBLIVION_CLOUD_BASE_URL"] = endpoint
             os.environ["OBLIVION_CLOUD_MODEL"] = model
