@@ -625,7 +625,8 @@ class OblivionWindow(QMainWindow):
         self.voice_enabled = enabled
         if enabled:
             self.voice_followup_until = 0.0
-            warm_voice_engine()
+            if self.speech_enabled:
+                warm_voice_engine()
             self.voice_listener = VoiceListener()
             self.voice_listener.transcript.connect(self.on_voice_transcript)
             self.voice_listener.status.connect(self.status.setText)
@@ -658,6 +659,7 @@ class OblivionWindow(QMainWindow):
         self.send_message()
 
     def on_voice_error(self, message):
+        logging.error("Voice subsystem error: %s", message)
         self.status.setText(message)
         self.chat_output.append(f"<b>Voice:</b> {self._html(message)}")
 
