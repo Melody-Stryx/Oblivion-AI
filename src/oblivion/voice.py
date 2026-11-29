@@ -296,6 +296,15 @@ class SpeechOutputThread(QThread):
         self.text = _limit_speech_length(text)
         self.voice_id = voice_id or DEFAULT_VOICE
         self.speed = max(0.5, min(2.0, float(speed)))
+        self._stop = threading.Event()
+
+    def stop(self) -> None:
+        self._stop.set()
+        try:
+            import sounddevice as sd
+            sd.stop()
+        except Exception:
+            pass
 
     def run(self) -> None:
         try:
@@ -304,9 +313,13 @@ class SpeechOutputThread(QThread):
             engine = get_voice_engine(self.status)
             chunks = _speech_chunks(self.text)
             for index, chunk in enumerate(chunks):
+                if self._stop.is_set():
+                    break
                 audio, sample_rate = engine.create(
                     chunk, voice=self.voice_id, speed=self.speed, lang="en-us"
                 )
+                if self._stop.is_set():
+                    break
                 if index == 0:
                     self.status.emit("Speaking…")
                 sd.play(audio, sample_rate, blocking=True)
