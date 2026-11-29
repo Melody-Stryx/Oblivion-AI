@@ -453,6 +453,7 @@ class OblivionWindow(QMainWindow):
         self.voice_enabled = enabled
         if enabled:
             self.voice_followup_until = 0.0
+            warm_voice_engine()
             self.voice_listener = VoiceListener()
             self.voice_listener.transcript.connect(self.on_voice_transcript)
             self.voice_listener.status.connect(self.status.setText)
