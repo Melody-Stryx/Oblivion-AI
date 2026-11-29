@@ -180,23 +180,25 @@ class ResourceManager:
             s.gpu_memory_percent is not None and s.gpu_memory_percent >= 90
         )
         system_busy = s.cpu_percent >= 78 or s.ram_percent >= 87
-        if game or system_busy or vram_pressure:
+        if system_busy or vram_pressure:
             if cloud_available:
-                reason = "Foreground game, system pressure or low VRAM headroom; using remote inference"
-                interval = game_interval if game else 8.0
-                return ResourceDecision("cloud", reason, interval, interval)
-            reason = "Local inference deferred to protect the active workload"
-            interval = game_interval if game else 8.0
-            return ResourceDecision("defer", reason, interval, interval)
+                reason = "System pressure or low VRAM headroom; using remote inference"
+                return ResourceDecision("cloud", reason, 8.0, 8.0)
+            reason = "Local inference deferred to protect system resources"
+            return ResourceDecision("defer", reason, 8.0, 8.0)
 
         gpu_busy = s.gpu_util_percent is not None and s.gpu_util_percent >= 75
-        if gpu_busy:
-            interval = max(normal_interval * 2.0, 8.0)
+        if game or gpu_busy:
+            # Keep local model weights resident in VRAM, but reduce background
+            # analysis frequency so games and other GPU workloads retain compute.
+            interval = max(game_interval if game else normal_interval * 2.0, 8.0)
             cooldown = max(base_cooldown * 2.0, 10.0)
-            return ResourceDecision(
-                "local", "GPU compute is busy but VRAM is available; keeping the model on GPU and reducing background inference frequency",
-                interval, cooldown
+            reason = (
+                "Game is active; keeping inference local and reducing background frequency"
+                if game else
+                "GPU compute is busy but VRAM is available; keeping the model on GPU and reducing background inference frequency"
             )
+            return ResourceDecision("local", reason, interval, cooldown)
 
         return ResourceDecision(
             "local", "Local inference has sufficient measured headroom",
