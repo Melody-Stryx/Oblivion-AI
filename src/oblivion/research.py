@@ -16,14 +16,29 @@ class ResearchSource:
 
 
 def research_sources(query: str, limit: int = 5) -> list[ResearchSource]:
-    """Search public web pages and extract readable text. Web content is untrusted."""
+    """Search public web pages, tolerate empty providers, and extract readable text."""
     query = query.strip()
     if not query:
         raise ValueError("Research query is empty.")
-    results = DDGS().text(query, max_results=max(1, min(limit, 8)))
+
+    results = []
+    # DDGS providers occasionally raise DDGSException("No results found") rather
+    # than returning an empty list. Try independent backends before giving up.
+    for backend in ("auto", "bing", "brave"):
+        try:
+            results = list(DDGS().text(
+                query,
+                max_results=max(1, min(limit, 8)),
+                backend=backend,
+            ) or [])
+        except Exception:
+            results = []
+        if results:
+            break
+
     sources: list[ResearchSource] = []
-    headers = {"User-Agent": "OblivionAI/0.1 (research assistant)"}
-    for result in results or []:
+    headers = {"User-Agent": "OblivionAI/0.1 (research companion)"}
+    for result in results:
         url = str(result.get("href") or result.get("url") or "").strip()
         title = str(result.get("title") or url).strip()
         if urlparse(url).scheme not in {"http", "https"}:
