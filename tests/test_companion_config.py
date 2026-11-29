@@ -45,7 +45,7 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn('knowledge_context = "" if screen_observation is not None', inspect.getsource(Companion.respond))
         self.assertIn("WhoStoleMyPizza is the user's own artist name", IDENTITY)
         self.assertIn("SOLA is the user's own track", IDENTITY)
-        self.assertIn("the user plays Pokémon Showdown, not Pokémon GO", IDENTITY)
+        self.assertIn("The user plays Pokémon Showdown, not Pokémon GO", IDENTITY)
         self.assertIn("A Pokémon battle, team, sprite, profile, move list, or battle log does NOT identify Pokémon GO", open("src/oblivion/app.py", encoding="utf-8").read())
         self.assertIn("Never ask the user to explain something already visible", inspect.getsource(Companion.respond))
         self.assertIn("contribute your own relevant perspective", inspect.getsource(Companion.respond))
