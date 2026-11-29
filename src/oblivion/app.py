@@ -791,20 +791,31 @@ class OblivionWindow(QMainWindow):
             self.queue_learning("screen_observation", result)
 
     def on_screen_commentary(self, route, answer):
-        if not answer.strip():
+        # Screen-initiated remarks are experiences, not fabricated chat turns.
+        # Companion.respond already records useful commentary as an experience.
+        text = (answer or "").strip()
+        if not text or text == "[SKIP]":
             return
-        self.chat_output.append(f"<b>Oblivion noticed:</b> {self._html(answer.strip())}")
-        if self.memory:
-            self.memory.remember_turn("assistant", answer.strip())
-        if self.voice_enabled and not (self.speech_thread and self.speech_thread.isRunning()):
-            self.speech_thread = SpeechOutputThread(
-                answer.strip(), self.voice_choice.currentData() or DEFAULT_VOICE,
-                self.selected_voice_speed(),
-            )
-            self.speech_thread.finished.connect(self.on_speech_finished)
-            self.speech_thread.failed.connect(self.on_voice_error)
-            self.speech_thread.status.connect(self.status.setText)
-            self.speech_thread.start()
+        try:
+            self.chat_output.append(f"<b>Oblivion:</b> {self._html(text)}")
+            if self.voice_enabled and not (self.speech_thread and self.speech_thread.isRunning()):
+                if self.voice_listener and self.voice_listener.isRunning():
+                    self.voice_listener.pause()
+                self.speech_thread = SpeechOutputThread(
+                    text, self.voice_choice.currentData() or DEFAULT_VOICE,
+                    self.selected_voice_speed(),
+                )
+                self.speech_thread.finished.connect(self.on_speech_finished)
+                self.speech_thread.failed.connect(self.on_voice_error)
+                self.speech_thread.status.connect(self.status.setText)
+                self.speech_thread.start()
+        except Exception as exc:
+            # An optional observation must never take down the desktop companion.
+            message = f"Screen commentary could not be displayed or spoken: {type(exc).__name__}: {exc}"
+            try:
+                self.status.setText(message)
+            except Exception:
+                pass
 
     def on_screen_commentary_error(self, message):
         self.status.setText(f"Screen commentary deferred: {message}")
