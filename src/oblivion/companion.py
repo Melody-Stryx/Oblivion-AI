@@ -230,10 +230,15 @@ class Companion:
             screen_instruction = (
                 "\n\nSCREEN-INITIATED CONVERSATION (high priority):\n"
                 "You noticed something on the actual screen. Use the supplied observation as evidence, not as a script to repeat. "
-                "Make one natural, specific remark demonstrating that you understood the visible context. "
-                "If a conversation is visible, respond to its actual subject or a meaningful detail, not a generic judgement about mood. "
-                "Never ask the user to explain something already visible. Ask only if a real ambiguity or interesting detail remains. "
-                "Do not invent details or produce a screenshot report. If the observation is too vague for a useful remark, return [SKIP]."
+                "Do more than report what is visible: contribute your own relevant perspective. You may offer useful feedback, "
+                "point out an overlooked detail or pattern, make a thoughtful connection, or ask about something that genuinely "
+                "makes you curious. Choose whichever contribution fits the moment; do not force all of them or manufacture a question. "
+                "If you spot a practical issue, explain it clearly and tactfully. If something is interesting, say what interests you. "
+                "If a conversation is visible, engage with its actual subject or a meaningful detail rather than describing the interface "
+                "or judging the participants' mood. Never ask the user to explain something already visible. "
+                "Distinguish what you can see from what you are inferring, and never invent details. "
+                "Speak as a person sharing the moment, not as a monitoring system producing a report. "
+                "If there is no worthwhile observation, thought, feedback, or genuine curiosity, return [SKIP]."
                 f"\nVISIBLE OBSERVATION:\n{screen_observation[:2500]}"
             )
         system_prompt = (
