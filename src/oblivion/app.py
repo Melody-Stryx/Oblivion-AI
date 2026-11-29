@@ -9,7 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv, set_key
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QTextEdit, QVBoxLayout, QWidget
 
 from oblivion.capture import ScreenCapture
 from oblivion.companion import ChatConfig, Companion
@@ -197,40 +197,14 @@ class OblivionWindow(QMainWindow):
         self.chat_output.setReadOnly(True)
         self.chat_output.setPlaceholderText("Talk to Oblivion. Conversation history is encrypted locally.")
         layout.addWidget(self.chat_output, 3)
-        name_row = QHBoxLayout()
-        name_row.addWidget(QLabel("Your name"))
-        self.name_input = QLineEdit(self.chat_config.user_name)
-        self.name_input.setPlaceholderText("Name Oblivion should call you")
-        self.name_input.setMaxLength(80)
-        self.save_name_button = QPushButton("Save name")
-        self.save_name_button.clicked.connect(self.save_user_name)
-        name_row.addWidget(self.name_input, 1)
-        name_row.addWidget(self.save_name_button)
-        layout.addLayout(name_row)
-
-        layout.addWidget(QLabel("Live personality controls"))
-        self.trait_sliders = {}
-        trait_names = [("curiosity", "Curiosity"), ("initiative", "Initiative"),
-                       ("warmth", "Warmth"), ("verbosity", "Expressiveness")]
-        initial_traits = self.memory.traits() if self.memory else {
-            "curiosity": 80, "initiative": 55, "warmth": 65, "verbosity": 45
-        }
-        for trait_key, trait_label in trait_names:
-            trait_row = QHBoxLayout()
-            trait_row.addWidget(QLabel(trait_label))
-            slider = QSlider()
-            slider.setOrientation(Qt.Orientation.Horizontal)
-            slider.setRange(0, 100)
-            slider.setValue(initial_traits[trait_key])
-            value_label = QLabel(str(initial_traits[trait_key]))
-            value_label.setMinimumWidth(28)
-            slider.valueChanged.connect(
-                lambda value, key=trait_key, label=value_label: self.update_trait(key, value, label)
-            )
-            trait_row.addWidget(slider, 1)
-            trait_row.addWidget(value_label)
-            layout.addLayout(trait_row)
-            self.trait_sliders[trait_key] = slider
+        header_row = QHBoxLayout()
+        header_row.addStretch(1)
+        self.settings_button = QPushButton("Settings")
+        self.settings_button.setObjectName("secondaryButton")
+        self.settings_button.clicked.connect(self.open_settings)
+        header_row.addWidget(self.settings_button)
+        layout.addLayout(header_row)
+        self._build_settings_dialog()
 
         chat_row = QHBoxLayout()
         self.chat_input = QLineEdit()
@@ -332,6 +306,66 @@ class OblivionWindow(QMainWindow):
         self.timer.start(1000)
         self.resources.snapshot()
         self.toggle_observation()
+
+    def _build_settings_dialog(self):
+        self.settings_dialog = QDialog(self)
+        self.settings_dialog.setWindowTitle("Oblivion settings")
+        self.settings_dialog.setMinimumWidth(440)
+        settings_layout = QVBoxLayout(self.settings_dialog)
+        settings_layout.setContentsMargins(24, 22, 24, 22)
+        settings_layout.setSpacing(18)
+
+        identity_title = QLabel("IDENTITY")
+        identity_title.setObjectName("sectionLabel")
+        settings_layout.addWidget(identity_title)
+        identity_form = QFormLayout()
+        identity_form.setSpacing(10)
+        self.name_input = QLineEdit(self.chat_config.user_name)
+        self.name_input.setPlaceholderText("Name Oblivion should call you")
+        self.name_input.setMaxLength(80)
+        identity_form.addRow("Your name", self.name_input)
+        settings_layout.addLayout(identity_form)
+        self.save_name_button = QPushButton("Save name")
+        self.save_name_button.clicked.connect(self.save_user_name)
+        settings_layout.addWidget(self.save_name_button, alignment=Qt.AlignmentFlag.AlignRight)
+
+        personality_title = QLabel("PERSONALITY")
+        personality_title.setObjectName("sectionLabel")
+        settings_layout.addWidget(personality_title)
+        self.trait_sliders = {}
+        trait_names = [("curiosity", "Curiosity"), ("initiative", "Initiative"),
+                       ("warmth", "Warmth"), ("verbosity", "Expressiveness")]
+        initial_traits = self.memory.traits() if self.memory else {
+            "curiosity": 80, "initiative": 55, "warmth": 65, "verbosity": 45
+        }
+        for trait_key, trait_label in trait_names:
+            row = QHBoxLayout()
+            label = QLabel(trait_label)
+            label.setMinimumWidth(112)
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(0, 100)
+            slider.setValue(initial_traits[trait_key])
+            value_label = QLabel(str(initial_traits[trait_key]))
+            value_label.setObjectName("sliderValue")
+            value_label.setMinimumWidth(32)
+            slider.valueChanged.connect(
+                lambda value, key=trait_key, value_text=value_label: self.update_trait(key, value, value_text)
+            )
+            row.addWidget(label)
+            row.addWidget(slider, 1)
+            row.addWidget(value_label)
+            settings_layout.addLayout(row)
+            self.trait_sliders[trait_key] = slider
+
+        hint = QLabel("Personality changes take effect immediately and are stored locally.")
+        hint.setObjectName("mutedLabel")
+        hint.setWordWrap(True)
+        settings_layout.addWidget(hint)
+
+    def open_settings(self):
+        self.settings_dialog.show()
+        self.settings_dialog.raise_()
+        self.settings_dialog.activateWindow()
 
     def save_provider_settings(self):
         endpoint = self.cloud_endpoint_input.text().strip().rstrip("/")
@@ -946,6 +980,77 @@ def main():
         except Exception:
             pass
     app = QApplication(sys.argv)
+    app.setStyle("Fusion")
+    app.setStyleSheet("""
+        QWidget {
+            background-color: #080D1C;
+            color: #E8EAF6;
+            font-family: "Segoe UI";
+            font-size: 10pt;
+        }
+        QMainWindow, QDialog { background-color: #080D1C; }
+        QLabel#sectionLabel {
+            color: #A78BFA;
+            font-size: 9pt;
+            font-weight: 700;
+            letter-spacing: 2px;
+            padding-top: 5px;
+        }
+        QLabel#mutedLabel { color: #8993B5; font-size: 9pt; }
+        QLabel#sliderValue { color: #C4B5FD; font-weight: 600; }
+        QTextEdit, QLineEdit, QComboBox {
+            background-color: #0E1730;
+            color: #F1F2FA;
+            border: 1px solid #263252;
+            border-radius: 9px;
+            padding: 9px 11px;
+            selection-background-color: #6D4BC3;
+        }
+        QTextEdit { padding: 12px; }
+        QLineEdit:focus, QTextEdit:focus, QComboBox:focus {
+            border: 1px solid #8B5CF6;
+        }
+        QPushButton {
+            background-color: #6845B5;
+            color: #FFFFFF;
+            border: 1px solid #8060D0;
+            border-radius: 9px;
+            padding: 9px 16px;
+            font-weight: 600;
+        }
+        QPushButton:hover { background-color: #7956C8; }
+        QPushButton:pressed { background-color: #51358F; }
+        QPushButton:disabled { background-color: #29243B; color: #77718A; }
+        QPushButton#secondaryButton {
+            background-color: #151D38;
+            border: 1px solid #493B70;
+            color: #D8CCFF;
+        }
+        QPushButton#secondaryButton:hover { background-color: #242044; }
+        QCheckBox { spacing: 9px; color: #D9DDF0; }
+        QCheckBox::indicator {
+            width: 17px; height: 17px;
+            border-radius: 5px;
+            border: 1px solid #465274;
+            background: #101A33;
+        }
+        QCheckBox::indicator:checked {
+            background: #8B5CF6;
+            border: 1px solid #A78BFA;
+        }
+        QSlider::groove:horizontal {
+            height: 5px; background: #27314F; border-radius: 2px;
+        }
+        QSlider::sub-page:horizontal { background: #8B5CF6; border-radius: 2px; }
+        QSlider::handle:horizontal {
+            background: #C4B5FD; border: 2px solid #8B5CF6;
+            width: 13px; height: 13px; margin: -6px 0; border-radius: 7px;
+        }
+        QComboBox::drop-down { border: 0; width: 24px; }
+        QScrollBar:vertical { background: #0B1226; width: 10px; margin: 0; }
+        QScrollBar::handle:vertical { background: #354064; border-radius: 4px; min-height: 24px; }
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+    """)
     window = OblivionWindow()
     window.show()
     sys.exit(app.exec())
