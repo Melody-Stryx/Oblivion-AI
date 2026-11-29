@@ -318,7 +318,7 @@ class OblivionWindow(QMainWindow):
 
     def start_research(self):
         query = self.research_input.text().strip()
-        if not query or not self.companion or (self.research_thread and self.research_thread.isRunning()):
+        if not query or not self.companion or self.chat_busy or (self.research_thread and self.research_thread.isRunning()):
             return
         snapshot = self.resources.snapshot()
         decision = self.resources.decide(snapshot, cloud_available=self.chat_config.cloud_ready,
@@ -397,7 +397,7 @@ class OblivionWindow(QMainWindow):
     def _start_next_learning(self):
         if self.learning_thread and self.learning_thread.isRunning():
             return
-        if self.chat_busy or self.pending_message is not None or (self.analysis_thread and self.analysis_thread.isRunning()):
+        if self.chat_busy or self.pending_message is not None or (self.analysis_thread and self.analysis_thread.isRunning()) or (self.research_thread and self.research_thread.isRunning()):
             return
         if not self.learning_queue or not self.companion:
             return
@@ -552,7 +552,7 @@ class OblivionWindow(QMainWindow):
         speaker_name = self.chat_config.user_name or "You"
         self.chat_output.append(f"<b>{self._html(speaker_name)}:</b> {self._html(message)}")
         # Queue chat behind an in-flight observation instead of dropping the click.
-        if self.analysis_thread and self.analysis_thread.isRunning():
+        if (self.analysis_thread and self.analysis_thread.isRunning()) or (self.research_thread and self.research_thread.isRunning()):
             self.pending_message = message
             self.observing = False
             self.start_button.setText("Start observing")
@@ -657,12 +657,12 @@ class OblivionWindow(QMainWindow):
         self.foreground.setText(f"Foreground: {snapshot.foreground_process}"
                                 + (f" | {title}" if title else "")
                                 + (" | GAME/FULLSCREEN" if snapshot.game_like else ""))
-        if self.pending_message is not None and not self.chat_busy and not (self.analysis_thread and self.analysis_thread.isRunning()):
+        if self.pending_message is not None and not self.chat_busy and not (self.analysis_thread and self.analysis_thread.isRunning()) and not (self.research_thread and self.research_thread.isRunning()):
             message, self.pending_message = self.pending_message, None
             self._start_chat(message)
             if self.pending_message is not None or self.chat_busy:
                 return
-        if not self.observing or self.chat_busy or self.pending_message is not None or (self.analysis_thread and self.analysis_thread.isRunning()):
+        if not self.observing or self.chat_busy or self.pending_message is not None or (self.analysis_thread and self.analysis_thread.isRunning()) or (self.research_thread and self.research_thread.isRunning()):
             return
         if time.monotonic() < self.analysis_retry_after:
             return
