@@ -47,15 +47,15 @@ Oblivion responds in English by default. It can follow a clearly established lan
 
 ## Learning and live personality
 
-Oblivion now keeps three distinct forms of persistent experience: encrypted conversation history, encrypted experience records, and encrypted knowledge extracted from those experiences. Successful conversations and analysed screen observations enter the experience store. A background local Ollama pass consolidates durable preferences, corrections, project facts and useful knowledge into long-term memory. Extracted items retain a category, confidence estimate and source; low-confidence or unsupported claims are discarded. Learned knowledge is supplied to future conversations independently of the model's temporary context window.
+Oblivion now keeps three distinct forms of persistent experience: encrypted conversation history, encrypted experience records, and encrypted knowledge extracted from those experiences. Successful conversations and analysed screen observations enter the experience store. A resource-aware background consolidation pass extracts durable preferences, corrections, project facts and useful knowledge. It uses local Ollama when the machine has headroom and the configured cloud provider when local resources are busy. Extracted items retain a category, confidence estimate and source; low-confidence or unsupported claims are discarded. Learned knowledge is supplied to future conversations independently of the model's temporary context window.
 
-Screen observation starts automatically by default and can be paused at any time. The resource manager still controls analysis frequency and pauses work when system headroom is low. Only the model's textual observation is retained as an experience; raw screenshots are not written to disk. Background learning runs separately from the visible chat response.
+Screen observation starts automatically by default and can be paused at any time. The resource manager controls analysis frequency and offloads screen analysis to cloud inference during high local resource pressure when configured; without cloud credentials, non-urgent work waits. Only the model's textual observation is retained as an experience; raw screenshots are not written to disk. Background learning runs separately from the visible chat response.
 
 Four live personality sliders are available in the desktop interface: **Curiosity**, **Initiative**, **Warmth** and **Expressiveness**. Changes are persisted in encrypted local settings and affect the next response immediately. They are behavioural controls, not claims that the underlying model has become conscious or has acquired subjective feelings.
 
 ## Privacy and memory
 
-Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. Conversation turns, observation summaries and extracted knowledge are encrypted before storage. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional and used only when explicitly configured.
+Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. Conversation turns, observation summaries and extracted knowledge are encrypted before storage. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional. Configure the OpenAI-compatible endpoint, model and API key in the desktop app; the key is stored in the local .env file and is never committed to the repository. When cloud routing is enabled, prompts and the context required for the selected task are sent to that provider.
 
 Screen observation is ON by default and can be paused at any time. Snapshots are captured only when resource-aware analysis is due and are not saved to disk; only the resulting textual observations are retained as encrypted experiences. Private-window exclusion is not implemented yet.
 
@@ -64,7 +64,7 @@ Screen observation is ON by default and can be paused at any time. Snapshots are
 - Conversational desktop interface with a persistent Oblivion identity.
 - Optional configured user name.
 - Encrypted conversation, experience and extracted knowledge memory, independent of the model provider.\n- Background learning from conversations and screen observations, with confidence and source tracking.\n- Live Curiosity, Initiative, Warmth and Expressiveness controls that persist and apply to the next response.\n- Continuous screen observation enabled by default, with resource-aware pacing and a pause control.
-- Local Ollama chat and vision model support; optional OpenAI-compatible cloud endpoint.
+- Local Ollama chat and vision model support; configurable OpenAI-compatible cloud endpoint with automatic resource-aware offloading.\n- Independent web research using public search results and retrieved source pages, with cited findings and automatic lookup for current/latest questions.\n- Background learning can use local or cloud inference according to live resource pressure.\n- Opt-in LoRA fine-tuning pipeline with explicit per-example approval and validation-loss acceptance checks.
 - Live microphone input, local Whisper transcription, wake-phrase activation and follow-up conversation windows.
 - Local Kokoro neural speech with 14 selectable feminine English voices, voice preview and saved delivery presets.
 - English-by-default response-language handling, with clear user language changes respected.
@@ -83,10 +83,10 @@ The main settings are stored in the `.env` file beside the launcher.
 | `OBLIVION_OLLAMA_MODEL` | `qwen2.5vl:7b` | Legacy/default Ollama model setting |
 | `OBLIVION_CHAT_MODEL` | `qwen2.5vl:7b` | Active local chat model |
 | `OBLIVION_USER_NAME` | Empty | Optional name Oblivion uses to address you |
-| `OBLIVION_CLOUD_BASE_URL` | Empty | Optional OpenAI-compatible cloud endpoint |
-| `OBLIVION_CLOUD_MODEL` | Empty | Optional cloud model fallback |
-| `OBLIVION_CHAT_CLOUD_MODEL` | Empty | Optional cloud chat model |
-| `OBLIVION_CLOUD_API_KEY` | Empty | Optional cloud API key |
+| `OBLIVION_CLOUD_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible cloud endpoint (API key required) |
+| `OBLIVION_CLOUD_MODEL` | `gpt-4.1-mini` | Cloud model used for analysis and learning |
+| `OBLIVION_CHAT_CLOUD_MODEL` | `gpt-4.1-mini` | Cloud chat model |
+| `OBLIVION_CLOUD_API_KEY` | Empty | Cloud API key; enter in the app to enable remote inference |
 | `OBLIVION_VOICE_ENABLED` | `true` | Enable live microphone interaction |
 | `OBLIVION_WHISPER_MODEL` | `base` | Local Whisper transcription model |
 | `OBLIVION_VOICE_THRESHOLD` | `450` | Microphone speech-detection threshold |
@@ -120,7 +120,7 @@ python -m unittest discover -s tests -v
 
 This is an early companion foundation, not the finished autonomous system. Wake-word voice interaction is an initial implementation. Far-field noise handling, interruption/barge-in, natural multi-turn voice timing, detailed voice-character controls and adaptive learning of voice preferences remain future work. The current delivery presets change speed only.
 
-Proactive contextual behaviour, learned resource prediction, frame-time telemetry, application-specific game integrations, a character/avatar and independent model training are not implemented yet. A model request already in progress cannot be guaranteed to stop instantly if a game launches. Zero performance impact must be validated on the target PC.
+The web researcher currently uses public DuckDuckGo results and fetches a small number of pages; it is not a full browser agent and does not bypass paywalls. Automatic research triggers on clear recency/current-information cues, and the Research field can be used directly. Model fine-tuning is an explicit opt-in workflow, not continuous live weight updates: prepare a JSONL dataset with an `approved: true` flag on every reviewed example, install the optional training dependencies, and run `scripts/train_adapter.py`. The candidate adapter is retained only if held-out validation loss improves. It is not activated automatically or merged into the Ollama model. A model request already in progress cannot be guaranteed to stop instantly if a game launches. Zero performance impact must be validated on the target PC.
 
 ## Third-party licenses
 
