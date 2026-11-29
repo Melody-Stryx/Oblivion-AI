@@ -60,6 +60,7 @@ class ChatThread(QThread):
 
 class LearningThread(QThread):
     completed = Signal(int)
+    research_requested = Signal(str)
     failed = Signal(str)
 
     def __init__(self, companion, source, content, route):
@@ -68,7 +69,11 @@ class LearningThread(QThread):
 
     def run(self):
         try:
-            self.completed.emit(self.companion.learn_from_experience(self.source, self.content, self.route))
+            count = self.companion.learn_from_experience(self.source, self.content, self.route)
+            self.completed.emit(count)
+            query = self.companion.consume_research_query()
+            if query:
+                self.research_requested.emit(query)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -104,6 +109,8 @@ class OblivionWindow(QMainWindow):
         self.learning_thread = None
         self.research_thread = None
         self.learning_queue = []
+        self.background_research_queue = []
+        self.last_background_research = 0.0
         self.last_screen_learning = 0.0
         self.voice_enabled = False
         self.voice_followup_until = 0.0
@@ -335,6 +342,25 @@ class OblivionWindow(QMainWindow):
         self.research_thread.finished.connect(self.on_research_finished)
         self.research_thread.start()
 
+    def queue_background_research(self, query):
+        if query and query not in self.background_research_queue:
+            self.background_research_queue.append(query)
+        self._start_background_research()
+
+    def _start_background_research(self):
+        if not self.background_research_queue or self.chat_busy:
+            return
+        if self.research_thread and self.research_thread.isRunning():
+            return
+        if time.monotonic() - self.last_background_research < 600.0:
+            return
+        query = self.background_research_queue[0]
+        self.research_input.setText(query)
+        self.start_research()
+        if self.research_thread and self.research_thread.isRunning():
+            self.background_research_queue.pop(0)
+            self.last_background_research = time.monotonic()
+
     def on_research_completed(self, result):
         self.chat_output.append(f"<b>Oblivion's research:</b> {self._html(result)}")
 
@@ -390,6 +416,7 @@ class OblivionWindow(QMainWindow):
         source, content = self.learning_queue.pop(0)
         self.learning_thread = LearningThread(self.companion, source, content, route)
         self.learning_thread.completed.connect(self.on_learning_completed)
+        self.learning_thread.research_requested.connect(self.queue_background_research)
         self.learning_thread.failed.connect(self.on_learning_failed)
         self.learning_thread.finished.connect(self.on_learning_finished)
         self.learning_thread.start()
@@ -622,6 +649,7 @@ class OblivionWindow(QMainWindow):
         snapshot = self.resources.snapshot()
         if self.learning_queue and not self.chat_busy and not (self.analysis_thread and self.analysis_thread.isRunning()):
             self._start_next_learning()
+        self._start_background_research()
         self.metrics.setText(f"CPU {snapshot.cpu_percent:4.0f}%   RAM {snapshot.ram_percent:4.0f}% "
                              f"({snapshot.ram_available_gb:.1f} GB available)\n"
                              f"GPU {self._fmt(snapshot.gpu_util_percent)}   VRAM {self._fmt(snapshot.gpu_memory_percent)}")
