@@ -264,6 +264,10 @@ class OblivionWindow(QMainWindow):
         if self.learning_thread:
             self.learning_thread.deleteLater()
             self.learning_thread = None
+        if self._close_pending:
+            self.learning_queue.clear()
+            self.close()
+            return
         QTimer.singleShot(0, self._start_next_learning)
 
     def toggle_voice(self, enabled):
