@@ -4,7 +4,7 @@ A Windows-first, resource-aware AI companion. The desktop application combines a
 
 ## Download and updates
 
-Download the permanent [Oblivion.exe launcher](https://github.com/Melody-Stryx/Oblivion-AI/releases/download/v0.2.6/Oblivion.exe) once. Keep it in a writable folder. **The launcher itself is not updated or replaced.** Each time it starts, it checks the latest runtime release built from `main` and downloads only the application runtime into `_OblivionRuntime`. New fixes and features arrive without downloading a new EXE.
+Download the permanent [Oblivion.exe launcher](https://github.com/Melody-Stryx/Oblivion-AI/releases/download/v0.2.6/Oblivion.exe) once. Keep it in a writable folder. **The launcher itself is not updated or replaced.** Each time it starts, it checks for the newest release tagged `runtime-*` with the runtime ZIP asset and downloads only the application runtime into `_OblivionRuntime`. It ignores ordinary versioned launcher releases. New fixes and features arrive without downloading a new EXE.
 
 Keep `Oblivion.exe`, `.env`, and `_OblivionRuntime` together. Your configuration and local memory remain separate from runtime updates. Runtime releases contain application files only; they do not replace the launcher or your personal configuration.
 
@@ -60,7 +60,7 @@ Four live personality sliders are available in the desktop interface: **Curiosit
 
 Conversation memory is stored locally in SQLite. Message content is encrypted with Fernet; the encryption key is stored using the operating-system credential store through Python keyring. Conversation turns, observation summaries and extracted knowledge are encrypted before storage. If secure key storage is unavailable, the application refuses to silently fall back to plaintext memory. Cloud inference is optional. Configure the OpenAI-compatible endpoint, model and API key in the desktop app; the API key is stored in the operating-system credential store (Windows Credential Manager via keyring), not in the .env file. When cloud routing is enabled, prompts and the context required for the selected task are sent to that provider.
 
-Screen observation is ON by default and can be paused at any time. Snapshots are captured only when resource-aware analysis is due and are not saved to disk; only the resulting textual observations are retained as encrypted experiences. Private-window exclusion is not implemented yet.
+Screen observation is ON by default and can be paused at any time. Snapshots are captured only when resource-aware analysis is due and are not saved to disk; only the resulting textual observations are retained as encrypted experiences. Private-window exclusion is not implemented yet. Unhandled application exceptions are appended to `%LOCALAPPDATA%\\Oblivion\\logs\\oblivion-crash.log` to make crash reports recoverable.
 
 ## Current capabilities
 
