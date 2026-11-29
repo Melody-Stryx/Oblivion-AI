@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -874,7 +876,40 @@ class OblivionWindow(QMainWindow):
         event.accept()
 
 
+def _install_crash_logging() -> Path:
+    root = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    log_path = root / "Oblivion" / "logs" / "oblivion-crash.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        filename=str(log_path),
+        level=logging.ERROR,
+        format="%(asctime)s %(levelname)s %(threadName)s %(message)s",
+        encoding="utf-8",
+    )
+
+    def log_exception(exc_type, exc_value, exc_traceback):
+        logging.error(
+            "Uncaught application exception",
+            exc_info=(exc_type, exc_value, exc_traceback),
+        )
+        sys.__excepthook__(exc_type, exc_value, exc_traceback)
+
+    sys.excepthook = log_exception
+    if hasattr(threading, "excepthook"):
+        def log_thread_exception(args):
+            logging.error(
+                "Uncaught background-thread exception in %s",
+                args.thread.name if args.thread else "unknown",
+                exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+            )
+            if threading.__excepthook__:
+                threading.__excepthook__(args)
+        threading.excepthook = log_thread_exception
+    return log_path
+
+
 def main():
+    _install_crash_logging()
     load_dotenv(Path.cwd() / ".env")
     # Upgrade only the former built-in defaults; preserve deliberate user overrides.
     legacy_defaults = {
