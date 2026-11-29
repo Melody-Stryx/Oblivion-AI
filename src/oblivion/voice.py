@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -121,6 +122,49 @@ def get_voice_engine(status):
         status.emit("Neural voice ready.")
         _ENGINE = engine
         return _ENGINE
+
+
+def warm_voice_engine() -> None:
+    """Load Kokoro before the first reply, without blocking the interface."""
+    def warm() -> None:
+        class SilentStatus:
+            @staticmethod
+            def emit(_message: str) -> None:
+                pass
+        try:
+            get_voice_engine(SilentStatus())
+        except Exception:
+            # The normal speech path reports a useful error if initialisation fails.
+            pass
+
+    if _ENGINE is None:
+        threading.Thread(target=warm, name="OblivionVoiceWarmup", daemon=True).start()
+
+
+def _speech_chunks(text: str, max_chars: int = 220) -> list[str]:
+    """Split replies into speakable chunks so playback starts before all audio is rendered."""
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\\s+", text.strip()) if part.strip()]
+    chunks: list[str] = []
+    current = ""
+    for sentence in sentences:
+        while len(sentence) > max_chars:
+            cut = sentence.rfind(" ", 0, max_chars + 1)
+            if cut < 1:
+                cut = max_chars
+            piece, sentence = sentence[:cut].strip(), sentence[cut:].strip()
+            if current:
+                chunks.append(current)
+                current = ""
+            if piece:
+                chunks.append(piece)
+        if current and len(current) + len(sentence) + 1 > max_chars:
+            chunks.append(current)
+            current = sentence
+        else:
+            current = f"{current} {sentence}".strip()
+    if current:
+        chunks.append(current)
+    return chunks or ([text.strip()] if text.strip() else [])
 
 
 class VoiceListener(QThread):
@@ -246,11 +290,14 @@ class SpeechOutputThread(QThread):
             import sounddevice as sd
 
             engine = get_voice_engine(self.status)
-            audio, sample_rate = engine.create(
-                self.text, voice=self.voice_id, speed=self.speed, lang="en-us"
-            )
-            self.status.emit("Speaking…")
-            sd.play(audio, sample_rate, blocking=True)
+            chunks = _speech_chunks(self.text)
+            for index, chunk in enumerate(chunks):
+                audio, sample_rate = engine.create(
+                    chunk, voice=self.voice_id, speed=self.speed, lang="en-us"
+                )
+                if index == 0:
+                    self.status.emit("Speaking…")
+                sd.play(audio, sample_rate, blocking=True)
             self.completed.emit()
         except Exception as exc:
             self.failed.emit(f"Neural voice unavailable: {type(exc).__name__}: {exc}")
