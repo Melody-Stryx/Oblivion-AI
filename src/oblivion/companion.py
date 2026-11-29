@@ -9,6 +9,7 @@ from langdetect import detect_langs, LangDetectException
 
 from oblivion.memory import EncryptedMemory
 from oblivion.research import research_sources
+from oblivion.providers import get_cloud_api_key
 
 DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
 
@@ -54,7 +55,7 @@ class ChatConfig:
             ollama_model=(os.getenv("OBLIVION_CHAT_MODEL", "").strip() or os.getenv("OBLIVION_OLLAMA_MODEL", "").strip() or DEFAULT_CHAT_MODEL),
             cloud_url=os.getenv("OBLIVION_CLOUD_BASE_URL", "").rstrip("/"),
             cloud_model=os.getenv("OBLIVION_CHAT_CLOUD_MODEL", os.getenv("OBLIVION_CLOUD_MODEL", "")).strip(),
-            cloud_api_key=os.getenv("OBLIVION_CLOUD_API_KEY", "").strip(),
+            cloud_api_key=get_cloud_api_key(),
             user_name=os.getenv("OBLIVION_USER_NAME", "").strip(),
         )
 
