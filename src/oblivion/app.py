@@ -347,7 +347,7 @@ class OblivionWindow(QMainWindow):
                 self.voice_choice.currentData() or "",
                 self.selected_voice_speed(),
             )
-            self.speech_thread.completed.connect(self.on_speech_finished)
+            self.speech_thread.finished.connect(self.on_speech_finished)
             self.speech_thread.failed.connect(self.on_voice_error)
             self.speech_thread.status.connect(self.status.setText)
             self.speech_thread.start()
