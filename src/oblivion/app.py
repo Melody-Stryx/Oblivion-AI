@@ -371,7 +371,7 @@ class OblivionWindow(QMainWindow):
     def _start_next_learning(self):
         if self.learning_thread and self.learning_thread.isRunning():
             return
-        if self.chat_busy or (self.analysis_thread and self.analysis_thread.isRunning()):
+        if self.chat_busy or self.pending_message is not None or (self.analysis_thread and self.analysis_thread.isRunning()):
             return
         if not self.learning_queue or not self.companion:
             return
