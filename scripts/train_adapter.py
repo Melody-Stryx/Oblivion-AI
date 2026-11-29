@@ -11,6 +11,8 @@ from peft import LoraConfig
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from trl import SFTConfig, SFTTrainer
 
+from oblivion.resource_manager import ResourceManager
+
 
 def load_examples(path: Path) -> Dataset:
     rows = []
@@ -18,6 +20,8 @@ def load_examples(path: Path) -> Dataset:
         if not line.strip():
             continue
         item = json.loads(line)
+        if item.get("approved") is not True:
+            raise ValueError(f"Line {line_no} is not explicitly approved for training.")
         prompt = str(item.get("prompt", "")).strip()
         completion = str(item.get("completion", "")).strip()
         if not prompt or not completion:
@@ -37,7 +41,11 @@ def main() -> None:
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA is required. Training is opt-in and must not run while a game is using the GPU.")
+        raise RuntimeError("CUDA is required for this training pipeline.")
+    snapshot = ResourceManager().snapshot()
+    policy = ResourceManager.decide(snapshot, cloud_available=False)
+    if policy.mode != "local":
+        raise RuntimeError(f"Training refused to protect the active workload: {policy.reason}.")
     data = load_examples(args.dataset).train_test_split(test_size=0.15, seed=42)
     tokenizer = AutoTokenizer.from_pretrained(args.base_model, use_fast=True)
     if tokenizer.pad_token is None:
