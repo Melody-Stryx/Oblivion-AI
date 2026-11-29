@@ -75,8 +75,9 @@ class ModelRouter:
                 "images": [base64.b64encode(image_bytes).decode("ascii")],
             }],
             "stream": False,
-            "keep_alive": os.getenv("OBLIVION_MODEL_KEEP_ALIVE", "5m"),
-            "options": {"num_ctx": int(os.getenv("OBLIVION_VISION_CONTEXT", "4096")),
+            "keep_alive": os.getenv("OBLIVION_MODEL_KEEP_ALIVE", "15m"),
+            "options": {"num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
+                        "num_ctx": int(os.getenv("OBLIVION_VISION_CONTEXT", "4096")),
                         "num_batch": int(os.getenv("OBLIVION_GPU_BATCH", "128")),
                         "num_predict": int(os.getenv("OBLIVION_VISION_MAX_TOKENS", "140"))},
         }
