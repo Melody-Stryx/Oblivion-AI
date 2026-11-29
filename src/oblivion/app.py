@@ -17,7 +17,7 @@ import keyring
 from oblivion.resource_manager import ResourceManager
 from oblivion.voice import (
     DEFAULT_VOICE, DEFAULT_VOICE_STYLE, SpeechOutputThread, VoiceListener,
-    available_speech_voices, voice_speed,
+    available_speech_voices, voice_speed, warm_voice_engine,
 )
 
 PROMPT = ("You are Oblivion, a concise real-time desktop companion. Describe only useful, clearly visible context. "
