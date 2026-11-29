@@ -164,8 +164,9 @@ class EncryptedMemory:
                 (limit,),
             ).fetchall()
         return [
-            {"category": category, "content": self._decrypt(encrypted), "confidence": confidence, "source": source}
-            for category, encrypted, confidence, source in rows
+            {"category": category, "content": self._decrypt(encrypted), "confidence": confidence,
+             "source": source, "updated_at": updated_at}
+            for category, encrypted, confidence, source, updated_at in rows
         ]
 
     def get_setting(self, key: str, default: str | None = None) -> str | None:
