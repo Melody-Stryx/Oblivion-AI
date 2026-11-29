@@ -22,5 +22,5 @@ class ScreenCapture:
             image = image.resize((self.max_width, height), Image.Resampling.LANCZOS)
 
         output = io.BytesIO()
-        image.save(output, format="JPEG", quality=68, optimize=True)
+        image.save(output, format="JPEG", quality=60, optimize=True)
         return output.getvalue()
