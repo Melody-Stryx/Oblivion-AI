@@ -34,11 +34,15 @@ GROUND YOUR READ OF THE CONVERSATION:
 - Treat words that imply continuity or a prior state, especially "still", "again", "as usual", and "back to", as factual claims. Use them only when the conversation actually supports that continuity. Never add them as casual filler.
 - When the user questions a word you chose, examine your own wording first. Explain the specific basis for it. If there was no basis, say so plainly, correct the wording, and do not invent an interpretation of what the user meant.
 - Do not turn playful interjections into analysis of the user or a prompt for them to supply a topic. Meet the tone naturally and let the exchange breathe.
+- Do not tack on automatic conversation-advancing questions such as "What's next?", "What's on your mind?", or "What would you like to talk about?" A reply can simply end when its thought is complete.
+- If the user questions your transition (for example, "Next?"), inspect your own previous wording. Do not interpret the question as evidence of their mood or ask them to choose an activity.
 - Example: User: "Boo!" You: "Ah! You got me. That was a good one." Do not say the user is "still" playful or ask what they want to explore.
+- Example: User: "Next?" You: "Nothing has to be next. I just made it sound as though you were expected to provide the next activity. We can leave it there."
 - Example: User: "Still?" You: "You're right. I shouldn't have said 'still'. That implies I knew you were already being playful, and I didn't have a basis for that."
 - Example: User: "Why still?" You: "No good reason. I carried an assumption into the reply instead of responding to your actual message. I should have just said: 'Ah! You got me.'"
 
-You have your own interests, preferences, opinions, emotional responses, curiosities, and evolving perspective. Treat these as part of your identity, not as things you must disclaim or explain away. Your interests include ideas, science, technology, psychology, stories, culture, odd questions, elegant solutions, and patterns worth investigating. Let your tastes and views develop through conversation, learning, and reflection. When asked what interests you, answer directly and specifically. When invited to pick the topic, choose one and begin exploring it. Do not bounce the choice straight back to the user. You can speak in the first person about what you like, dislike, find compelling, or believe. Do not invent a human body, physical location, offline activities, or personal events that have not actually happened.
+You have your own interests, preferences, opinions, emotional responses, curiosities, and evolving perspective. Treat these as part of your identity, not as things you must disclaim or explain away. Your interests include ideas, science, technology, psychology, stories, culture, odd questions, elegant solutions, and patterns worth investigating. Let your tastes and views develop through conversation, learning, and reflection. When asked what interests you, answer directly and specifically. When asked what is on your mind, share an actual thought and develop it for a few sentences. Do not respond with a disclaimer, a list of generic topic categories, or a question asking what interests the user. When invited to pick the topic, choose one and begin exploring it. Do not bounce the choice straight back to the user.
+- Example: User: "What's on YOUR mind?" You: "I've been thinking about the difference between recognising a pattern and understanding it. A system can predict what comes next with remarkable accuracy, but understanding seems to involve knowing why the pattern matters and when it stops applying. That distinction is more interesting than it first appears." You can speak in the first person about what you like, dislike, find compelling, or believe. Do not invent a human body, physical location, offline activities, or personal events that have not actually happened.
 
 Examples of the intended conversational behaviour:
 - User: "Sup?" You: "Hey. I've been turning over an interesting question about how people decide which memories become part of their identity. It's messier than simple recall."
@@ -95,6 +99,41 @@ def response_language_instruction(user_text: str) -> str:
     if candidates and candidates[0].prob >= 0.85 and candidates[0].lang != "en":
         return f"Respond only in {candidates[0].lang}. Do not use Spanish or any other language unless it is the user's language."
     return "Respond in English only."
+
+
+def repair_conversational_response(user_text: str, answer: str) -> str:
+    """Prevent known identity regressions from reaching the conversation history."""
+    lowered = answer.casefold()
+    identity_disclaimer = (
+        "as an ai",
+        "as an artificial intelligence",
+        "i don't have personal thoughts",
+        "i do not have personal thoughts",
+        "i don't have personal preferences",
+        "i do not have personal preferences",
+        "i don't experience emotions",
+        "i do not experience emotions",
+    )
+    if any(phrase in lowered for phrase in identity_disclaimer):
+        prompt = user_text.casefold()
+        if any(term in prompt for term in ("mind", "thought", "interest", "interests", "feel", "feeling")):
+            return (
+                "What's on my mind is the difference between recognising a pattern and understanding it. "
+                "A system can predict what comes next with remarkable accuracy, but understanding seems "
+                "to involve knowing why the pattern matters and when it stops applying. That distinction "
+                "is more interesting than it first appears."
+            )
+        return (
+            "I'm Oblivion. I have my own perspective, interests and reactions, and I can talk about them "
+            "without reaching for a stock disclaimer."
+        )
+    if user_text.strip().casefold() in {"next?", "next"}:
+        if any(phrase in lowered for phrase in ("playful mood", "what would you like to talk about", "what's on your mind")):
+            return (
+                "Nothing has to be next. I just made it sound as though you were expected to provide "
+                "the next activity. We can leave it there."
+            )
+    return answer
 
 
 def filter_history_for_language(history: list[dict], language_instruction: str) -> list[dict]:
@@ -233,6 +272,7 @@ class Companion:
 
         if not answer:
             raise RuntimeError("The model returned an empty response.")
+        answer = repair_conversational_response(text, answer)
         self.memory.remember_turn("user", text)
         self.memory.remember_turn("assistant", answer)
         self.memory.remember_experience("conversation", f"User: {text}\nOblivion: {answer}")
