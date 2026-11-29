@@ -66,7 +66,8 @@ Screen observation is ON by default and can be paused at any time. Snapshots are
 - Encrypted conversation, experience and extracted knowledge memory, independent of the model provider.
 - Background learning from conversations, screen observations and permitted application activity, with confidence, source and freshness tracking.
 - Live Curiosity, Initiative, Warmth and Expressiveness controls that persist and apply to the next response.
-- Continuous screen observation enabled by default, with resource-aware pacing and a pause control.\n- Application activity learning for foreground windows and process starts/exits, with a separate privacy toggle and no keylogging.
+- Continuous screen observation enabled by default, with resource-aware pacing and a pause control.
+- Application activity learning for foreground windows and process starts/exits, with a separate privacy toggle and no keylogging.
 - Local Ollama chat and vision model support; configurable OpenAI-compatible cloud endpoint with automatic resource-aware offloading.
 - Independent web research using public search results and retrieved source pages, with cited findings, automatic lookup for current/latest questions, and low-frequency background research triggered by knowledge gaps identified during conversation learning.
 - Background learning can use local or cloud inference according to live resource pressure.
