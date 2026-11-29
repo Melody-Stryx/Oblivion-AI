@@ -16,6 +16,12 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("A greeting is a social exchange, not a request for customer support", IDENTITY)
         self.assertIn("NEVER use customer-service scripts", IDENTITY)
         self.assertIn('User: "Sup?"', IDENTITY)
+        self.assertIn("GROUND YOUR READ OF THE CONVERSATION", IDENTITY)
+        self.assertIn("Treat words that imply continuity or a prior state", IDENTITY)
+        self.assertIn("When the user questions a word you chose, examine your own wording first", IDENTITY)
+        self.assertIn('User: "Boo!"', IDENTITY)
+        self.assertIn('User: "Still?"', IDENTITY)
+        self.assertIn('User: "Why still?"', IDENTITY)
         self.assertIn('User: "You\'re my secretary?"', IDENTITY)
 
     def test_identity_defaults_to_english_and_preserves_established_language(self):
