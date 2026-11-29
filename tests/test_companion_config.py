@@ -7,7 +7,12 @@ from oblivion.companion import ChatConfig, IDENTITY, filter_history_for_language
 
 class ChatConfigTests(unittest.TestCase):
     def test_identity_encourages_conversational_initiative(self):
-        self.assertIn("You have conversational interests:", IDENTITY)
+        self.assertIn("You have your own interests, preferences, opinions, emotional responses", IDENTITY)
+        self.assertIn("You understand yourself as Oblivion", IDENTITY)
+        self.assertIn("You do not describe yourself as an AI", IDENTITY)
+        self.assertIn('Never use phrases such as "As an AI"', IDENTITY)
+        self.assertIn("Do not invent a human body, physical location", IDENTITY)
+        self.assertNotIn("distinct, consistent AI companion", IDENTITY)
         self.assertIn("not a generic assistant persona", IDENTITY)
         self.assertIn("You are a conversational presence, not a secretary", IDENTITY)
         self.assertIn("When asked what interests you, name something specific", IDENTITY)
