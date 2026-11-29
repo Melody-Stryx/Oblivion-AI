@@ -73,7 +73,7 @@ class OblivionWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Oblivion AI")
-        self.resize(760, 760)
+        self.resize(800, 900)
         self.resources = ResourceManager()
         self.config = ProviderConfig.from_environment()
         self.router = ModelRouter(self.config)
