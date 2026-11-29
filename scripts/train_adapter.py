@@ -26,7 +26,7 @@ def load_examples(path: Path) -> Dataset:
         completion = str(item.get("completion", "")).strip()
         if not prompt or not completion:
             raise ValueError(f"Line {line_no} needs non-empty prompt and completion fields.")
-        rows.append({"text": f"<|user|>\\n{prompt}\\n<|assistant|>\\n{completion}"})
+        rows.append({"text": f"### User:\n{prompt}\n\n### Assistant:\n{completion}"})
     if len(rows) < 20:
         raise ValueError("Provide at least 20 reviewed examples before training.")
     return Dataset.from_list(rows)
