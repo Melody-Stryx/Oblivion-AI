@@ -811,7 +811,8 @@ class OblivionWindow(QMainWindow):
         if self.screen_commentary_thread:
             self.screen_commentary_thread.deleteLater()
             self.screen_commentary_thread = None
-        if self.pending_message is not None and not self.chat_busy and not self._close_pending:
+        if (self.pending_message is not None and not self.chat_busy and not self._close_pending
+                and not (self.analysis_thread and self.analysis_thread.isRunning())):
             message, self.pending_message = self.pending_message, None
             self._start_chat(message)
 
