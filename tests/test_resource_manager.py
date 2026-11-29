@@ -38,9 +38,15 @@ class ResourcePolicyTests(unittest.TestCase):
         self.assertEqual(decision.mode, "cloud")
         self.assertGreaterEqual(decision.analysis_cooldown, 6.0)
 
-    def test_critical_pressure_pauses_even_with_cloud(self):
+    def test_critical_pressure_offloads_to_cloud_when_available(self):
         decision = ResourceManager.decide(
             snapshot(cpu_percent=97.0), cloud_available=True
+        )
+        self.assertEqual(decision.mode, "cloud")
+
+    def test_critical_pressure_pauses_without_cloud(self):
+        decision = ResourceManager.decide(
+            snapshot(cpu_percent=97.0), cloud_available=False
         )
         self.assertEqual(decision.mode, "paused")
 
