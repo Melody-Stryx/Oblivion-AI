@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv, set_key
 from PySide6.QtCore import QThread, QTimer, Signal
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QTextEdit, QVBoxLayout, QWidget
 
 from oblivion.capture import ScreenCapture
 from oblivion.companion import ChatConfig, Companion
@@ -54,6 +54,21 @@ class ChatThread(QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class LearningThread(QThread):
+    completed = Signal(int)
+    failed = Signal(str)
+
+    def __init__(self, companion, source, content):
+        super().__init__()
+        self.companion, self.source, self.content = companion, source, content
+
+    def run(self):
+        try:
+            self.completed.emit(self.companion.learn_from_experience(self.source, self.content))
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class OblivionWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -67,6 +82,8 @@ class OblivionWindow(QMainWindow):
         self.analysis_thread = None
         self.voice_listener = None
         self.speech_thread = None
+        self.learning_thread = None
+        self.learning_queue = []
         self.voice_enabled = False
         self.voice_followup_until = 0.0
         self.chat_busy = False
@@ -121,6 +138,30 @@ class OblivionWindow(QMainWindow):
         name_row.addWidget(self.name_input, 1)
         name_row.addWidget(self.save_name_button)
         layout.addLayout(name_row)
+
+        layout.addWidget(QLabel("Live personality controls"))
+        self.trait_sliders = {}
+        trait_names = [("curiosity", "Curiosity"), ("initiative", "Initiative"),
+                       ("warmth", "Warmth"), ("verbosity", "Expressiveness")]
+        initial_traits = self.memory.traits() if self.memory else {
+            "curiosity": 80, "initiative": 55, "warmth": 65, "verbosity": 45
+        }
+        for trait_key, trait_label in trait_names:
+            trait_row = QHBoxLayout()
+            trait_row.addWidget(QLabel(trait_label))
+            slider = QSlider()
+            slider.setOrientation(1)
+            slider.setRange(0, 100)
+            slider.setValue(initial_traits[trait_key])
+            value_label = QLabel(str(initial_traits[trait_key]))
+            value_label.setMinimumWidth(28)
+            slider.valueChanged.connect(
+                lambda value, key=trait_key, label=value_label: self.update_trait(key, value, label)
+            )
+            trait_row.addWidget(slider, 1)
+            trait_row.addWidget(value_label)
+            layout.addLayout(trait_row)
+            self.trait_sliders[trait_key] = slider
 
         chat_row = QHBoxLayout()
         self.chat_input = QLineEdit()
@@ -187,6 +228,43 @@ class OblivionWindow(QMainWindow):
         self.timer.timeout.connect(self.refresh)
         self.timer.start(1000)
         self.resources.snapshot()
+
+    def update_trait(self, key, value, label):
+        label.setText(str(value))
+        if self.memory:
+            self.memory.set_setting(f"trait_{key}", value)
+        # Companion reads these values for every response: no restart or save button needed.
+
+    def queue_learning(self, source, content):
+        if not self.companion or not content.strip():
+            return
+        self.learning_queue.append((source, content))
+        self._start_next_learning()
+
+    def _start_next_learning(self):
+        if self.learning_thread and self.learning_thread.isRunning():
+            return
+        if not self.learning_queue or not self.companion:
+            return
+        source, content = self.learning_queue.pop(0)
+        self.learning_thread = LearningThread(self.companion, source, content)
+        self.learning_thread.completed.connect(self.on_learning_completed)
+        self.learning_thread.failed.connect(self.on_learning_failed)
+        self.learning_thread.finished.connect(self.on_learning_finished)
+        self.learning_thread.start()
+
+    def on_learning_completed(self, count):
+        if count:
+            self.status.setText(f"Learning complete. Consolidated {count} reusable item(s) into long-term memory.")
+
+    def on_learning_failed(self, message):
+        self.status.setText(f"Background learning deferred: {message}")
+
+    def on_learning_finished(self):
+        if self.learning_thread:
+            self.learning_thread.deleteLater()
+            self.learning_thread = None
+        QTimer.singleShot(0, self._start_next_learning)
 
     def toggle_voice(self, enabled):
         self.voice_enabled = enabled
@@ -340,6 +418,9 @@ class OblivionWindow(QMainWindow):
 
     def on_chat_response(self, route, answer):
         self.chat_output.append(f"<b>Oblivion:</b> {self._html(answer)}")
+        self.queue_learning("conversation", "\n".join(
+            f"{turn['role']}: {turn['content']}" for turn in self.memory.recent_turns(2)
+        ))
         self.status.setText(f"Here. Last response used {route.upper()} inference.")
         if self.voice_enabled:
             self.speech_thread = SpeechOutputThread(
@@ -432,6 +513,9 @@ class OblivionWindow(QMainWindow):
         self.analysis_failure_count = 0
         self.last_analysis_error = ""
         self.output.append(f"[{time.strftime('%H:%M:%S')}] [{mode.upper()}] {self._html(result)}")
+        if self.memory:
+            self.memory.remember_experience("screen_observation", result)
+            self.queue_learning("screen_observation", result)
 
     def on_analysis_error(self, message):
         if message != self.last_analysis_error:
