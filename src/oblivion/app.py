@@ -82,7 +82,7 @@ PROMPT = (
     "in the current frame; even then, state only what that player visibly confirms. "
     "Do not infer what the user is currently doing from old conversation text or remembered screen content. "
     "If a game is the foreground application, prioritise only the live game screen. Ignore all background browser/chat content "
-    "even if it is visible in the capture. " "
+    "even if it is visible in the capture. "
     "OBLIVION CONTROL PANEL: the Oblivion desktop application is Oblivion's own control panel. " 
     "If the foreground window is Oblivion, identify it as Oblivion's control panel or settings interface. " 
     "Do not mistake it for a game, game modding tool, third-party AI utility, or generic local-processing app. " 
