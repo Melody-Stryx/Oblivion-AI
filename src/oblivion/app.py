@@ -34,8 +34,6 @@ def migrate_builtin_model_defaults(env_path: Path) -> bool:
     for key in ("OBLIVION_OLLAMA_MODEL", "OBLIVION_CHAT_MODEL"):
         value = os.getenv(key, "").strip()
         if value in {"", LEGACY_DEFAULT_CHAT_MODEL}:
-            if value == DEFAULT_CHAT_MODEL:
-                continue
             replacement = f"{key}={DEFAULT_CHAT_MODEL}"
             for index, line in enumerate(lines):
                 existing_key, separator, _existing_value = line.partition("=")
@@ -46,7 +44,7 @@ def migrate_builtin_model_defaults(env_path: Path) -> bool:
                 lines.append(replacement)
             changed = True
     if changed:
-        env_path.write_text("\\n".join(lines).rstrip() + "\\n", encoding="utf-8")
+        env_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     return changed
 
 
