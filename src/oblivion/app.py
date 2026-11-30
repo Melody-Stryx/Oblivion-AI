@@ -303,7 +303,6 @@ class OblivionWindow(QMainWindow):
         self.last_screen_learning = 0.0
         self.last_screen_commentary = 0.0
         self.last_screen_commentary_text = ""
-        self.last_user_message_at = 0.0
         self.recent_screen_mentions = []
         self.last_process_scan = 0.0
         self.last_activity_learning = 0.0
@@ -827,7 +826,6 @@ class OblivionWindow(QMainWindow):
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(self.memory_error)}")
             return
         self.chat_input.clear()
-        self.last_user_message_at = time.monotonic()
         speaker_name = self.chat_config.user_name or "You"
         self.chat_output.append(f"<b>{self._html(speaker_name)}:</b> {self._html(message)}")
         # Queue chat behind an in-flight model request without stopping capture.
@@ -1094,6 +1092,7 @@ class OblivionWindow(QMainWindow):
         normalized = " ".join(f"{marker} {visual}".lower().split())
         if (visual and marker in {"[URGENT]", "[DISCOVERY]", "[CHAT]"}
                 and normalized != self.last_screen_commentary_text
+                and self.pending_message is None
                 and not self.chat_busy
                 and not (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())):
             self.last_screen_commentary_text = normalized
@@ -1108,8 +1107,7 @@ class OblivionWindow(QMainWindow):
 
     def on_screen_commentary(self, route, answer):
         # Direct conversation takes priority over unsolicited screen remarks.
-        if (self.chat_busy or self.pending_message is not None
-                or time.monotonic() - self.last_user_message_at < 12.0):
+        if self.chat_busy or self.pending_message is not None:
             return
         # Screen-initiated remarks are experiences, not fabricated chat turns.
         # Companion.respond already records useful commentary as an experience.
