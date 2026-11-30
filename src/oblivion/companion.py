@@ -446,6 +446,17 @@ class Companion:
             return 0
         if route not in {"local", "cloud"}:
             raise ValueError(f"Unknown learning route: {route}")
+        prior_observations = []
+        if source == "screen_observation":
+            prior_observations = [
+                item["content"] for item in self.memory.recent_experiences(40)
+                if item["source"] == "screen_observation" and item["content"].strip()
+            ][-6:]
+        temporal_context = (
+            "\\n\\nRECENT OBSERVATION SEQUENCE (oldest first; compare changes, do not assume causation):\\n"
+            + "\\n".join(f"{index + 1}. {item[:1200]}" for index, item in enumerate(prior_observations))
+            if prior_observations else ""
+        )
         prompt = (
             "Extract only durable, useful knowledge supported directly by this experience. "
             "Look for explicit user preferences, stable facts shared, corrections, decisions, ongoing project facts, "
