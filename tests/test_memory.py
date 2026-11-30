@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from oblivion.memory import EncryptedMemory
+from oblivion.companion import ChatConfig, Companion
 
 
 class EncryptedMemoryTests(unittest.TestCase):
@@ -84,6 +85,35 @@ class EncryptedMemoryTests(unittest.TestCase):
             memory.remember_belief("game", "weapon", "damage_per_shot", "unknown", 0.6,
                                    "Later ambiguous screenshot.", "screen_observation", "hypothesis")
             self.assertEqual(memory.learned_beliefs("game")[0]["value"], "150")
+
+
+    def test_screen_learning_keeps_visual_beliefs_as_hypotheses(self):
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                import json
+                return {"message": {"content": json.dumps({
+                    "memories": [],
+                    "beliefs": [{
+                        "domain": "game", "subject": "weapon", "relation": "damage",
+                        "value": "120", "confidence": 0.99, "status": "verified",
+                        "evidence": "A single visible damage number was 120."
+                    }]
+                })}}
+
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            config = ChatConfig("http://localhost:11434", "test-model", "", "", "", "")
+            companion = Companion(config, memory)
+            with patch("oblivion.companion.requests.post", return_value=FakeResponse()):
+                companion.learn_from_experience(
+                    "screen_observation", "Foreground game showed one hit for 120 damage.", "local"
+                )
+            belief = memory.learned_beliefs("game")[0]
+            self.assertEqual(belief["status"], "hypothesis")
+            self.assertLessEqual(belief["confidence"], 0.70)
 
     def test_live_traits_persist_and_are_clamped(self):
         with tempfile.TemporaryDirectory() as folder:
