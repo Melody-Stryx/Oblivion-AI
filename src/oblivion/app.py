@@ -42,6 +42,9 @@ def migrate_builtin_model_defaults(env_path: Path) -> bool:
                     break
             else:
                 lines.append(replacement)
+            # load_dotenv() has already populated os.environ. Updating only the
+            # file leaves this process using the legacy model until another launch.
+            os.environ[key] = DEFAULT_CHAT_MODEL
             changed = True
     if changed:
         env_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
@@ -1142,6 +1145,10 @@ class OblivionWindow(QMainWindow):
             return
         self.recent_screen_mentions.append(" ".join(text.split())[:220])
         self.recent_screen_mentions = self.recent_screen_mentions[-12:]
+        # This is a message the user actually received in chat. Preserve it in
+        # conversation history so follow-up corrections have the statement they refer to.
+        if self.memory:
+            self.memory.remember_turn("assistant", text)
         try:
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(text)}")
             self.show_notification(text)
