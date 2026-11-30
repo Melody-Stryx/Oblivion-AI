@@ -44,9 +44,12 @@ PROMPT = (
     "Track objects and state changes across frames. In games, actively search for things the player may not have noticed: "
     "approaching or attacking enemies, dangerous telegraphs, hazards, low health or ammunition, nearby loot, chests, pickups, "
     "hidden paths, elevated platforms, interactable objects, objectives, timers and important status changes. "
-    "Classify each useful finding with exactly one leading marker: [URGENT] for an immediate threat or critical low-resource warning, "
-    "[DISCOVERY] for a clearly useful chest, pickup, route or interactable, or [NOTICE] for other useful context. "
-    "Use [SKIP] when nothing merits attention. The marker is for routing, not part of the spoken remark. "
+    "Classify each finding with exactly one leading marker: [URGENT] for immediate danger, "
+    "[DISCOVERY] for a useful chest, pickup, route or interactable, "
+    "[CHAT] for a genuinely useful tactical comment, suggestion, or question worth saying directly to the user, "
+    "[NOTICE] for general factual observations that belong only in the observation panel, or [SKIP] when nothing merits attention. "
+    "The observation panel displays your visual findings. Only [URGENT], [DISCOVERY] and [CHAT] are routed into the conversation. "
+    "Do not send routine status, scene description, or neutral narration to chat. The marker is for routing, not spoken text. "
     "OUTPUT STYLE: communicate only the actionable point. Usually one short sentence, ideally 5-12 words. "
     "Examples: 'Watch out, another heavy is coming from the left.' 'There's a chest above you.' "
     "'Low ammo, reload before the next fight.' Do not describe decorative appearance, colours, materials, scenery, "
@@ -827,17 +830,18 @@ class OblivionWindow(QMainWindow):
         self.last_user_message_at = time.monotonic()
         speaker_name = self.chat_config.user_name or "You"
         self.chat_output.append(f"<b>{self._html(speaker_name)}:</b> {self._html(message)}")
-        # Queue chat behind an in-flight observation instead of dropping the click.
+        # Queue chat behind an in-flight model request without stopping capture.
+        # The sampler keeps collecting; analysis pauses while chat is busy.
         if ((self.analysis_thread and self.analysis_thread.isRunning())
                 or (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())
                 or (self.research_thread and self.research_thread.isRunning())):
             self.pending_message = message
-            self.observing = False
-            self._stop_frame_sampler()
-            self.start_button.setText("Start observing")
             self.send_button.setEnabled(False)
-            self.status.setText("Message queued. Pausing screen observation so I can answer you.")
+            self.status.setText("Message queued. Screen capture continues while I finish the current request.")
             return
+        self._start_chat(message)
+
+    def _start_chat(self, message):
         self._start_chat(message)
 
     def _start_chat(self, message):
@@ -984,6 +988,12 @@ class OblivionWindow(QMainWindow):
             self.frame_sampler = None
         if self._close_pending:
             self.close()
+        elif self.observing and self.observe_toggle.isChecked():
+            QTimer.singleShot(1000, self._restart_frame_sampler_if_needed)
+
+    def _restart_frame_sampler_if_needed(self):
+        if self.observing and self.observe_toggle.isChecked() and not self._close_pending:
+            self._start_frame_sampler()
 
     def on_frame_batch(self, image):
         # Keep only the newest complete 2.5-second window; never build an
@@ -1076,21 +1086,17 @@ class OblivionWindow(QMainWindow):
             )
         visual = result.strip()
         marker = "[NOTICE]"
-        if visual.startswith("[URGENT]"):
-            marker = "[URGENT]"
-        elif visual.startswith("[DISCOVERY]"):
-            marker = "[DISCOVERY]"
-        elif visual.startswith("[NOTICE]"):
-            visual = visual[len("[NOTICE]"):].strip()
-        elif visual.startswith("[SKIP]"):
+        for candidate in ("[URGENT]", "[DISCOVERY]", "[CHAT]", "[NOTICE]"):
+            if visual.startswith(candidate):
+                marker = candidate
+                visual = visual[len(candidate):].strip()
+                break
+        if visual.startswith("[SKIP]"):
             visual = ""
-        if visual.startswith("[URGENT]"):
-            visual = visual[len("[URGENT]"):].strip()
-        elif visual.startswith("[DISCOVERY]"):
-            visual = visual[len("[DISCOVERY]"):].strip()
         observation = f"{foreground_context}\\nPriority: {marker}\\nVisual evidence: {visual}"
         normalized = " ".join(f"{marker} {visual}".lower().split())
-        if (visual and normalized != self.last_screen_commentary_text
+        if (visual and marker in {"[URGENT]", "[DISCOVERY]", "[CHAT]"}
+                and normalized != self.last_screen_commentary_text
                 and not self.chat_busy
                 and not (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())):
             self.last_screen_commentary_text = normalized
