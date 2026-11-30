@@ -404,7 +404,7 @@ class OblivionWindow(QMainWindow):
         self.output.setMaximumHeight(120)
         self.output.setPlaceholderText("Contextual observations appear here.")
         layout.addWidget(self.output)
-        self.footer = QLabel(self.memory_error or "Screen observation is ON by default. Pause it at any time. Raw screenshots are not saved to disk.")
+        self.footer = QLabel(self.memory_error or "Screen observation is ON by default: 30 FPS capture, 2.5-second visual summaries. Raw frames remain in memory and are not saved to disk.")
         self.footer.setWordWrap(True)
         self.footer.setStyleSheet("color: #888;")
         layout.addWidget(self.footer)
@@ -896,7 +896,7 @@ class OblivionWindow(QMainWindow):
             return
         self.observing = not self.observing
         self.start_button.setText("Pause observation" if self.observing else "Start observing")
-        self.status.setText("Observation enabled. Resource policy is active." if self.observing
+        self.status.setText("Observing at 30 FPS; visual summaries are produced from 2.5-second windows." if self.observing
                             else "Paused. No new screen captures or model requests will start.")
         if self.observing:
             self.last_analysis = 0.0
