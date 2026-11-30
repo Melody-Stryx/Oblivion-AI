@@ -12,7 +12,7 @@ from PySide6.QtCore import QThread, QTimer, Qt, Signal
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QTextEdit, QVBoxLayout, QWidget
 
 from oblivion.capture import ScreenCapture
-from oblivion.companion import ChatConfig, Companion
+from oblivion.companion import ChatConfig, Companion, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_CHAT_MODEL
 from oblivion.memory import EncryptedMemory
 from oblivion.providers import ModelRouter, ProviderConfig, get_cloud_api_key
 import keyring
@@ -21,6 +21,23 @@ from oblivion.voice import (
     DEFAULT_VOICE, DEFAULT_VOICE_STYLE, SpeechOutputThread, VoiceListener,
     available_speech_voices, voice_speed, warm_voice_engine,
 )
+
+def migrate_builtin_model_defaults(env_path: Path) -> bool:
+    """Persist the new bundled model only when the old built-in default is still selected.
+
+    The current process keeps its already-loaded model configuration. The permanent
+    launcher reads the migrated .env on the next start and downloads the new model.
+    Explicit user-selected models are left untouched.
+    """
+    changed = False
+    for key in ("OBLIVION_OLLAMA_MODEL", "OBLIVION_CHAT_MODEL"):
+        value = os.getenv(key, "").strip()
+        if value in {"", LEGACY_DEFAULT_CHAT_MODEL}:
+            if value != DEFAULT_CHAT_MODEL:
+                set_key(str(env_path), key, DEFAULT_CHAT_MODEL)
+                changed = True
+    return changed
+
 
 PROMPT = (
     # Screen alerts are usually one short sentence, ideally 5-12 words.
@@ -1232,7 +1249,9 @@ def _install_crash_logging() -> Path:
 
 def main():
     _install_crash_logging()
-    load_dotenv(Path.cwd() / ".env")
+    env_path = Path.cwd() / ".env"
+    load_dotenv(env_path)
+    migrate_builtin_model_defaults(env_path)
     # Upgrade only the former built-in defaults; preserve deliberate user overrides.
     legacy_defaults = {
         "OBLIVION_NORMAL_INTERVAL_SECONDS": ("2.5", "4.0"),
