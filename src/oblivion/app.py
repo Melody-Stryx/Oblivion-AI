@@ -69,19 +69,41 @@ PROMPT = (
 )
 
 
+
+class FrameSamplerThread(QThread):
+    batch_ready = Signal(bytes)
+    failed = Signal(str)
+
+    def __init__(self, capture):
+        super().__init__()
+        self.capture = capture
+        self._stop_event = threading.Event()
+
+    def stop(self):
+        self._stop_event.set()
+
+    def run(self):
+        while not self._stop_event.is_set():
+            try:
+                batch = self.capture.sequence_jpeg(duration=2.5, fps=30)
+                if not self._stop_event.is_set():
+                    self.batch_ready.emit(batch)
+            except Exception as exc:
+                self.failed.emit(f"{type(exc).__name__}: {exc}")
+                time.sleep(1.0)
+
 class AnalysisThread(QThread):
     completed = Signal(str, str)
     failed = Signal(str)
 
-    def __init__(self, router, capture, mode, context=""):
+    def __init__(self, router, image, mode, context=""):
         super().__init__()
-        self.router, self.capture, self.mode, self.context = router, capture, mode, context
+        self.router, self.image, self.mode, self.context = router, image, mode, context
 
     def run(self):
         try:
             prompt = PROMPT.format(context=self.context or "Unavailable; identify only what is visible.")
-            image = self.capture.sequence_jpeg(duration=2.5, fps=30)
-            actual_mode, result = self.router.analyse(image, prompt, self.mode)
+            actual_mode, result = self.router.analyse(self.image, prompt, self.mode)
             self.completed.emit(actual_mode, result)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
@@ -235,6 +257,8 @@ class OblivionWindow(QMainWindow):
         self.chat_config = ChatConfig.from_environment()
         self.chat_thread = None
         self.analysis_thread = None
+        self.frame_sampler = None
+        self.pending_frame_batch = None
         self.screen_commentary_thread = None
         self.voice_listener = None
         self.speech_thread = None
@@ -900,6 +924,34 @@ class OblivionWindow(QMainWindow):
                             else "Paused. No new screen captures or model requests will start.")
         if self.observing:
             self.last_analysis = 0.0
+            self.pending_frame_batch = None
+            self._start_frame_sampler()
+        else:
+            self._stop_frame_sampler()
+
+
+    def _start_frame_sampler(self):
+        if self.frame_sampler and self.frame_sampler.isRunning():
+            return
+        self.frame_sampler = FrameSamplerThread(self.capture)
+        self.frame_sampler.batch_ready.connect(self.on_frame_batch)
+        self.frame_sampler.failed.connect(lambda message: self.status.setText(f"Frame capture error: {message}"))
+        self.frame_sampler.finished.connect(self.on_frame_sampler_finished)
+        self.frame_sampler.start()
+
+    def _stop_frame_sampler(self):
+        if self.frame_sampler and self.frame_sampler.isRunning():
+            self.frame_sampler.stop()
+
+    def on_frame_sampler_finished(self):
+        if self.frame_sampler:
+            self.frame_sampler.deleteLater()
+            self.frame_sampler = None
+
+    def on_frame_batch(self, image):
+        # Keep only the newest complete 2.5-second window; never build an
+        # unbounded queue when vision inference takes longer than capture.
+        self.pending_frame_batch = image
 
     def refresh(self):
         snapshot = self.resources.snapshot()
@@ -951,7 +1003,10 @@ class OblivionWindow(QMainWindow):
             f"window title: {snapshot.foreground_title or 'unknown'}; "
             f"game-like/fullscreen: {snapshot.game_like}"
         )
-        self.analysis_thread = AnalysisThread(self.router, self.capture, mode, foreground_context)
+        if self.pending_frame_batch is None:
+            return
+        image, self.pending_frame_batch = self.pending_frame_batch, None
+        self.analysis_thread = AnalysisThread(self.router, image, mode, foreground_context)
         self.analysis_thread.completed.connect(self.on_analysis)
         self.analysis_thread.failed.connect(self.on_analysis_error)
         self.analysis_thread.finished.connect(self.on_analysis_finished)
@@ -1062,6 +1117,7 @@ class OblivionWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.observing = False
+        self._stop_frame_sampler()
         self.voice_enabled = False
         if self.speech_thread and self.speech_thread.isRunning():
             self.speech_thread.stop()
