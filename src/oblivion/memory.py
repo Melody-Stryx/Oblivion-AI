@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -76,6 +78,17 @@ class EncryptedMemory:
                     category TEXT NOT NULL,
                     encrypted_content BLOB NOT NULL,
                     confidence REAL NOT NULL DEFAULT 0.7,
+                    source TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS beliefs (
+                    fingerprint TEXT PRIMARY KEY,
+                    domain TEXT NOT NULL,
+                    encrypted_content BLOB NOT NULL,
+                    confidence REAL NOT NULL,
+                    status TEXT NOT NULL,
                     source TEXT NOT NULL,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
@@ -168,6 +181,49 @@ class EncryptedMemory:
              "source": source, "updated_at": updated_at}
             for category, encrypted, confidence, source, updated_at in rows
         ]
+
+
+    def remember_belief(self, domain: str, subject: str, relation: str, value: str,
+                        confidence: float, evidence: str, source: str,
+                        status: str = "hypothesis") -> None:
+        """Store an encrypted, revisable relationship with its evidence."""
+        parts = [str(x).strip() for x in (domain, subject, relation, value, evidence)]
+        if not all(parts) or status not in {"hypothesis", "observed", "verified", "rejected"}:
+            return
+        domain, subject, relation, value, evidence = parts
+        confidence = max(0.0, min(float(confidence), 1.0))
+        identity = "\x1f".join((domain.casefold(), subject.casefold(), relation.casefold()))
+        fingerprint = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        payload = json.dumps({"subject": subject[:180], "relation": relation[:120],
+                              "value": value[:500], "evidence": evidence[:1200]}, ensure_ascii=False)
+        encrypted = self.cipher.encrypt(payload.encode("utf-8"))
+        with self._connection() as db:
+            previous = db.execute("SELECT status FROM beliefs WHERE fingerprint=?", (fingerprint,)).fetchone()
+            if previous and previous[0] == "verified" and status == "hypothesis":
+                return
+            db.execute(
+                """INSERT INTO beliefs(fingerprint, domain, encrypted_content, confidence, status, source)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(fingerprint) DO UPDATE SET encrypted_content=excluded.encrypted_content,
+                   confidence=excluded.confidence, status=excluded.status, source=excluded.source,
+                   updated_at=CURRENT_TIMESTAMP""",
+                (fingerprint, domain[:80], encrypted, confidence, status, source[:80]),
+            )
+
+    def learned_beliefs(self, domain: str | None = None, limit: int = 40) -> list[dict[str, str | float]]:
+        limit = max(1, min(int(limit), 200))
+        with self._connection() as db:
+            query = ("SELECT domain, encrypted_content, confidence, status, source, updated_at "
+                     "FROM beliefs " + ("WHERE domain=? " if domain else "") +
+                     "ORDER BY updated_at DESC LIMIT ?")
+            params = (domain, limit) if domain else (limit,)
+            rows = db.execute(query, params).fetchall()
+        result = []
+        for name, encrypted, confidence, status, source, updated_at in rows:
+            result.append({"domain": name, **json.loads(self._decrypt(encrypted)),
+                           "confidence": confidence, "status": status,
+                           "source": source, "updated_at": updated_at})
+        return result
 
     def get_setting(self, key: str, default: str | None = None) -> str | None:
         with self._connection() as db:
