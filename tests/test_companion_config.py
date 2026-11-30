@@ -83,6 +83,17 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn('User: "Why still?"', IDENTITY)
         self.assertIn('User: "You\'re my secretary?"', IDENTITY)
 
+    def test_visual_tracking_distinguishes_new_instances_without_cooldowns(self):
+        app_source = open("src/oblivion/app.py", encoding="utf-8").read()
+        companion_source = inspect.getsource(Companion.respond)
+        self.assertIn("previously mentioned entities/events", app_source)
+        self.assertIn("recent_screen_mentions[-12:]", app_source)
+        self.assertIn("and normalized != self.last_screen_commentary_text", app_source)
+        self.assertNotIn("now - self.last_screen_commentary >= cooldown", app_source)
+        self.assertIn("a second enemy of the same type is a new threat", companion_source.lower())
+        self.assertIn("a second chest in another location is a new", companion_source.lower())
+        self.assertIn("instant-kill claim", companion_source.lower())
+
     def test_visual_perception_prioritises_threats_and_hidden_discoveries(self):
         app_prompt = open("src/oblivion/app.py", encoding="utf-8").read()
         companion_prompt = inspect.getsource(Companion.respond)
