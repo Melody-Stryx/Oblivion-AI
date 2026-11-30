@@ -53,5 +53,15 @@ class VerificationQueryTests(unittest.TestCase):
     def test_explicit_verification_requests_are_searched(self):
         self.assertEqual(verification_query("Please fact-check this claim"), "Please fact-check this claim")
 
+    def test_game_damage_questions_request_formula_research(self):
+        for question, expected in (
+            ("Calculate Pokémon DPS", "Pokémon official damage formula"),
+            ("Optimize Warframe DPS", "Warframe official damage formula"),
+            ("The First Descendant damage formula", "The First Descendant official damage formula"),
+            ("Epic Seven DPS calculation", "Epic Seven official damage formula"),
+        ):
+            with self.subTest(question=question):
+                self.assertIn(expected, verification_query(question))
+
     def test_unrelated_chat_does_not_trigger_research(self):
         self.assertIsNone(verification_query("That sounds good."))
