@@ -83,6 +83,16 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn('User: "Why still?"', IDENTITY)
         self.assertIn('User: "You\'re my secretary?"', IDENTITY)
 
+    def test_visual_perception_prioritises_threats_and_hidden_discoveries(self):
+        app_prompt = open("src/oblivion/app.py", encoding="utf-8").read()
+        companion_prompt = inspect.getsource(Companion.respond)
+        for phrase in ("ACTIVE VISUAL AWARENESS", "dangerous telegraphs", "chests", "hidden paths",
+                       "Prioritise urgent threats first", "Compare frames to notice"):
+            self.assertIn(phrase, app_prompt)
+        for phrase in ("Build situational awareness", "attack telegraphs", "loot, chests",
+                       "Prioritise immediate danger", "without waiting to be asked"):
+            self.assertIn(phrase, companion_prompt)
+
     def test_screen_commentary_rejects_meta_feedback_template(self):
         answer = (
             "Certainly! Here's a natural way to comment on a screen observation based on the feedback examples provided. "
