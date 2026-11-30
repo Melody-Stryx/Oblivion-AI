@@ -90,6 +90,8 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("recent_screen_mentions[-12:]", app_source)
         self.assertIn('normalized = " ".join(f"{marker} {visual}".lower().split())', app_source)
         self.assertIn("and normalized != self.last_screen_commentary_text", app_source)
+        self.assertIn("time.monotonic() - self.last_user_message_at < 12.0", app_source)
+        self.assertIn("self.last_user_message_at = time.monotonic()", app_source)
         self.assertNotIn("now - self.last_screen_commentary >= cooldown", app_source)
         self.assertIn("a second enemy of the same type is a new threat", companion_source.lower())
         self.assertIn("a second chest in another location is a new", companion_source.lower())
@@ -100,9 +102,13 @@ class ChatConfigTests(unittest.TestCase):
         companion_source = inspect.getsource(Companion.respond)
         self.assertIn("usually one short sentence, ideally 5-12 words", app_source)
         self.assertIn("Do not describe decorative appearance", app_source)
+        self.assertIn("Never report that a window or screen is stable", app_source)
+        self.assertIn("A static interface is not an observation worth announcing", app_source)
         self.assertIn("usually one sentence, ideally 5-12 words", companion_source)
         self.assertIn("No flowery adjectives, scene narration", companion_source)
         self.assertIn("There's a chest above you.", companion_source)
+        self.assertIn("not a second, parallel conversation", companion_source)
+        self.assertIn("Do not invent a topic, share an unrelated thought", companion_source)
 
     def test_visual_perception_prioritises_threats_and_hidden_discoveries(self):
         app_prompt = open("src/oblivion/app.py", encoding="utf-8").read()
