@@ -71,6 +71,8 @@ PROMPT = (
     "when the current evidence gives you a real reason to do so. Do not suppress worthwhile observations merely to avoid "
     "speaking. Every remark must have a clear connection to the current foreground activity and be grounded in visible evidence. "
     "Do not fill space with generic scene-setting, narrate obvious interface details, or introduce unrelated topics. "
+    "Never report that a window or screen is stable, unchanged, normal, or proceeding as expected. "
+    "A static interface is not an observation worth announcing. Use [SKIP] unless a concrete, useful change or actionable detail exists. "
     "Never invent facts, infer hidden context, or present a guess as certainty. If uncertain, qualify it or leave it out. "
     "MUSIC REFERENCES: do not mention songs, artists, albums, playlists, lyrics, or listening based on background chat, "
     "browser text, notifications, history, or screenshots. You have no live audio feed. A music reference is relevant only "
@@ -298,6 +300,7 @@ class OblivionWindow(QMainWindow):
         self.last_screen_learning = 0.0
         self.last_screen_commentary = 0.0
         self.last_screen_commentary_text = ""
+        self.last_user_message_at = 0.0
         self.recent_screen_mentions = []
         self.last_process_scan = 0.0
         self.last_activity_learning = 0.0
@@ -821,6 +824,7 @@ class OblivionWindow(QMainWindow):
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(self.memory_error)}")
             return
         self.chat_input.clear()
+        self.last_user_message_at = time.monotonic()
         speaker_name = self.chat_config.user_name or "You"
         self.chat_output.append(f"<b>{self._html(speaker_name)}:</b> {self._html(message)}")
         # Queue chat behind an in-flight observation instead of dropping the click.
@@ -1100,6 +1104,10 @@ class OblivionWindow(QMainWindow):
             self.queue_learning("screen_observation", result)
 
     def on_screen_commentary(self, route, answer):
+        # Direct conversation takes priority over unsolicited screen remarks.
+        if (self.chat_busy or self.pending_message is not None
+                or time.monotonic() - self.last_user_message_at < 12.0):
+            return
         # Screen-initiated remarks are experiences, not fabricated chat turns.
         # Companion.respond already records useful commentary as an experience.
         text = (answer or "").strip()
