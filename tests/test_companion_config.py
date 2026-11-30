@@ -189,6 +189,33 @@ class ChatConfigTests(unittest.TestCase):
             history,
         )
 
+    def test_model_migration_updates_current_process_environment(self):
+        import tempfile
+        from pathlib import Path
+        from oblivion.app import migrate_builtin_model_defaults
+        with tempfile.TemporaryDirectory() as directory:
+            env_path = Path(directory) / ".env"
+            env_path.write_text(
+                "OBLIVION_OLLAMA_MODEL=qwen2.5vl:7b\\n"
+                "OBLIVION_CHAT_MODEL=qwen2.5vl:7b\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {
+                "OBLIVION_OLLAMA_MODEL": "qwen2.5vl:7b",
+                "OBLIVION_CHAT_MODEL": "qwen2.5vl:7b",
+            }, clear=True):
+                self.assertTrue(migrate_builtin_model_defaults(env_path))
+                config = ChatConfig.from_environment()
+                self.assertEqual(config.ollama_model, DEFAULT_CHAT_MODEL)
+                self.assertEqual(os.environ["OBLIVION_OLLAMA_MODEL"], DEFAULT_CHAT_MODEL)
+                self.assertEqual(os.environ["OBLIVION_CHAT_MODEL"], DEFAULT_CHAT_MODEL)
+            self.assertIn(f"OBLIVION_OLLAMA_MODEL={DEFAULT_CHAT_MODEL}", env_path.read_text(encoding="utf-8"))
+
+    def test_screen_commentary_is_preserved_as_conversation_context(self):
+        app_source = open("src/oblivion/app.py", encoding="utf-8").read()
+        self.assertIn('self.memory.remember_turn("assistant", text)', app_source)
+        self.assertIn("This is a message the user actually received in chat", app_source)
+
     def test_missing_chat_model_uses_default(self):
         with patch.dict(os.environ, {}, clear=True):
             config = ChatConfig.from_environment()
