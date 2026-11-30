@@ -253,7 +253,7 @@ class Companion:
             raise ValueError("Message is empty.")
         language_instruction = response_language_instruction(text)
         correction_instruction = (
-            "\\n\\nCONTEXTUAL REASONING AND CORRECTION (high priority):\\n"
+            "\n\nCONTEXTUAL REASONING AND CORRECTION (high priority):\n"
             "Interpret the user's latest message in relation to the actual preceding exchange, not in isolation. "
             "Resolve pronouns, ownership, references and implied corrections from that context. "
             "If the user says your interpretation is wrong, explicitly rejects it, or supplies a replacement explanation, "
