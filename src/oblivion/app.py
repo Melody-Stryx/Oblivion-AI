@@ -800,6 +800,7 @@ class OblivionWindow(QMainWindow):
                 or (self.research_thread and self.research_thread.isRunning())):
             self.pending_message = message
             self.observing = False
+            self._stop_frame_sampler()
             self.start_button.setText("Start observing")
             self.send_button.setEnabled(False)
             self.status.setText("Message queued. Pausing screen observation so I can answer you.")
@@ -885,6 +886,7 @@ class OblivionWindow(QMainWindow):
             self.memory.set_setting("screen_observation_enabled", "true" if enabled else "false")
         if not enabled and self.observing:
             self.observing = False
+            self._stop_frame_sampler()
             self.start_button.setText("Start observing")
             self.status.setText("Screen observation disabled. No new captures will be taken.")
 
@@ -947,6 +949,8 @@ class OblivionWindow(QMainWindow):
         if self.frame_sampler:
             self.frame_sampler.deleteLater()
             self.frame_sampler = None
+        if self._close_pending:
+            self.close()
 
     def on_frame_batch(self, image):
         # Keep only the newest complete 2.5-second window; never build an
@@ -1123,7 +1127,7 @@ class OblivionWindow(QMainWindow):
             self.speech_thread.stop()
         if self.voice_listener and self.voice_listener.isRunning():
             self.voice_listener.stop()
-        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.screen_commentary_thread, self.voice_listener, self.speech_thread, self.learning_thread, self.research_thread) if thread and thread.isRunning()]
+        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.screen_commentary_thread, self.frame_sampler, self.voice_listener, self.speech_thread, self.learning_thread, self.research_thread) if thread and thread.isRunning()]
         if active:
             self._close_pending = True
             self.status.setText("Finishing active requests before closing…")
