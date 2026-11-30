@@ -12,7 +12,8 @@ from oblivion.research import research_sources, verification_query
 from oblivion.dps import is_dps_request
 from oblivion.providers import get_cloud_api_key
 
-DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
+DEFAULT_CHAT_MODEL = "qwen3.5:9b"
+LEGACY_DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
 
 IDENTITY = """You are Oblivion.
 
