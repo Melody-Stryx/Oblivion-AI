@@ -282,6 +282,7 @@ class OblivionWindow(QMainWindow):
         self.last_screen_learning = 0.0
         self.last_screen_commentary = 0.0
         self.last_screen_commentary_text = ""
+        self.recent_screen_mentions = []
         self.last_process_scan = 0.0
         self.last_activity_learning = 0.0
         self.last_foreground_signature = None
@@ -1019,6 +1020,12 @@ class OblivionWindow(QMainWindow):
             f"window title: {snapshot.foreground_title or 'unknown'}; "
             f"game-like/fullscreen: {snapshot.game_like}"
         )
+        if self.recent_screen_mentions:
+            foreground_context += (
+                "; previously mentioned entities/events (do not repeat the same instance; "
+                "do mention a newly appearing distinct instance): "
+                + " | ".join(self.recent_screen_mentions[-12:])
+            )
         if self.pending_frame_batch is None:
             return
         image, self.pending_frame_batch = self.pending_frame_batch, None
@@ -1043,11 +1050,10 @@ class OblivionWindow(QMainWindow):
         )
         visual = result.strip()
         marker = "[NOTICE]"
-        cooldown = 90.0
         if visual.startswith("[URGENT]"):
-            marker, cooldown = "[URGENT]", 5.0
+            marker = "[URGENT]"
         elif visual.startswith("[DISCOVERY]"):
-            marker, cooldown = "[DISCOVERY]", 20.0
+            marker = "[DISCOVERY]"
         elif visual.startswith("[NOTICE]"):
             visual = visual[len("[NOTICE]"):].strip()
         elif visual.startswith("[SKIP]"):
@@ -1058,12 +1064,9 @@ class OblivionWindow(QMainWindow):
             visual = visual[len("[DISCOVERY]"):].strip()
         observation = f"{foreground_context}\\nPriority: {marker}\\nVisual evidence: {visual}"
         normalized = " ".join(observation.lower().split())
-        now = time.monotonic()
         if (visual and normalized != self.last_screen_commentary_text
-                and now - self.last_screen_commentary >= cooldown
-                and not self.chat_busy and not (self.speech_thread and self.speech_thread.isRunning())
+                and not self.chat_busy
                 and not (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())):
-            self.last_screen_commentary = now
             self.last_screen_commentary_text = normalized
             self.screen_commentary_thread = ScreenCommentaryThread(self.companion, observation, mode)
             self.screen_commentary_thread.completed.connect(self.on_screen_commentary)
@@ -1080,6 +1083,8 @@ class OblivionWindow(QMainWindow):
         text = (answer or "").strip()
         if not text or text == "[SKIP]":
             return
+        self.recent_screen_mentions.append(" ".join(text.split())[:220])
+        self.recent_screen_mentions = self.recent_screen_mentions[-12:]
         try:
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(text)}")
             self.show_notification(text)
