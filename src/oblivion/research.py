@@ -24,6 +24,19 @@ def verification_query(user_text: str) -> str | None:
     buffy_terms = ("buffy", "buffyverse", "slayer", "scooby gang", "sunnydale", "watcher council")
     angel_terms = ("angel the series", "angel investigations", "wolfram", "dark horse angel")
     epic_terms = ("epic seven", "epic7", "e7 ")
+    game_terms = {
+        "Warframe": ("warframe",),
+        "The First Descendant": ("the first descendant", "first descendant", "tfd"),
+        "Pokémon": ("pokemon", "pokémon", "pokemon showdown"),
+    }
+    damage_terms = ("dps", "damage per second", "damage calculation", "damage formula", "damage build", "damage optimization", "damage optimisation", "optimize damage", "optimise damage", "maximize damage", "maximise damage")
+    if any(term in text for term in damage_terms):
+        for game, terms in game_terms.items():
+            if any(term in text for term in terms):
+                return f"{game} official damage formula, damage calculation mechanics, critical hits, modifiers, and DPS optimization: {user_text}"
+        if any(term in text for term in epic_terms):
+            return f"Epic Seven official damage formula, damage calculation mechanics, skill multipliers, critical hits, defence penetration, and damage modifiers: {user_text}"
+        return f"Official game damage formula and DPS calculation mechanics: {user_text}"
     explicit_terms = (
         "verify", "fact check", "fact-check", "check sources", "look up", "research",
         "is it true", "is that true", "canon", "lore", "continuity", "accurate",
