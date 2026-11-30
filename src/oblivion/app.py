@@ -842,9 +842,6 @@ class OblivionWindow(QMainWindow):
         self._start_chat(message)
 
     def _start_chat(self, message):
-        self._start_chat(message)
-
-    def _start_chat(self, message):
         snapshot = self.resources.snapshot()
         decision = self.resources.decide(snapshot, cloud_available=self.chat_config.cloud_ready,
                                          normal_interval=self.normal_interval, game_interval=self.game_interval,
