@@ -313,7 +313,7 @@ class Companion:
         dps_instruction = ""
         if screen_observation is None and is_dps_request(text):
             dps_instruction = (
-                "\\n\\nGAME DAMAGE ANALYSIS (high priority):\\n"
+                "\n\nGAME DAMAGE ANALYSIS (high priority):\n"
                 "Treat DPS optimization as a quantitative research and modelling task, not a guessing exercise. "
                 "Identify the exact game, character/weapon, mode, target, patch/version and build constraints. "
                 "Use retrieved authoritative sources to establish the actual damage formula and every relevant variable. "
@@ -334,7 +334,7 @@ class Companion:
             f"{self._personality_instruction()}\n\n"
             f"{screen_instruction}\n\n"
             f"{research_context}\n\n"
-            f"{dps_instruction}\\n\\n"
+            f"{dps_instruction}\n\n"
             f"{knowledge_context}"
         )
         messages = [{"role": "system", "content": system_prompt}]
