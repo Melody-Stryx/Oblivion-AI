@@ -23,21 +23,21 @@ class ResourcePolicyTests(unittest.TestCase):
     def test_idle_machine_uses_local_model(self):
         decision = ResourceManager.decide(snapshot(), cloud_available=False)
         self.assertEqual(decision.mode, "local")
-        self.assertEqual(decision.analysis_cooldown, 5.0)
+        self.assertEqual(decision.analysis_cooldown, 2.5)
 
-    def test_game_keeps_local_model_but_reduces_background_frequency(self):
+    def test_game_keeps_local_model_and_uses_2_5_second_summary_windows(self):
         decision = ResourceManager.decide(
             snapshot(game_like=True, gpu_memory_percent=55.0), cloud_available=False
         )
         self.assertEqual(decision.mode, "local")
-        self.assertGreaterEqual(decision.capture_interval, 8.0)
+        self.assertEqual(decision.capture_interval, 2.5)
 
     def test_game_does_not_require_cloud_when_vram_is_available(self):
         decision = ResourceManager.decide(
             snapshot(game_like=True, gpu_memory_percent=55.0), cloud_available=True
         )
         self.assertEqual(decision.mode, "local")
-        self.assertGreaterEqual(decision.analysis_cooldown, 10.0)
+        self.assertEqual(decision.analysis_cooldown, 2.5)
 
     def test_critical_pressure_offloads_to_cloud_when_available(self):
         decision = ResourceManager.decide(
