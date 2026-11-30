@@ -149,3 +149,15 @@ def optimize_dps(
     if best is None:
         raise ValueError("No candidate build satisfies the supplied constraints.")
     return BuildResult(best.variables, best.dps, checked)
+
+
+
+def is_dps_request(user_text: str) -> bool:
+    """Recognise requests to calculate, compare, or optimise damage output."""
+    text = " ".join(user_text.casefold().split())
+    intent = (
+        "dps", "damage per second", "damage calculation", "damage formula",
+        "damage build", "damage optimization", "damage optimisation",
+        "optimize damage", "optimise damage", "maximize damage", "maximise damage",
+    )
+    return any(term in text for term in intent)
