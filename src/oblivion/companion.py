@@ -578,7 +578,7 @@ class Companion:
             status = str(item.get("status", "hypothesis")).strip().lower()
             if domain not in {"game", "application", "workflow", "general"}:
                 continue
-            if min(map(len, (subject, relation, value, evidence))) < 4 or confidence < 0.55:
+            if min(map(len, (subject, relation, evidence))) < 4 or not value or confidence < 0.55:
                 continue
             if source == "screen_observation":
                 status = "hypothesis"
