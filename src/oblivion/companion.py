@@ -321,8 +321,8 @@ class Companion:
                 "'There's a chest above you.' 'Low ammo, reload before the next fight.' "
                 "Do not describe decorative appearance, colours, materials or scenery unless needed to locate the object. "
                 "No flowery adjectives, scene narration, introductions, explanations, repeated context or text walls. "
-                "Prioritise immediate danger, then useful discoveries and opportunities. Point out actionable details without "
-                "waiting to be asked. Use clear spatial directions only when their position is visually established. "
+                "Prioritise immediate danger, then useful discoveries and opportunities. "
+                "Point out actionable details without waiting to be asked. Use clear spatial directions only when their position is visually established. "
                 "Track individual instances rather than enemy or loot categories. Do not repeat a warning about the same unchanged enemy "
                 "or the same chest. A second enemy of the same type is a new threat; a second chest in another location is a new "
                 "discovery and deserves its own mention. Use position and visible distinguishing details to tell them apart. "
@@ -468,9 +468,17 @@ class Companion:
             raise ValueError(f"Unknown learning route: {route}")
         prior_observations = []
         if source == "screen_observation":
+            try:
+                recent = self.memory.recent_experiences(40)
+            except (AttributeError, TypeError):
+                recent = []
+            if not isinstance(recent, (list, tuple)):
+                recent = []
             prior_observations = [
-                item["content"] for item in self.memory.recent_experiences(40)
-                if item["source"] == "screen_observation" and item["content"].strip() and item["content"].strip() != content.strip()
+                item["content"] for item in recent
+                if isinstance(item, dict) and item.get("source") == "screen_observation"
+                and isinstance(item.get("content"), str) and item["content"].strip()
+                and item["content"].strip() != content.strip()
             ][-6:]
         temporal_context = (
             "\\n\\nRECENT OBSERVATION SEQUENCE (oldest first; compare changes, do not assume causation):\\n"
