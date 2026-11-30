@@ -27,9 +27,10 @@ class DamageFormulaTests(unittest.TestCase):
             fixed_variables={"weapon_damage": 100},
             constraints=["damage_bonus + fire_rate <= 2.4"],
         )
-        self.assertEqual(result.variables["damage_bonus"], 0.5)
-        self.assertEqual(result.variables["fire_rate"], 1.5)
-        self.assertAlmostEqual(result.dps, 225)
+        # 0.3 + 2.0 is legal and yields 260 DPS, beating 0.5 + 1.5 (225 DPS).
+        self.assertEqual(result.variables["damage_bonus"], 0.3)
+        self.assertEqual(result.variables["fire_rate"], 2.0)
+        self.assertAlmostEqual(result.dps, 260)
 
     def test_rejects_oversized_search_space(self):
         with self.assertRaises(ValueError):
