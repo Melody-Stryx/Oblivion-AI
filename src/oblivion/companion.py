@@ -240,12 +240,20 @@ class Companion:
 
     def _knowledge_context(self) -> str:
         items = self.memory.learned_knowledge(16)
-        if not items:
-            return "No extracted long-term knowledge yet."
-        return "\n".join(
-            f"- [{item['category']}; confidence {item['confidence']:.2f}; source: {item['source']}; last confirmed: {item.get('updated_at', 'unknown')}] {item['content']}"
-            for item in items
-        )
+        beliefs = self.memory.learned_beliefs(limit=30)
+        sections = []
+        if items:
+            sections.append("\n".join(
+                f"- [{item['category']}; confidence {item['confidence']:.2f}; source: {item['source']}] {item['content']}"
+                for item in items
+            ))
+        if beliefs:
+            sections.append("REVISABLE UNDERSTANDING (domain / subject / relation / value / confidence / status / evidence):\n" + "\n".join(
+                f"- {item['domain']} / {item['subject']} / {item['relation']} = {item['value']} "
+                f"[{item['confidence']:.2f}; {item['status']}; {item['source']}] Evidence: {item['evidence']}"
+                for item in beliefs
+            ))
+        return "\n\n".join(sections) if sections else "No extracted long-term knowledge or structured beliefs yet."
 
     def respond(self, user_text: str, route: str = "local", *, screen_observation: str | None = None) -> tuple[str, str]:
         text = user_text.strip()
@@ -447,7 +455,17 @@ class Companion:
             "Never store a guessed application, activity, setting, object identity, mood, or scene classification as durable knowledge. "
             "Only retain screen-derived facts when independently corroborated by foreground process/window metadata or explicitly confirmed by the user. "
             'Return JSON only: {"memories":[{"category":"preference|fact|correction|project|knowledge|hypothesis",'
-            '"content":"one concise standalone statement","confidence":0.0}],"research_queries":[]} . '
+            '"content":"one concise standalone statement","confidence":0.0}],'
+            '"beliefs":[{"domain":"game|application|workflow|general","subject":"entity or mechanic",'
+            '"relation":"observed relationship or rule","value":"current understanding","confidence":0.0,'
+            '"status":"hypothesis|observed|verified|rejected","evidence":"specific observed action, state and outcome"}],'
+            '"research_queries":[]} . '
+            "Build beliefs as small, revisable relationships, not vague summaries. When new evidence contradicts an earlier belief, "
+            "update the same subject/relation rather than preserving conflicting versions. For game observations, connect a visible "
+            "state change to the preceding player action only when the sequence supports that link. Record game, mode, action, result "
+            "and conditions when visible. Never infer an unseen mechanic from one ambiguous frame. Screen-only inferences must remain "
+            "hypotheses; user corrections can revise conflicting hypotheses. Do not mark claims verified merely because they sound plausible. "
+            "Return no belief when evidence is insufficient.\\n"
             "Use confidence from 0 to 1. Return an empty memories array when nothing durable was learned. "
             "For conversation experiences, independently decide whether research would materially improve "
             "the current discussion. Do not wait for the user to say 'research' or 'look it up'. Research is "
@@ -505,6 +523,28 @@ class Companion:
                     str(query).strip()[:300] for query in queries[:1]
                     if isinstance(query, str) and 12 <= len(query.strip()) <= 300
                 ]
+        beliefs = payload.get("beliefs", []) if isinstance(payload, dict) else []
+        for item in beliefs[:20]:
+            if not isinstance(item, dict):
+                continue
+            try:
+                confidence = float(item.get("confidence", 0))
+            except (TypeError, ValueError):
+                continue
+            domain = str(item.get("domain", "")).strip().lower()
+            subject = str(item.get("subject", "")).strip()
+            relation = str(item.get("relation", "")).strip()
+            value = str(item.get("value", "")).strip()
+            evidence = str(item.get("evidence", "")).strip()
+            status = str(item.get("status", "hypothesis")).strip().lower()
+            if domain not in {"game", "application", "workflow", "general"}:
+                continue
+            if min(map(len, (subject, relation, value, evidence))) < 4 or confidence < 0.55:
+                continue
+            if source == "screen_observation":
+                status = "hypothesis"
+                confidence = min(confidence, 0.70)
+            self.memory.remember_belief(domain, subject, relation, value, confidence, evidence, source, status)
         saved = 0
         for item in memories[:12]:
             if not isinstance(item, dict):
