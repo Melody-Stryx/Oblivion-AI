@@ -9,6 +9,7 @@ from langdetect import detect_langs, LangDetectException
 
 from oblivion.memory import EncryptedMemory
 from oblivion.research import research_sources, verification_query
+from oblivion.dps import is_dps_request
 from oblivion.providers import get_cloud_api_key
 
 DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
@@ -309,6 +310,21 @@ class Companion:
                 "Keep this to one or two short sentences and no more than 45 words. Do not teach, explain the whole interface, or deliver a monologue. If there is no worthwhile observation, thought, feedback, or genuine curiosity, return [SKIP]."
                 f"\nVISIBLE OBSERVATION:\n{screen_observation[:2500]}"
             )
+        dps_instruction = ""
+        if screen_observation is None and is_dps_request(text):
+            dps_instruction = (
+                "\\n\\nGAME DAMAGE ANALYSIS (high priority):\\n"
+                "Treat DPS optimization as a quantitative research and modelling task, not a guessing exercise. "
+                "Identify the exact game, character/weapon, mode, target, patch/version and build constraints. "
+                "Use retrieved authoritative sources to establish the actual damage formula and every relevant variable. "
+                "Do not transplant formulas between games or assume generic additive/multiplicative stacking. "
+                "Consider attack frequency, hit count, critical chance and damage, weak points/headshots, status effects, "
+                "enemy defence/resistance, damage caps, reloads, ammunition, buffs, debuffs, uptime and rotations where relevant. "
+                "Separate sourced mechanics from assumptions and user-provided values. If a necessary variable or mechanic is "
+                "unknown, ask for it or state the uncertainty rather than inventing it. Compare candidate configurations using "
+                "the same target and conditions, show formulas and units, and optimize sustained as well as burst DPS when "
+                "meaningful. Never claim an exact optimum unless the candidate space and constraints were evaluated."
+            )
         knowledge_context = "" if screen_observation is not None else (
             "PERSISTENT LEARNED KNOWLEDGE (treat confidence as a guide, not certainty). Corrections take precedence over older conflicting entries; hypotheses are not facts; check source and last-confirmed date before relying on time-sensitive details:\n"
             f"{self._knowledge_context()}"
@@ -318,6 +334,7 @@ class Companion:
             f"{self._personality_instruction()}\n\n"
             f"{screen_instruction}\n\n"
             f"{research_context}\n\n"
+            f"{dps_instruction}\\n\\n"
             f"{knowledge_context}"
         )
         messages = [{"role": "system", "content": system_prompt}]
