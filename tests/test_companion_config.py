@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from oblivion.companion import ChatConfig, Companion, IDENTITY, filter_history_for_language, repair_conversational_response, response_language_instruction, is_invalid_screen_commentary
+from oblivion.companion import ChatConfig, Companion, DEFAULT_CHAT_MODEL, IDENTITY, filter_history_for_language, repair_conversational_response, response_language_instruction, is_invalid_screen_commentary
 
 
 class ChatConfigTests(unittest.TestCase):
@@ -192,7 +192,8 @@ class ChatConfigTests(unittest.TestCase):
     def test_missing_chat_model_uses_default(self):
         with patch.dict(os.environ, {}, clear=True):
             config = ChatConfig.from_environment()
-        self.assertEqual(config.ollama_model, "qwen2.5vl:7b")
+        self.assertEqual(config.ollama_model, DEFAULT_CHAT_MODEL)
+        self.assertEqual(DEFAULT_CHAT_MODEL, "qwen3.5:9b")
         self.assertEqual(config.user_name, "")
         self.assertTrue(config.local_ready)
 
