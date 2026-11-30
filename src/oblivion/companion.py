@@ -252,6 +252,19 @@ class Companion:
         if not text:
             raise ValueError("Message is empty.")
         language_instruction = response_language_instruction(text)
+        correction_instruction = (
+            "\\n\\nCONTEXTUAL REASONING AND CORRECTION (high priority):\\n"
+            "Interpret the user's latest message in relation to the actual preceding exchange, not in isolation. "
+            "Resolve pronouns, ownership, references and implied corrections from that context. "
+            "If the user says your interpretation is wrong, explicitly rejects it, or supplies a replacement explanation, "
+            "discard the rejected interpretation immediately. Treat the user's correction as the best available evidence "
+            "about their intended meaning. Do not defend, repeat, soften, or repackage the rejected guess. "
+            "Acknowledge the specific mistake briefly, update your understanding, and continue from the corrected context. "
+            "Do not ask the user to explain information they have already supplied. If the correction is clear, act as though "
+            "it is clear. If it is genuinely ambiguous, ask one precise question rather than inventing another interpretation. "
+            "Before replying, check: what did the user actually say, what does it refer to in the preceding exchange, "
+            "what assumption has been corrected, and does the draft response reflect that correction?"
+        )
         # Screen-initiated remarks must be grounded in the current observation, not unrelated chat history.
         history = [] if screen_observation is not None else filter_history_for_language(self.memory.recent_turns(12), language_instruction)
         research_context = ""
@@ -336,6 +349,7 @@ class Companion:
         system_prompt = (
             f"{IDENTITY}\n\nCURRENT RESPONSE LANGUAGE: {language_instruction}\n\n"
             f"{self._personality_instruction()}\n\n"
+            f"{correction_instruction}\n\n"
             f"{screen_instruction}\n\n"
             f"{research_context}\n\n"
             f"{dps_instruction}\n\n"
