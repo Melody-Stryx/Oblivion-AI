@@ -23,7 +23,7 @@ ASSET_NAME = "Oblivion-runtime.zip"
 RUNTIME_DIR = "_OblivionRuntime"
 APP_EXE = "OblivionRuntime.exe"
 USER_AGENT = "Oblivion-AI-Bootstrap"
-DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
+DEFAULT_CHAT_MODEL = "qwen3.5:9b"
 
 
 def request_json(url: str) -> dict:
