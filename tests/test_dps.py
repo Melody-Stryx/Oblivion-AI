@@ -1,6 +1,6 @@
 import unittest
 
-from oblivion.dps import FormulaError, evaluate_formula, optimize_dps
+from oblivion.dps import FormulaError, evaluate_formula, optimize_dps, is_dps_request
 
 
 class DamageFormulaTests(unittest.TestCase):
@@ -34,6 +34,11 @@ class DamageFormulaTests(unittest.TestCase):
     def test_rejects_oversized_search_space(self):
         with self.assertRaises(ValueError):
             optimize_dps("x", {"x": list(range(20))}, max_combinations=10)
+
+    def test_detects_game_damage_optimization_requests(self):
+        self.assertTrue(is_dps_request("Calculate Warframe DPS"))
+        self.assertTrue(is_dps_request("Optimize my Epic Seven damage build"))
+        self.assertFalse(is_dps_request("Tell me about Warframe"))
 
     def test_rejects_empty_candidate_lists(self):
         with self.assertRaises(ValueError):
