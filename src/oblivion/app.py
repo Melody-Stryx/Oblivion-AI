@@ -1057,6 +1057,12 @@ class OblivionWindow(QMainWindow):
             f"window: {snapshot.foreground_title or 'unknown'}; "
             f"game-like/fullscreen: {snapshot.game_like}"
         )
+        if self.recent_screen_mentions:
+            foreground_context += (
+                "; already mentioned to the user (avoid repeating the same unchanged instance, "
+                "but report distinct new instances): "
+                + " | ".join(self.recent_screen_mentions[-12:])
+            )
         visual = result.strip()
         marker = "[NOTICE]"
         if visual.startswith("[URGENT]"):
