@@ -188,16 +188,20 @@ class ResourceManager:
             return ResourceDecision("defer", reason, 8.0, 8.0)
 
         gpu_busy = s.gpu_util_percent is not None and s.gpu_util_percent >= 75
-        if game or gpu_busy:
-            # Keep local model weights resident in VRAM, but reduce background
-            # analysis frequency so games and other GPU workloads retain compute.
-            interval = max(game_interval if game else normal_interval * 2.0, 8.0)
-            cooldown = max(base_cooldown * 2.0, 10.0)
-            reason = (
-                "Game is active; keeping inference local and reducing background frequency"
-                if game else
-                "GPU compute is busy but VRAM is available; keeping the model on GPU and reducing background inference frequency"
+        if game:
+            # Capture remains continuous; each completed 2.5-second window is
+            # eligible for analysis. Do not silently stretch game summaries.
+            return ResourceDecision(
+                "local", "Game is active; preserving local inference and 2.5-second summaries",
+                game_interval, base_cooldown
             )
+
+        if gpu_busy:
+            # Outside games, reduce background inference while preserving the
+            # local model when VRAM headroom is available.
+            interval = max(normal_interval * 2.0, 8.0)
+            cooldown = max(base_cooldown * 2.0, 10.0)
+            reason = "GPU compute is busy but VRAM is available; keeping the model on GPU and reducing background inference frequency"
             return ResourceDecision("local", reason, interval, cooldown)
 
         return ResourceDecision(
