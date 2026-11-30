@@ -216,6 +216,20 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn('self.memory.remember_turn("assistant", text)', app_source)
         self.assertIn("This is a message the user actually received in chat", app_source)
 
+    def test_empty_local_response_retries_without_thinking(self):
+        source = inspect.getsource(Companion.respond)
+        self.assertIn('if not answer:', source)
+        self.assertIn('retry_payload["think"] = False', source)
+        self.assertIn("Ollama returned an empty response after retry", source)
+        self.assertIn("OBLIVION_CHAT_TIMEOUT_SECONDS", source)
+
+    def test_vision_timeout_allows_cold_model_startup(self):
+        from pathlib import Path
+        source = Path("src/oblivion/providers.py").read_text(encoding="utf-8")
+        self.assertIn("OBLIVION_VISION_TIMEOUT_SECONDS", source)
+        self.assertIn('"120"', source)
+        self.assertNotIn("timeout=(3, 20)", source)
+
     def test_missing_chat_model_uses_default(self):
         with patch.dict(os.environ, {}, clear=True):
             config = ChatConfig.from_environment()
