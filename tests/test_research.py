@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from oblivion.research import research_sources
+from oblivion.research import research_sources, verification_query
 
 
 class ResearchSourceTests(unittest.TestCase):
@@ -30,3 +30,28 @@ class ResearchSourceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VerificationQueryTests(unittest.TestCase):
+    def test_buffy_requests_are_routed_to_specialist_canon_sources(self):
+        query = verification_query("Continue the Buffy text adventure. Would Spike know this?")
+        self.assertIn("Buffy the Vampire Slayer canon", query)
+        self.assertIn("Buffyverse Wiki", query)
+
+    def test_buffy_lore_questions_trigger_verification(self):
+        query = verification_query("Is that actually Buffy canon?")
+        self.assertIn("Buffyverse Wiki", query)
+
+    def test_angel_series_requests_use_their_own_canon_sources(self):
+        query = verification_query("Check Angel Investigations continuity")
+        self.assertIn("Angel television series canon", query)
+
+    def test_epic_seven_mechanics_trigger_game_source_verification(self):
+        query = verification_query("Does Epic Seven Surin extend all debuffs?")
+        self.assertIn("Epic Seven official game information", query)
+
+    def test_explicit_verification_requests_are_searched(self):
+        self.assertEqual(verification_query("Please fact-check this claim"), "Please fact-check this claim")
+
+    def test_unrelated_chat_does_not_trigger_research(self):
+        self.assertIsNone(verification_query("That sounds good."))
