@@ -43,7 +43,7 @@ class ScreenCapture:
                 if previous_small is not None:
                     diff = ImageChops.difference(previous_small, small)
                     changed = sum(diff.resize((40, 23)).getdata()) / (40 * 23) >= 9.0
-                if not selected or (changed and elapsed - last_selected >= 0.18):
+                if (not selected or (elapsed - last_selected >= 0.5)\n                        or (changed and elapsed - last_selected >= 0.18)):
                     selected.append((elapsed, image.copy()))
                     last_selected = elapsed
                     if len(selected) > max_keyframes:
