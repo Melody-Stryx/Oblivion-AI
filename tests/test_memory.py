@@ -66,6 +66,25 @@ class EncryptedMemoryTests(unittest.TestCase):
             self.assertEqual(items[0]["source"], "correction")
             self.assertTrue(items[0]["updated_at"])
 
+    def test_structured_beliefs_are_encrypted_revisable_and_retrievable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            memory.remember_belief("game", "weapon", "damage_per_shot", "120", 0.65,
+                                   "One observed hit displayed 120 damage.", "screen_observation", "hypothesis")
+            memory.remember_belief("game", "weapon", "damage_per_shot", "150", 0.95,
+                                   "User confirmed the damage stat is 150.", "conversation", "verified")
+            beliefs = memory.learned_beliefs("game")
+            self.assertEqual(len(beliefs), 1)
+            self.assertEqual(beliefs[0]["value"], "150")
+            self.assertEqual(beliefs[0]["status"], "verified")
+            self.assertEqual(beliefs[0]["confidence"], 0.95)
+            with memory._connection() as db:
+                encrypted = db.execute("SELECT encrypted_content FROM beliefs").fetchone()[0]
+            self.assertNotIn(b"150", encrypted)
+            memory.remember_belief("game", "weapon", "damage_per_shot", "unknown", 0.6,
+                                   "Later ambiguous screenshot.", "screen_observation", "hypothesis")
+            self.assertEqual(memory.learned_beliefs("game")[0]["value"], "150")
+
     def test_live_traits_persist_and_are_clamped(self):
         with tempfile.TemporaryDirectory() as folder:
             memory = self.make_memory(folder)
