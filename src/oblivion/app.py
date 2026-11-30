@@ -80,7 +80,8 @@ class AnalysisThread(QThread):
     def run(self):
         try:
             prompt = PROMPT.format(context=self.context or "Unavailable; identify only what is visible.")
-            actual_mode, result = self.router.analyse(self.capture.jpeg(), prompt, self.mode)
+            image = self.capture.sequence_jpeg(duration=2.5, fps=30)
+            actual_mode, result = self.router.analyse(image, prompt, self.mode)
             self.completed.emit(actual_mode, result)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
@@ -265,9 +266,9 @@ class OblivionWindow(QMainWindow):
             self.memory_error = f"Encrypted memory unavailable: {type(exc).__name__}: {exc}"
 
         self.capture = ScreenCapture(max_width=int(os.getenv("OBLIVION_MAX_IMAGE_WIDTH", "896")))
-        self.normal_interval = float(os.getenv("OBLIVION_NORMAL_INTERVAL_SECONDS", "4.0"))
-        self.game_interval = float(os.getenv("OBLIVION_GAME_INTERVAL_SECONDS", "8.0"))
-        self.base_cooldown = float(os.getenv("OBLIVION_ANALYSIS_COOLDOWN_SECONDS", "5.0"))
+        self.normal_interval = float(os.getenv("OBLIVION_NORMAL_INTERVAL_SECONDS", "2.5"))
+        self.game_interval = float(os.getenv("OBLIVION_GAME_INTERVAL_SECONDS", "2.5"))
+        self.base_cooldown = float(os.getenv("OBLIVION_ANALYSIS_COOLDOWN_SECONDS", "2.5"))
         self.observing = False
         self.last_analysis = 0.0
         self._close_pending = False
