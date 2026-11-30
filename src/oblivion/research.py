@@ -15,6 +15,32 @@ class ResearchSource:
     excerpt: str
 
 
+def verification_query(user_text: str) -> str | None:
+    """Return a domain-aware search query when factual accuracy needs external grounding."""
+    text = " ".join(user_text.casefold().split())
+    if not text:
+        return None
+
+    buffy_terms = ("buffy", "buffyverse", "slayer", "scooby gang", "sunnydale", "watcher council")
+    angel_terms = ("angel the series", "angel investigations", "wolfram", "dark horse angel")
+    epic_terms = ("epic seven", "epic7", "e7 ")
+    explicit_terms = (
+        "verify", "fact check", "fact-check", "check sources", "look up", "research",
+        "is it true", "is that true", "canon", "lore", "continuity", "accurate",
+        "historically", "according to", "what episode", "which episode",
+    )
+
+    if any(term in text for term in buffy_terms):
+        return f"Buffy the Vampire Slayer canon and Buffyverse Wiki: {user_text}"
+    if any(term in text for term in angel_terms):
+        return f"Angel television series canon and Angel Wiki: {user_text}"
+    if any(term in text for term in epic_terms):
+        return f"Epic Seven official game information and reliable game database: {user_text}"
+    if any(term in text for term in explicit_terms):
+        return user_text
+    return None
+
+
 def research_sources(query: str, limit: int = 5) -> list[ResearchSource]:
     """Search public web pages, tolerate empty providers, and extract readable text."""
     query = query.strip()
