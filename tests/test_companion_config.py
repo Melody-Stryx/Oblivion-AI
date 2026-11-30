@@ -88,6 +88,9 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("time.monotonic() - self.last_user_message_at < 12.0", app_source)
         self.assertIn("Screen capture continues while I finish the current request", app_source)
         self.assertIn("_restart_frame_sampler_if_needed", app_source)
+        send_source = app_source.split("    def send_message(self):", 1)[1].split("    def _start_chat", 1)[0]
+        self.assertNotIn("self.observing = False", send_source)
+        self.assertNotIn("_stop_frame_sampler()", send_source)
         self.assertIn("self.last_user_message_at = time.monotonic()", app_source)
         self.assertNotIn("now - self.last_screen_commentary >= cooldown", app_source)
         self.assertIn("a second enemy of the same type is a new threat", companion_source.lower())
