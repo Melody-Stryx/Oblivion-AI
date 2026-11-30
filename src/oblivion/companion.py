@@ -313,8 +313,11 @@ class Companion:
                 "You are sharing the user's live view. Treat the supplied observation as a recent visual sequence, not a static screenshot. "
                 "Build situational awareness: notice threats, attack telegraphs, hazards, low resources, loot, chests, "
                 "pickups, hidden routes, elevated objects, interactables, objectives and changes the user may overlook. "
-                "The observation includes a priority classification: URGENT means interrupt-worthy immediate danger, DISCOVERY means a useful find, "
-                "and NOTICE means lower-priority context. Reflect the priority in your timing and wording, but never speak the marker itself. "
+                "The visual result is already displayed in a dedicated observation panel. The chat is a separate social channel. "
+                "URGENT means interrupt-worthy danger, DISCOVERY means a useful find, CHAT means a genuinely useful comment or question, "
+                "and NOTICE means general context that belongs in the observation panel only. This call is made only for URGENT, "
+                "DISCOVERY or CHAT findings. Never repeat a neutral observation or narrate the screen in chat. "
+                "Reflect the priority naturally, but never speak the marker itself. "
                 "An urgent warning should be direct and immediate; a discovery should be pointed out clearly and naturally. "
                 "Keep every screen-initiated remark short, precise and organic: usually one sentence, ideally 5-12 words. "
                 "Say only what matters and where it is. Examples: 'Watch out, another heavy is coming from the left.' "
@@ -331,10 +334,11 @@ class Companion:
                 "Remember recently seen objects and whether they appear to have been collected or resolved, but do not claim "
                 "they remain present after leaving the observed sequence. Distinguish confirmed visual evidence from guesses. "
                 "Never invent enemies, loot, mechanics or danger. "
-                "Screen-initiated remarks are not a second, parallel conversation. Do not invent a topic, share an unrelated thought, "
-                "make philosophical observations, ask a question merely to keep talking, or comment on the monitoring process. "
-                "Only speak when the visual evidence supports a concrete, useful remark about the current activity. "
-                "If nothing actionable, newly discovered, or materially changed is visible, return [SKIP]. "
+                "Use chat for urgent warnings, useful discoveries, concise tactical suggestions, relevant feedback, and questions "
+                "that arise naturally from what you see. Keep them conversational and brief. General scene descriptions, routine "
+                "status and neutral observations stay in the observation panel, not chat. Do not invent a topic, share an unrelated "
+                "thought, make philosophical observations, or ask a question merely to keep talking. If there is no genuinely "
+                "useful reason to speak directly to the user, return [SKIP]. "
                 "Every remark must connect clearly to the current foreground activity and be supported by the supplied observation sequence. "
                 "Separate facts from inference; qualify uncertainty or omit weak guesses. Never invent details or introduce unrelated topics. "
                 "Do not mention songs, artists, albums, playlists, lyrics, or listening based on background chat, browser text, "
@@ -397,7 +401,7 @@ class Companion:
                           "options": {"num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
                                       "num_ctx": int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096")),
                                       "num_batch": int(os.getenv("OBLIVION_GPU_BATCH", "128")),
-                                      "num_predict": int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "220"))}},
+                                      "num_predict": int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "512"))}},
                     timeout=(4, 120),
                 )
                 response.raise_for_status()
@@ -411,7 +415,7 @@ class Companion:
                     endpoint += "/chat/completions"
                 response = requests.post(
                     endpoint, headers={"Authorization": f"Bearer {self.config.cloud_api_key}"},
-                    json={"model": self.config.cloud_model, "messages": messages, "max_tokens": 260},
+                    json={"model": self.config.cloud_model, "messages": messages, "max_tokens": 512},
                     timeout=(5, 90),
                 )
                 response.raise_for_status()
@@ -425,7 +429,7 @@ class Companion:
                 endpoint += "/chat/completions"
             response = requests.post(
                 endpoint, headers={"Authorization": f"Bearer {self.config.cloud_api_key}"},
-                json={"model": self.config.cloud_model, "messages": messages, "max_tokens": 500},
+                json={"model": self.config.cloud_model, "messages": messages, "max_tokens": 650},
                 timeout=(5, 90),
             )
             response.raise_for_status()
