@@ -111,8 +111,7 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("There's a chest above you.", companion_source)
         self.assertIn("General scene descriptions, routine", companion_source)
         self.assertIn("observation panel, not chat", companion_source)
-        self.assertIn("not a second, parallel conversation", companion_source)
-        self.assertIn("Do not invent a topic, share an unrelated thought", companion_source)
+        self.assertIn("Use chat for urgent warnings, useful discoveries", companion_source)
 
     def test_visual_perception_prioritises_threats_and_hidden_discoveries(self):
         app_prompt = open("src/oblivion/app.py", encoding="utf-8").read()
