@@ -12,7 +12,7 @@ Keep `Oblivion.exe`, `.env`, and `_OblivionRuntime` together. Your configuration
 
 Oblivion handles local AI setup automatically. On first launch, the launcher checks for Ollama, downloads the official Windows installer if needed, verifies its Authenticode signature, installs it for the current Windows user, starts the local service, and downloads the default multimodal model (`qwen3.5:9b`) for both conversation and screen vision. The launcher displays setup and model-download progress. No administrator installation or manual terminal commands should be needed.
 
-The initial setup downloads the Qwen 3.5 9B model (approximately 6.6–7.6 GB) and requires an internet connection and sufficient disk space. Qwen 3.5 handles text and images, so Oblivion can use the same stronger model for conversation and screen understanding. Later launches reuse the installed Ollama runtime and model. Oblivion also creates its `.env` configuration automatically and repairs missing or blank defaults in older configurations without overwriting custom settings. You can change `OBLIVION_CHAT_MODEL` if you want another local chat model.
+The initial setup downloads the Qwen 3.5 9B model (approximately 6.6–7.6 GB) and requires an internet connection and sufficient disk space. Qwen 3.5 handles text and images, so Oblivion can use the same stronger model for conversation and screen understanding. Later launches reuse the installed Ollama runtime and model. Oblivion also creates its `.env` configuration automatically and repairs missing or blank defaults in older configurations without overwriting custom settings. You can change `OBLIVION_CHAT_MODEL` if you want another local chat model. Existing installations migrate only the former built-in model defaults; custom model selections are preserved. The permanent launcher reads the updated model setting and downloads it on the next launch.
 
 ## Voice and live interaction
 
@@ -90,8 +90,8 @@ The main settings are stored in the `.env` file beside the launcher.
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `OBLIVION_OLLAMA_URL` | `http://127.0.0.1:11434` | Local Ollama service address |
-| `OBLIVION_OLLAMA_MODEL` | `qwen2.5vl:7b` | Legacy/default Ollama model setting |
-| `OBLIVION_CHAT_MODEL` | `qwen2.5vl:7b` | Active local chat model |
+| `OBLIVION_OLLAMA_MODEL` | `qwen3.5:9b` | Local multimodal model used for screen vision |
+| `OBLIVION_CHAT_MODEL` | `qwen3.5:9b` | Active local chat model |
 | `OBLIVION_USER_NAME` | Empty | Optional name Oblivion uses to address you |
 | `OBLIVION_CLOUD_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible cloud endpoint (API key required) |
 | `OBLIVION_CLOUD_MODEL` | `gpt-4.1-mini` | Cloud model used for analysis and learning |
