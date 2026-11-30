@@ -87,10 +87,10 @@ class ChatConfigTests(unittest.TestCase):
         app_prompt = open("src/oblivion/app.py", encoding="utf-8").read()
         companion_prompt = inspect.getsource(Companion.respond)
         for phrase in ("ACTIVE VISUAL AWARENESS", "dangerous telegraphs", "chests", "hidden paths",
-                       "Prioritise urgent threats first", "Compare frames to notice"):
+                       "Prioritise urgent threats first", "Compare frames to notice", "[URGENT]", "[DISCOVERY]"):
             self.assertIn(phrase, app_prompt)
         for phrase in ("Build situational awareness", "attack telegraphs", "loot, chests",
-                       "Prioritise immediate danger", "without waiting to be asked"):
+                       "Prioritise immediate danger", "without waiting to be asked", "never speak the marker itself"):
             self.assertIn(phrase, companion_prompt)
 
     def test_screen_commentary_rejects_meta_feedback_template(self):
