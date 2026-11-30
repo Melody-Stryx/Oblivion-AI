@@ -43,6 +43,9 @@ PROMPT = (
     "Track objects and state changes across frames. In games, actively search for things the player may not have noticed: "
     "approaching or attacking enemies, dangerous telegraphs, hazards, low health or ammunition, nearby loot, chests, pickups, "
     "hidden paths, elevated platforms, interactable objects, objectives, timers and important status changes. "
+    "Classify each useful finding with exactly one leading marker: [URGENT] for an immediate threat or critical low-resource warning, "
+    "[DISCOVERY] for a clearly useful chest, pickup, route or interactable, or [NOTICE] for other useful context. "
+    "Use [SKIP] when nothing merits attention. The marker is for routing, not part of the spoken remark. "
     "Prioritise urgent threats first, then valuable opportunities and discoveries. Use spatial language grounded in the image "
     "(for example, 'above you on the ledge' or 'approaching from the left') only when location is clear. "
     "Distinguish confirmed objects from possible ones; never invent a chest, enemy, attack or resource. "
@@ -1038,12 +1041,26 @@ class OblivionWindow(QMainWindow):
             f"window: {snapshot.foreground_title or 'unknown'}; "
             f"game-like/fullscreen: {snapshot.game_like}"
         )
-        observation = f"{foreground_context}\\nVisual evidence: {result.strip()}"
+        visual = result.strip()
+        marker = "[NOTICE]"
+        cooldown = 90.0
+        if visual.startswith("[URGENT]"):
+            marker, cooldown = "[URGENT]", 5.0
+        elif visual.startswith("[DISCOVERY]"):
+            marker, cooldown = "[DISCOVERY]", 20.0
+        elif visual.startswith("[NOTICE]"):
+            visual = visual[len("[NOTICE]"):].strip()
+        elif visual.startswith("[SKIP]"):
+            visual = ""
+        if visual.startswith("[URGENT]"):
+            visual = visual[len("[URGENT]"):].strip()
+        elif visual.startswith("[DISCOVERY]"):
+            visual = visual[len("[DISCOVERY]"):].strip()
+        observation = f"{foreground_context}\\nPriority: {marker}\\nVisual evidence: {visual}"
         normalized = " ".join(observation.lower().split())
         now = time.monotonic()
-        if (observation and not normalized.startswith("[skip]")
-                and normalized != self.last_screen_commentary_text
-                and now - self.last_screen_commentary >= 90.0
+        if (visual and normalized != self.last_screen_commentary_text
+                and now - self.last_screen_commentary >= cooldown
                 and not self.chat_busy and not (self.speech_thread and self.speech_thread.isRunning())
                 and not (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())):
             self.last_screen_commentary = now
