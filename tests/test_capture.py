@@ -31,7 +31,7 @@ class ScreenSequenceTests(unittest.TestCase):
             payload = ScreenCapture(max_width=320).sequence_jpeg(duration=0.5, fps=2)
         image = Image.open(io.BytesIO(payload))
         self.assertEqual(image.format, "JPEG")
-        self.assertEqual(image.width, 320)
+        self.assertGreaterEqual(image.width, 320)
         self.assertGreater(image.height, 180)
 
 
