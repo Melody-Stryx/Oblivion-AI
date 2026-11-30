@@ -395,18 +395,50 @@ class Companion:
             if not self.config.local_ready:
                 raise RuntimeError("No chat model is configured. Set OBLIVION_CHAT_MODEL to a local Ollama chat model.")
             try:
+                local_payload = {
+                    "model": self.config.ollama_model,
+                    "messages": messages,
+                    "stream": False,
+                    "keep_alive": os.getenv("OBLIVION_MODEL_KEEP_ALIVE", "15m"),
+                    "options": {
+                        "num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
+                        "num_ctx": int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096")),
+                        "num_batch": int(os.getenv("OBLIVION_GPU_BATCH", "128")),
+                        "num_predict": int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "512")),
+                    },
+                }
                 response = requests.post(
                     f"{self.config.ollama_url}/api/chat",
-                    json={"model": self.config.ollama_model, "messages": messages, "stream": False,
-                          "keep_alive": os.getenv("OBLIVION_MODEL_KEEP_ALIVE", "15m"),
-                          "options": {"num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
-                                      "num_ctx": int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096")),
-                                      "num_batch": int(os.getenv("OBLIVION_GPU_BATCH", "128")),
-                                      "num_predict": int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "512"))}},
-                    timeout=(4, 120),
+                    json=local_payload,
+                    timeout=(4, max(30.0, float(os.getenv("OBLIVION_CHAT_TIMEOUT_SECONDS", "120")))),
                 )
                 response.raise_for_status()
-                answer = response.json().get("message", {}).get("content", "").strip()
+                data = response.json()
+                answer = data.get("message", {}).get("content", "").strip()
+                if not answer:
+                    # Some thinking-capable models can spend the whole generation
+                    # budget reasoning without producing a user-facing message.
+                    # Retry once with thinking disabled before treating it as failure.
+                    retry_payload = dict(local_payload)
+                    retry_payload["think"] = False
+                    retry_payload["options"] = dict(local_payload["options"])
+                    retry_payload["options"]["num_predict"] = max(
+                        256, int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "512"))
+                    )
+                    response = requests.post(
+                        f"{self.config.ollama_url}/api/chat",
+                        json=retry_payload,
+                        timeout=(4, max(30.0, float(os.getenv("OBLIVION_CHAT_TIMEOUT_SECONDS", "120")))),
+                    )
+                    response.raise_for_status()
+                    data = response.json()
+                    answer = data.get("message", {}).get("content", "").strip()
+                    if not answer and not self.config.cloud_ready:
+                        raise RuntimeError(
+                            "Ollama completed without a user-facing message, even after a non-thinking retry."
+                        )
+                    if not answer:
+                        raise requests.RequestException("Ollama returned an empty response after retry.")
                 actual_route = "local"
             except requests.RequestException:
                 if not self.config.cloud_ready:
