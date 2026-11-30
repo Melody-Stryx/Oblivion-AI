@@ -1078,7 +1078,7 @@ class OblivionWindow(QMainWindow):
         elif visual.startswith("[DISCOVERY]"):
             visual = visual[len("[DISCOVERY]"):].strip()
         observation = f"{foreground_context}\\nPriority: {marker}\\nVisual evidence: {visual}"
-        normalized = " ".join(observation.lower().split())
+        normalized = " ".join(f"{marker} {visual}".lower().split())
         if (visual and normalized != self.last_screen_commentary_text
                 and not self.chat_busy
                 and not (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())):
