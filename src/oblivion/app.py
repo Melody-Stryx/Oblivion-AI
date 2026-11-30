@@ -25,17 +25,28 @@ from oblivion.voice import (
 def migrate_builtin_model_defaults(env_path: Path) -> bool:
     """Persist the new bundled model only when the old built-in default is still selected.
 
-    The current process keeps its already-loaded model configuration. The permanent
-    launcher reads the migrated .env on the next start and downloads the new model.
-    Explicit user-selected models are left untouched.
+    Keep plain KEY=value syntax because the permanent launcher reads this file
+    directly. The current process keeps its already-loaded model configuration;
+    the launcher downloads the new model on the next start. Custom models survive.
     """
+    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.is_file() else []
     changed = False
     for key in ("OBLIVION_OLLAMA_MODEL", "OBLIVION_CHAT_MODEL"):
         value = os.getenv(key, "").strip()
         if value in {"", LEGACY_DEFAULT_CHAT_MODEL}:
-            if value != DEFAULT_CHAT_MODEL:
-                set_key(str(env_path), key, DEFAULT_CHAT_MODEL)
-                changed = True
+            if value == DEFAULT_CHAT_MODEL:
+                continue
+            replacement = f"{key}={DEFAULT_CHAT_MODEL}"
+            for index, line in enumerate(lines):
+                existing_key, separator, _existing_value = line.partition("=")
+                if separator and existing_key.strip() == key:
+                    lines[index] = replacement
+                    break
+            else:
+                lines.append(replacement)
+            changed = True
+    if changed:
+        env_path.write_text("\\n".join(lines).rstrip() + "\\n", encoding="utf-8")
     return changed
 
 
