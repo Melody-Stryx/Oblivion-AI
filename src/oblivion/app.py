@@ -924,7 +924,15 @@ class OblivionWindow(QMainWindow):
         self.notification_toast.notify(text)
 
     def on_chat_error(self, message):
-        self.chat_output.append(f"<b>Oblivion:</b> I couldn't complete that request. {self._html(message)}")
+        detail = str(message)
+        lowered = detail.casefold()
+        if "readtimeout" in lowered or "timed out" in lowered:
+            friendly = "That took longer than the local model allowed. I've kept the conversation; try again once the model has finished loading."
+        elif "empty response" in lowered or "without a user-facing message" in lowered:
+            friendly = "The model finished without producing a reply. The request wasn't added to memory; please try once more."
+        else:
+            friendly = f"I couldn't complete that request. {detail}"
+        self.chat_output.append(f"<b>Oblivion:</b> {self._html(friendly)}")
         self.status.setText("Chat request failed. Existing memory remains intact.")
 
     def on_chat_finished(self):
