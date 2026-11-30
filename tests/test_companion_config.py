@@ -95,6 +95,15 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("a second chest in another location is a new", companion_source.lower())
         self.assertIn("instant-kill claim", companion_source.lower())
 
+    def test_screen_alerts_are_short_precise_and_actionable(self):
+        app_source = open("src/oblivion/app.py", encoding="utf-8").read()
+        companion_source = inspect.getsource(Companion.respond)
+        self.assertIn("usually one short sentence, ideally 5-12 words", app_source)
+        self.assertIn("Do not describe decorative appearance", app_source)
+        self.assertIn("usually one sentence, ideally 5-12 words", companion_source)
+        self.assertIn("No flowery adjectives, scene narration", companion_source)
+        self.assertIn("There's a chest above you.", companion_source)
+
     def test_visual_perception_prioritises_threats_and_hidden_discoveries(self):
         app_prompt = open("src/oblivion/app.py", encoding="utf-8").read()
         companion_prompt = inspect.getsource(Companion.respond)
