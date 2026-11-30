@@ -23,8 +23,9 @@ class ModelMigrationTests(unittest.TestCase):
                 "OBLIVION_CHAT_MODEL": LEGACY_DEFAULT_CHAT_MODEL,
             }, clear=True):
                 self.assertTrue(migrate_builtin_model_defaults(env_path))
-                # Keep the already-running process on its loaded model.
-                self.assertEqual(os.environ["OBLIVION_CHAT_MODEL"], LEGACY_DEFAULT_CHAT_MODEL)
+                # The active process must use the migrated default immediately.
+                self.assertEqual(os.environ["OBLIVION_CHAT_MODEL"], DEFAULT_CHAT_MODEL)
+                self.assertEqual(os.environ["OBLIVION_OLLAMA_MODEL"], DEFAULT_CHAT_MODEL)
 
             saved = env_path.read_text(encoding="utf-8")
             self.assertIn(f"OBLIVION_OLLAMA_MODEL={DEFAULT_CHAT_MODEL}", saved)
