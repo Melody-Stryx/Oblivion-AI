@@ -84,7 +84,9 @@ class ModelRouter:
         response = requests.post(
             f"{self.config.ollama_url}/api/chat",
             json=payload,
-            timeout=(3, 20),
+            # Vision inference may need to load a cold model or process a multi-frame
+            # contact sheet. Twenty seconds caused avoidable failures on slower GPUs.
+            timeout=(4, max(30.0, float(os.getenv("OBLIVION_VISION_TIMEOUT_SECONDS", "120"))),),
         )
         response.raise_for_status()
         data = response.json()
