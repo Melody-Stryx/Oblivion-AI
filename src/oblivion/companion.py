@@ -353,7 +353,7 @@ class Companion:
                 "Never ask the user to explain something already visible. "
                 "Distinguish direct current evidence from inference, and never invent details. "
                 "Speak as a person sharing the moment, not as a monitoring system producing a report. "
-                "Keep this to one or two short sentences and no more than 45 words. Do not teach, explain the whole interface, or deliver a monologue. If there is no worthwhile observation, thought, feedback, or genuine curiosity, return [SKIP]."
+                "Keep this to one or two short sentences and no more than 45 words. Do not teach, explain the whole interface, or deliver a monologue. The visual finding itself is already in the observation panel; return [SKIP] unless there is a worthwhile direct conversational contribution."
                 f"\nVISIBLE OBSERVATION:\n{screen_observation[:2500]}"
             )
         dps_instruction = ""
