@@ -10,9 +10,9 @@ Keep `Oblivion.exe`, `.env`, and `_OblivionRuntime` together. Your configuration
 
 ## First run: local AI
 
-Oblivion handles local AI setup automatically. On first launch, the launcher checks for Ollama, downloads the official Windows installer if needed, verifies its Authenticode signature, installs it for the current Windows user, starts the local service, and downloads the default vision-capable chat model (`qwen2.5vl:7b`). The launcher displays setup and model-download progress. No administrator installation or manual terminal commands should be needed.
+Oblivion handles local AI setup automatically. On first launch, the launcher checks for Ollama, downloads the official Windows installer if needed, verifies its Authenticode signature, installs it for the current Windows user, starts the local service, and downloads the default multimodal model (`qwen3.5:9b`) for both conversation and screen vision. The launcher displays setup and model-download progress. No administrator installation or manual terminal commands should be needed.
 
-The initial setup downloads several gigabytes and requires an internet connection and sufficient disk space. Later launches reuse the installed Ollama runtime and model. Oblivion also creates its `.env` configuration automatically and repairs missing or blank defaults in older configurations without overwriting custom settings. You can change `OBLIVION_CHAT_MODEL` if you want another local chat model.
+The initial setup downloads the Qwen 3.5 9B model (approximately 6.6–7.6 GB) and requires an internet connection and sufficient disk space. Qwen 3.5 handles text and images, so Oblivion can use the same stronger model for conversation and screen understanding. Later launches reuse the installed Ollama runtime and model. Oblivion also creates its `.env` configuration automatically and repairs missing or blank defaults in older configurations without overwriting custom settings. You can change `OBLIVION_CHAT_MODEL` if you want another local chat model.
 
 ## Voice and live interaction
 
