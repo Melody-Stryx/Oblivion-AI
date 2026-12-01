@@ -53,13 +53,18 @@ class LocalModelRuntime:
             ) from exc
 
         self.model_directory.mkdir(parents=True, exist_ok=True)
-        free_bytes = shutil.disk_usage(self.model_directory).free
-        required_bytes = int(7.5 * 1024 ** 3)
-        if free_bytes < required_bytes:
-            raise RuntimeError(
-                "Oblivion needs approximately 7.5 GiB of free space to download "
-                "her local language model and vision projector."
+        missing_model = not self.model_path.is_file()
+        missing_vision = not self.vision_path.is_file()
+        if missing_model or missing_vision:
+            required_bytes = (
+                (6_200_000_000 if missing_model else 0)
+                + (950_000_000 if missing_vision else 0)
+                + 512 * 1024 ** 2
             )
+            if shutil.disk_usage(self.model_directory).free < required_bytes:
+                raise RuntimeError(
+                    "Oblivion does not have enough free disk space to download the missing local model files."
+                )
         disable_progress_bars()
         if not self.model_path.is_file():
             self.model_path = Path(hf_hub_download(
