@@ -1816,12 +1816,8 @@ def _install_crash_logging() -> Path:
     return log_path
 
 
-def main():
-    _install_crash_logging()
-    env_path = Path.cwd() / ".env"
-    load_dotenv(env_path)
-    migrate_builtin_model_defaults(env_path)
-    # Upgrade only the former built-in defaults; preserve deliberate user overrides.
+def apply_legacy_runtime_defaults() -> None:
+    """Upgrade only known built-in defaults while preserving explicit user tuning."""
     legacy_defaults = {
         "OBLIVION_NORMAL_INTERVAL_SECONDS": ("2.5", "4.0"),
         "OBLIVION_GAME_INTERVAL_SECONDS": ("6", "2.5"),
@@ -1831,6 +1827,14 @@ def main():
     for key, (legacy, optimized) in legacy_defaults.items():
         if os.getenv(key) in {None, legacy}:
             os.environ[key] = optimized
+
+
+def main():
+    _install_crash_logging()
+    env_path = Path.cwd() / ".env"
+    load_dotenv(env_path)
+    migrate_builtin_model_defaults(env_path)
+    apply_legacy_runtime_defaults()
     if sys.platform == "win32":
         try:
             import psutil
