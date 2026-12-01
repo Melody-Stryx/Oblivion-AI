@@ -68,3 +68,19 @@ def test_semantic_index_updates_incrementally_and_cascades_deletes(tmp_path):
 
     store.delete_conversation(conversation_id)
     assert index.search("Who is my partner?") == []
+
+
+
+def test_empty_history_does_not_load_embedding_model(tmp_path):
+    class UnavailableEmbedder:
+        def embed(self, texts):
+            raise AssertionError("Embedding should not run without prior messages.")
+
+    store = ConversationStore(tmp_path / "empty.sqlite3")
+    current_id = store.create_conversation("Only conversation")
+    store.add_message(current_id, "user", "First message in this database.")
+    index = SemanticIndex(store.path, embedder=UnavailableEmbedder())
+
+    assert index.search(
+        "Anything relevant?", exclude_conversation_id=current_id
+    ) == []
