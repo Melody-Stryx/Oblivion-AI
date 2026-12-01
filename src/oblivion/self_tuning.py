@@ -39,8 +39,8 @@ class SelfTuner:
         "normal_interval": TuningSpec(1.0, 30.0, 0.5, 2.5),
         "game_interval": TuningSpec(1.0, 15.0, 0.5, 2.5),
         "analysis_cooldown": TuningSpec(1.0, 30.0, 0.5, 2.5),
-        "memory_knowledge_limit": TuningSpec(4.0, 30.0, 1.0, 12.0),
-        "memory_belief_limit": TuningSpec(4.0, 40.0, 1.0, 20.0),
+        "retrieval_knowledge_limit": TuningSpec(4.0, 30.0, 1.0, 12.0),
+        "retrieval_belief_limit": TuningSpec(4.0, 40.0, 1.0, 20.0),
         "reasoning_tokens": TuningSpec(128.0, 2048.0, 64.0, 512.0),
         "screen_keyframes": TuningSpec(2.0, 10.0, 1.0, 6.0),
     }
@@ -64,6 +64,8 @@ class SelfTuner:
         if key not in self.SPECS:
             raise KeyError(f"Runtime setting is not self-tunable: {key}")
         spec = self.SPECS[key]
+        if self.pending is not None and self.pending.key == key:
+            return self.pending.candidate
         try:
             stored = self.memory.get_setting(f"self_tune_{key}", str(spec.baseline))
             value = self._number(stored)
