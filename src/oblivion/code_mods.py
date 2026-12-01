@@ -586,22 +586,21 @@ class CodeModEngine:
             temporary.write_text(content, encoding="utf-8")
             temporary.replace(path)
 
+        changed_paths: set[str] = set()
         try:
             for relative, content in changes.items():
                 mod_path = self.project_root / "mods" / relative
                 deletion_marker = self.project_root / "mods" / ".delete" / relative
                 if content is None:
                     write_mod(deletion_marker, "Delete this project file when the mod is enabled.\\n")
+                    changed_paths.add((Path(".delete") / relative).as_posix())
                 else:
                     write_mod(mod_path, content)
+                    changed_paths.add(relative.as_posix())
                     if deletion_marker.exists():
                         remember(deletion_marker)
                         deletion_marker.unlink()
-
-            changed_paths = set()
-            for relative, content in changes.items():
-                changed_paths.add(relative.as_posix())
-                changed_paths.add((Path(".delete") / relative).as_posix())
+                        changed_paths.add((Path(".delete") / relative).as_posix())
             settings.disabled_mods = [
                 item for item in settings.disabled_mods if item not in changed_paths
             ]
