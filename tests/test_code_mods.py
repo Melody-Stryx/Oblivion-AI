@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from oblivion.code_mods import CodeModEngine, is_ui_change_request
+from oblivion.code_mods import CodeModEngine, is_code_change_request, is_ui_change_request
 
 
 class FakeModel:
@@ -17,66 +17,95 @@ def _project(tmp_path):
     source = tmp_path / "src" / "oblivion" / "app.py"
     source.parent.mkdir(parents=True)
     source.write_text(
+        '"""Desktop UI."""\n'
         "class ChatWindow:\n"
-        "    def _build_ui(self) -> None:\n"
-        "        self.label = 'original'\n",
+        "    def send(self):\n"
+        "        return 'original'\n",
         encoding="utf-8",
     )
     return source
 
 
-def test_ui_request_detection_requires_action_and_ui_target():
+def _pass_checks(engine, monkeypatch):
+    monkeypatch.setattr(
+        engine, "_validate_and_test",
+        lambda changes: {"syntax": "passed", "tests": "passed", "test_output": "2 passed"},
+    )
+
+
+def test_change_request_detection_is_not_ui_limited():
+    assert is_code_change_request("Change the inference engine")
+    assert is_code_change_request("Add a new memory capability to Oblivion")
+    assert is_code_change_request("Rewrite the code editor")
     assert is_ui_change_request("Make the chat window resizable")
-    assert is_ui_change_request("Add a compact mode to the UI")
-    assert not is_ui_change_request("The UI looks good")
-    assert not is_ui_change_request("Make a better argument")
+    assert not is_code_change_request("The UI looks good")
+    assert not is_code_change_request("Explain how inference works")
 
 
-def test_code_mod_writes_only_validated_override(tmp_path):
+def test_editor_can_change_any_module_and_create_new_modules(tmp_path, monkeypatch):
     source = _project(tmp_path)
-    generated = (
-        "    def _build_ui(self) -> None:\n"
-        "        self.label = 'modified'\n"
-    )
+    engine = CodeModEngine(tmp_path)
+    _pass_checks(engine, monkeypatch)
     model = FakeModel([
-        json.dumps({"methods": ["_build_ui"]}),
-        json.dumps({"methods": [{"name": "_build_ui", "source": generated}]}),
+        json.dumps({"files": [
+            {"path": "src/oblivion/inference.py", "action": "create", "reason": "new module"},
+            {"path": "src/oblivion/app.py", "action": "update", "reason": "wire module"},
+        ]}),
+        json.dumps({"content": '"""New inference component."""\n\ndef infer():\n    return "new"\n'}),
+        json.dumps({"content": '"""Updated UI."""\nclass ChatWindow:\n    def send(self):\n        return "updated"\n'}),
     ])
 
-    result = CodeModEngine(tmp_path).apply_ui_request(
-        "Make the chat window resizable", model
-    )
+    result = engine.apply_request("Add a new inference component to Oblivion", model)
 
-    mod = tmp_path / "mods" / "src" / "oblivion" / "app.py"
-    assert result["methods"] == ["_build_ui"]
-    assert mod.is_file()
-    assert "modified" in mod.read_text(encoding="utf-8")
+    assert set(result["files"]) == {
+        "src/oblivion/inference.py", "src/oblivion/app.py",
+    }
+    assert (tmp_path / "mods/src/oblivion/inference.py").is_file()
+    assert "updated" in (tmp_path / "mods/src/oblivion/app.py").read_text(encoding="utf-8")
     assert "original" in source.read_text(encoding="utf-8")
-    compile(mod.read_text(encoding="utf-8"), str(mod), "exec")
 
 
-def test_code_mod_rejects_signature_changes_and_dangerous_calls(tmp_path):
+def test_editor_writes_only_after_successful_validation(tmp_path, monkeypatch):
     _project(tmp_path)
+    engine = CodeModEngine(tmp_path)
+    monkeypatch.setattr(
+        engine, "_validate_and_test",
+        lambda changes: {
+            "syntax": "passed", "tests": "failed", "test_output": "assertion failed",
+        },
+    )
     model = FakeModel([
-        json.dumps({"methods": ["_build_ui"]}),
-        json.dumps({"methods": [{
-            "name": "_build_ui",
-            "source": "    def _build_ui(self, extra) -> None:\n        self.label = eval('1')\n",
-        }]}),
+        json.dumps({"files": [
+            {"path": "src/oblivion/app.py", "action": "update", "reason": "change"},
+        ]}),
+        json.dumps({"content": 'class ChatWindow:\n    def send(self):\n        return "changed"\n'}),
     ])
+
+    with pytest.raises(RuntimeError, match="failed the project test suite"):
+        engine.apply_request("Change Oblivion's app", model)
+
+    assert not (tmp_path / "mods/src/oblivion/app.py").exists()
+
+
+def test_editor_rejects_paths_outside_project_and_reserved_directories(tmp_path):
+    engine = CodeModEngine(tmp_path)
+
     with pytest.raises(ValueError):
-        CodeModEngine(tmp_path).apply_ui_request(
-            "Make the chat window resizable", model
-        )
-    assert not (tmp_path / "mods" / "src" / "oblivion" / "app.py").exists()
+        engine._safe_relative_path("../outside.py")
+    with pytest.raises(ValueError):
+        engine._safe_relative_path("mods/src/oblivion/app.py")
+    with pytest.raises(ValueError):
+        engine._safe_relative_path("models/private.gguf")
 
 
-def test_code_mod_rejects_unapproved_method(tmp_path):
+def test_editor_rejects_updating_missing_file(tmp_path):
     _project(tmp_path)
+    engine = CodeModEngine(tmp_path)
     model = FakeModel([
-        json.dumps({"methods": ["_send"]}),
+        json.dumps({"files": [
+            {"path": "src/oblivion/missing.py", "action": "update", "reason": "missing"},
+        ]}),
     ])
-    with pytest.raises(ValueError):
-        CodeModEngine(tmp_path).apply_ui_request(
-            "Change the chat window", model
-        )
+
+    with pytest.raises(ValueError, match="does not exist"):
+        engine.apply_request("Add a new memory feature", model)
