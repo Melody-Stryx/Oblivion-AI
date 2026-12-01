@@ -152,6 +152,23 @@ class EncryptedMemoryTests(unittest.TestCase):
             self.assertEqual(belief["status"], "hypothesis")
             self.assertLessEqual(belief["confidence"], 0.70)
 
+    def test_identity_persists_across_companion_reconstruction_and_keeps_revisions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            baseline = "Oblivion has a stable independent identity."
+            self.assertEqual(memory.get_identity(baseline), baseline)
+            revised = baseline + " She develops her perspective through experience."
+            self.assertTrue(memory.revise_identity(
+                revised, "A considered change in self-understanding.",
+                "Repeated experience showed this is part of her continuing identity.",
+            ))
+            reopened = EncryptedMemory(Path(folder) / "memory.sqlite3")
+            self.assertEqual(reopened.get_identity("A different bundled default."), revised)
+            revisions = reopened.identity_revisions()
+            self.assertEqual(len(revisions), 1)
+            self.assertEqual(revisions[0]["previous_identity"], baseline)
+            self.assertIn("considered change", revisions[0]["reason"])
+
     def test_live_traits_persist_and_are_clamped(self):
         with tempfile.TemporaryDirectory() as folder:
             memory = self.make_memory(folder)
