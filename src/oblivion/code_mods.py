@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from oblivion.config import data_directory
+from oblivion.config import Settings, data_directory
 from oblivion.self_knowledge import ArchitectureMap
 
 
@@ -458,12 +458,15 @@ class CodeModEngine:
         changes = {Path(path): content for path, content in generated.items()}
         checks = self._validate_and_test(changes)
         if checks["tests"] in {"failed", "timed_out"}:
+            reason = "timed out" if checks["tests"] == "timed_out" else "failed"
             raise RuntimeError(
-                "The proposed changes failed the project test suite. No mods were written. "
-                + checks["test_output"]
+                f"The proposed changes were not applied because the project test suite {reason}. "
+                "No mods were written. " + checks["test_output"]
             )
 
         written: list[tuple[Path, bytes | None]] = []
+        settings = Settings.load()
+        previous_disabled = list(settings.disabled_mods)
         try:
             for relative, content in changes.items():
                 mod_path = self.project_root / "mods" / relative
@@ -473,12 +476,23 @@ class CodeModEngine:
                 temporary = mod_path.with_name(mod_path.name + ".oblivion-tmp")
                 temporary.write_text(content, encoding="utf-8")
                 temporary.replace(mod_path)
+            changed_paths = {path.as_posix() for path in changes}
+            settings.disabled_mods = [
+                item for item in settings.disabled_mods if item not in changed_paths
+            ]
+            if settings.disabled_mods != previous_disabled:
+                settings.save()
         except Exception:
             for path, previous in reversed(written):
                 if previous is None:
                     path.unlink(missing_ok=True)
                 else:
                     path.write_bytes(previous)
+            settings.disabled_mods = previous_disabled
+            try:
+                settings.save()
+            except OSError:
+                pass
             raise
 
         log_path = data_directory() / "code_mod_history.json"
