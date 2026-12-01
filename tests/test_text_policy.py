@@ -32,7 +32,7 @@ def test_indented_fenced_code_is_preserved_when_chunks_split_at_indent():
     sanitizer = OutputSanitizer()
     output = "".join(
         sanitizer.feed(chunk)
-        for chunk in ["Before—.\\n  ", "```py", "thon\\nx = 'a—b'\\n  ", "```\\nAfter—."]
+        for chunk in ["Before—.\n  ", "```py", "thon\nx = 'a—b'\n  ", "```\nAfter—."]
     )
     output += sanitizer.finish()
-    assert output == "Before-.\\n  ```python\\nx = 'a—b'\\n  ```\\nAfter-."
+    assert output == "Before-.\n  ```python\nx = 'a—b'\n  ```\nAfter-."
