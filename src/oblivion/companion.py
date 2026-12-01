@@ -449,7 +449,7 @@ class Companion:
                         "num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
                         "num_ctx": int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096")),
                         "num_batch": int(os.getenv("OBLIVION_GPU_BATCH", "128")),
-                        "num_predict": int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "512")),
+                        "num_predict": int(self.self_tuner.current("reasoning_tokens")),
                     },
                 }
                 response = requests.post(
