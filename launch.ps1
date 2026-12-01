@@ -9,6 +9,74 @@ function Stop-WithMessage([string]$Message) {
     exit 1
 }
 
+function Update-Oblivion {
+    $Repository = "Melody-Stryx/Oblivion-AI"
+    $VersionFile = Join-Path $PSScriptRoot ".oblivion-version"
+    $TempRoot = Join-Path $env:TEMP ("oblivion-update-" + [guid]::NewGuid().ToString("N"))
+    $Headers = @{ "User-Agent" = "Oblivion-AI-Updater"; "Accept" = "application/vnd.github+json" }
+
+    try {
+        Write-Host "Checking GitHub for Oblivion updates..."
+        $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repository/commits/main" -Headers $Headers
+        $LatestCommit = [string]$Release.sha
+        if ($LatestCommit -notmatch "^[0-9a-f]{40}$") {
+            throw "GitHub returned an invalid commit identifier."
+        }
+
+        $InstalledCommit = ""
+        if (Test-Path -LiteralPath $VersionFile) {
+            $InstalledCommit = (Get-Content -LiteralPath $VersionFile -Raw).Trim()
+        }
+
+        if ($InstalledCommit -eq $LatestCommit) {
+            Write-Host "Oblivion is up to date."
+            return
+        }
+
+        Write-Host "Updating Oblivion to $($LatestCommit.Substring(0, 7))..."
+        New-Item -ItemType Directory -Force -Path $TempRoot | Out-Null
+        $ArchivePath = Join-Path $TempRoot "source.zip"
+        $ExtractPath = Join-Path $TempRoot "source"
+        Invoke-WebRequest -Uri "https://codeload.github.com/$Repository/zip/$LatestCommit" -OutFile $ArchivePath
+        Expand-Archive -LiteralPath $ArchivePath -DestinationPath $ExtractPath -Force
+
+        $SourceRoot = Get-ChildItem -LiteralPath $ExtractPath -Directory | Select-Object -First 1
+        if (-not $SourceRoot -or -not (Test-Path -LiteralPath (Join-Path $SourceRoot.FullName "pyproject.toml"))) {
+            throw "The downloaded update did not contain a valid Oblivion source tree."
+        }
+
+        $ExcludedDirectories = @(".git", ".venv", "venv", "models", "__pycache__", ".pytest_cache", "build", "dist")
+        $CopyDirectory = {
+            param([string]$Source, [string]$Destination)
+            New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+            foreach ($File in Get-ChildItem -LiteralPath $Source -File -Force) {
+                if ($File.Name -eq ".oblivion-version" -or $File.Name -eq ".env" -or
+                    $File.Name -like "*.sqlite3" -or $File.Name -like "*.db") {
+                    continue
+                }
+                Copy-Item -LiteralPath $File.FullName -Destination (Join-Path $Destination $File.Name) -Force
+            }
+            foreach ($Directory in Get-ChildItem -LiteralPath $Source -Directory -Force) {
+                if ($ExcludedDirectories -contains $Directory.Name) { continue }
+                & $CopyDirectory $Directory.FullName (Join-Path $Destination $Directory.Name)
+            }
+        }
+        & $CopyDirectory $SourceRoot.FullName $PSScriptRoot
+
+        Set-Content -LiteralPath $VersionFile -Value $LatestCommit -NoNewline
+        Write-Host "Oblivion updated successfully."
+    }
+    catch {
+        Write-Host ("Update check failed: " + $_.Exception.Message) -ForegroundColor Yellow
+        Write-Host "Continuing with the currently installed version." -ForegroundColor Yellow
+    }
+    finally {
+        Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Update-Oblivion
+
 # The pinned CUDA wheel is built for CPython 3.11 on Windows x64.
 $PythonCommand = $null
 $PythonArgs = @()
