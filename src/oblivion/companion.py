@@ -16,6 +16,7 @@ from oblivion.dps import is_dps_request
 from oblivion.providers import get_cloud_api_key, normalize_local_ollama_url
 from oblivion.self_tuning import SelfTuner
 from oblivion.self_modification import SelfModificationManager
+from oblivion.maintenance import SelfMaintenanceManager
 
 DEFAULT_CHAT_MODEL = "qwen3.5:9b"
 LEGACY_DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
@@ -242,7 +243,15 @@ class Companion:
             import tempfile
             data_root = Path(tempfile.gettempdir()) / "oblivion-self-modification"
         self.self_modification = SelfModificationManager(source_root, Path(data_root))
+        self.self_maintenance = SelfMaintenanceManager(
+            self.self_modification.root, self.self_modification.data_root,
+            self.self_modification, install_root=Path.cwd(),
+        )
         self.pending_research_queries: list[str] = []
+
+    def maintain_self(self):
+        """Run evidence-based housekeeping and return the audited maintenance report."""
+        return self.self_maintenance.run()
 
     def inspect_self(self, relative_path: str):
         """Read one of Oblivion's own installation files for architectural understanding."""
