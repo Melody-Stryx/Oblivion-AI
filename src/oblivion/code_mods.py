@@ -34,7 +34,8 @@ def is_code_change_request(text: str) -> bool:
     action = re.search(
         r"\b(change|modify|update|redesign|add|remove|move|resize|make|"
         r"put|place|replace|rework|simplify|implement|build|create|fix|"
-        r"rewrite|refactor|extend|improve|integrate|support|enable)\b",
+        r"rewrite|refactor|extend|improve|integrate|support|enable|expand|"
+        r"enhance|upgrade|teach|equip|give|allow)\b",
         text, re.IGNORECASE,
     )
     target = re.search(
@@ -43,7 +44,9 @@ def is_code_change_request(text: str) -> bool:
         r"memory|storage|database|settings|launcher|updater|worker|"
         r"capability|feature|functionality|test suite|tests|ui|interface|"
         r"window|button|panel|toolbar|sidebar|transcript|composer|layout|"
-        r"theme|font|spacing)\b",
+        r"theme|font|spacing|personality|identity|learning|retrieval|"
+        r"reasoning|remember|recall|voice|screen|tool|plugin|workflow|"
+        r"task execution|web research|internet access|browser)\b",
         text, re.IGNORECASE,
     )
     return bool(action and target)
