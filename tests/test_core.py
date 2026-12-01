@@ -131,6 +131,7 @@ def test_self_development_proposal_requires_real_reflection_and_persists(tmp_pat
     assert reopened.update_development_proposal(proposal_id, "accepted")
     assert reopened.development_proposals()[0]["status"] == "accepted"
     assert not reopened.update_development_proposal(proposal_id, "self_modified")
+    assert not reopened.update_development_proposal(proposal_id, "verified")
 
 
 
