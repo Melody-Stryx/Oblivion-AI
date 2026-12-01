@@ -264,6 +264,18 @@ class ChatWindow(QMainWindow):
         layout.addWidget(QLabel(
             "Enable or disable each local source override. Changes take effect after restarting Oblivion."
         ))
+        failures = ModHealth().pending_failures()
+        if failures:
+            failure_text = "\\n".join(
+                f"{item['path']}: {item.get('reason', 'Validation failed')[:500]}"
+                for item in failures
+            )
+            failure_label = QLabel(
+                "Automatically disabled after a failed check. The original file is active; "
+                "the mod source is preserved for repair:\\n" + failure_text
+            )
+            failure_label.setWordWrap(True)
+            layout.addWidget(failure_label)
         mod_list = QListWidget()
         layout.addWidget(mod_list, 1)
         if not mod_files:
