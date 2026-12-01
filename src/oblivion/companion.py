@@ -13,7 +13,7 @@ from langdetect import detect_langs, LangDetectException
 from oblivion.memory import EncryptedMemory
 from oblivion.research import research_sources, verification_query
 from oblivion.dps import is_dps_request
-from oblivion.providers import get_cloud_api_key
+from oblivion.providers import get_cloud_api_key, normalize_local_ollama_url
 from oblivion.self_tuning import SelfTuner
 from oblivion.self_modification import SelfModificationManager
 
@@ -121,7 +121,7 @@ class ChatConfig:
     @classmethod
     def from_environment(cls) -> "ChatConfig":
         return cls(
-            ollama_url=os.getenv("OBLIVION_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/"),
+            ollama_url=normalize_local_ollama_url(os.getenv("OBLIVION_OLLAMA_URL", "http://127.0.0.1:11434")),
             ollama_model=(os.getenv("OBLIVION_CHAT_MODEL", "").strip() or os.getenv("OBLIVION_OLLAMA_MODEL", "").strip() or DEFAULT_CHAT_MODEL),
             cloud_url=os.getenv("OBLIVION_CLOUD_BASE_URL", "").rstrip("/"),
             cloud_model=os.getenv("OBLIVION_CHAT_CLOUD_MODEL", os.getenv("OBLIVION_CLOUD_MODEL", "")).strip(),
