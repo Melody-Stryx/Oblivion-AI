@@ -37,16 +37,24 @@ def ensure_local_model_files(post) -> None:
         / "Oblivion" / "models" / "qwen3.5-9b"
     )
     model_dir.mkdir(parents=True, exist_ok=True)
-    free_bytes = shutil.disk_usage(model_dir).free
-    if free_bytes < int(7.5 * 1024 ** 3):
+    missing = [
+        filename for filename in MODEL_FILES
+        if not (model_dir / filename).is_file()
+        or (model_dir / filename).stat().st_size <= 1024 * 1024
+    ]
+    if not missing:
+        return
+    estimated = sum(
+        6_200_000_000 if filename == MODEL_FILES[0] else 950_000_000
+        for filename in missing
+    )
+    if shutil.disk_usage(model_dir).free < estimated + 512 * 1024 ** 2:
         raise RuntimeError(
-            "Oblivion needs approximately 7.5 GiB of free disk space for her local model and vision projector."
+            "Oblivion does not have enough free disk space to download the missing local model files."
         )
 
-    for filename in MODEL_FILES:
+    for filename in missing:
         destination = model_dir / filename
-        if destination.is_file() and destination.stat().st_size > 1024 * 1024:
-            continue
         temporary = destination.with_suffix(destination.suffix + ".download")
         url = f"https://huggingface.co/{MODEL_REPOSITORY}/resolve/main/{filename}"
         post("status", "Downloading Oblivion's local model…" if filename == MODEL_FILES[0]
