@@ -43,6 +43,37 @@ class EmbeddedInferenceTests(unittest.TestCase):
         self.assertEqual(model.last_options["messages"][0]["content"], "Hey")
         self.assertFalse(model.last_options["stream"])
 
+    def test_context_budget_trims_old_turns_before_mrope_limit(self):
+        runtime, model = self.make_runtime({
+            "choices": [{"message": {"content": "Hello."}}]
+        })
+        runtime.context_size = 512
+        runtime._model.tokenize = lambda data, **kwargs: list(data.decode("utf-8"))
+        messages = [
+            {"role": "system", "content": "S" * 40},
+            {"role": "user", "content": "U" * 100},
+            {"role": "assistant", "content": "A" * 100},
+            {"role": "user", "content": "latest"},
+        ]
+        fitted, output_tokens = runtime._fit_messages_to_context(messages, 128)
+        self.assertEqual(fitted[0]["role"], "system")
+        self.assertEqual(fitted[-1]["content"], "latest")
+        self.assertLess(len(fitted), len(messages))
+        self.assertGreaterEqual(output_tokens, 64)
+        self.assertLessEqual(runtime._message_token_count(fitted) + output_tokens + 96, 512)
+
+    def test_context_budget_rejects_unfit_system_prompt_without_context_shift(self):
+        runtime, _model = self.make_runtime({
+            "choices": [{"message": {"content": "unused"}}]
+        })
+        runtime.context_size = 256
+        runtime._model.tokenize = lambda data, **kwargs: list(data.decode("utf-8"))
+        with self.assertRaisesRegex(RuntimeError, "exceed Oblivion's 256-token context"):
+            runtime._fit_messages_to_context([
+                {"role": "system", "content": "S" * 300},
+                {"role": "user", "content": "latest"},
+            ], 64)
+
     def test_json_mode_requests_structured_output(self):
         runtime, model = self.make_runtime({
             "choices": [{"message": {"content": "{\"decisions\":[]}"}}]
