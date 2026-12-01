@@ -131,35 +131,6 @@ class OblivionCore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_core_reflections_created
                     ON core_reflections(created_at DESC);
-                CREATE TABLE IF NOT EXISTS core_development_proposals (
-                    id TEXT PRIMARY KEY,
-                    source_reflection_id TEXT NOT NULL UNIQUE,
-                    title TEXT NOT NULL,
-                    rationale TEXT NOT NULL,
-                    experiment TEXT NOT NULL,
-                    success_criteria TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'proposed'
-                        CHECK(status IN ('proposed','accepted','rejected','implemented','verified','reverted')),
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_core_development_status
-                    ON core_development_proposals(status, created_at DESC);
-                CREATE TABLE IF NOT EXISTS core_development_experiments (
-                    id TEXT PRIMARY KEY,
-                    proposal_id TEXT NOT NULL,
-                    baseline TEXT NOT NULL,
-                    observations TEXT NOT NULL DEFAULT '[]',
-                    status TEXT NOT NULL DEFAULT 'active'
-                        CHECK(status IN ('active','evaluated')),
-                    outcome TEXT NOT NULL DEFAULT '',
-                    evaluation TEXT NOT NULL DEFAULT '',
-                    evidence TEXT NOT NULL DEFAULT '',
-                    started_at TEXT NOT NULL,
-                    completed_at TEXT NOT NULL DEFAULT ''
-                );
-                CREATE INDEX IF NOT EXISTS idx_core_experiments_proposal
-                    ON core_development_experiments(proposal_id, started_at DESC);
                 """
             )
             memory_columns = {
