@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+
 def _data_directory() -> Path:
     base = os.environ.get("LOCALAPPDATA")
     root = Path(base) if base else Path.home() / ".local" / "share"
@@ -29,7 +30,7 @@ def _disabled_mods() -> list[str]:
     try:
         raw = json.loads(_settings_path().read_text(encoding="utf-8"))
         values = raw.get("disabled_mods", []) if isinstance(raw, dict) else []
-        return [str(item).replace("\\\\", "/").strip("/") for item in values if isinstance(item, str)]
+        return [str(item).replace("\\", "/").strip("/") for item in values if isinstance(item, str)]
     except (OSError, ValueError):
         return []
 
