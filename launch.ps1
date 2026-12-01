@@ -99,9 +99,9 @@ function Update-Oblivion {
                     $HasLocalChanges = (Get-FileHash -LiteralPath $DestinationPath -Algorithm SHA256).Hash -ne
                         (Get-FileHash -LiteralPath $BaselinePath -Algorithm SHA256).Hash
                 }
-                elseif (-not $PreviousRoot) {
-                    # First update on an installation without a recorded baseline:
-                    # preserve differing files instead of assuming they are disposable.
+                else {
+                    # If the previous release did not contain this path, or no
+                    # baseline exists, preserve a differing pre-existing file.
                     $HasLocalChanges = (Get-FileHash -LiteralPath $DestinationPath -Algorithm SHA256).Hash -ne
                         (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash
                 }
