@@ -1,6 +1,7 @@
 """Evidence-gated autonomous self-improvement."""
 from __future__ import annotations
 import json
+import math
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -83,7 +84,7 @@ class SelfImprovementEngine:
         request = str(item.get("request", "")).strip()[:3000]
         verify = str(item.get("verification", "")).strip()[:1000]
         evidence = item.get("evidence")
-        if confidence < self.MIN_CONFIDENCE or confidence > 1 or not finding or not request or not verify or not isinstance(evidence, list) or not evidence:
+        if not math.isfinite(confidence) or confidence < self.MIN_CONFIDENCE or confidence > 1 or not finding or not request or not verify or not isinstance(evidence, list) or not evidence:
             return {"status": "rejected", "reason": "insufficient confidence or evidence"}
         allowed = {row["path"] for row in files}
         allowed |= {f"feedback:{row['id']}" for row in feedback}
@@ -121,7 +122,14 @@ class SelfImprovementEngine:
             failures = []
         history_path = data_directory() / "code_mod_history.json"
         try:
-            history = json.loads(history_path.read_text(encoding="utf-8"))[-5:]
+            raw_history = json.loads(history_path.read_text(encoding="utf-8"))
+            history = [
+                {"request": row.get("request", "")[:400],
+                 "files": row.get("files", []),
+                 "checks": row.get("checks", {}),
+                 "result": row.get("result", "")}
+                for row in raw_history[-5:] if isinstance(row, dict)
+            ] if isinstance(raw_history, list) else []
         except (OSError, ValueError, TypeError):
             history = []
         context = {
