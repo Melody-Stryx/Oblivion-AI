@@ -131,6 +131,20 @@ class OblivionCore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_core_reflections_created
                     ON core_reflections(created_at DESC);
+                CREATE TABLE IF NOT EXISTS core_development_proposals (
+                    id TEXT PRIMARY KEY,
+                    source_reflection_id TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    rationale TEXT NOT NULL,
+                    experiment TEXT NOT NULL,
+                    success_criteria TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'proposed'
+                        CHECK(status IN ('proposed','accepted','rejected','implemented','verified','reverted')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_core_development_status
+                    ON core_development_proposals(status, created_at DESC);
                 """
             )
             memory_columns = {
@@ -508,17 +522,87 @@ class OblivionCore:
         with self._connect() as db:
             rows = db.execute(
                 """
-                SELECT outcome,lesson,feedback_quote,conversation_id,
+                SELECT id,outcome,lesson,feedback_quote,conversation_id,
                        user_message_id,assistant_message_id,confidence,created_at
                 FROM core_reflections ORDER BY created_at DESC LIMIT ?
                 """,
                 (max(1, min(int(limit), 20)),),
             ).fetchall()
         keys = (
-            "outcome", "lesson", "feedback_quote", "conversation_id",
+            "id", "outcome", "lesson", "feedback_quote", "conversation_id",
             "user_message_id", "assistant_message_id", "confidence", "created_at",
         )
         return [dict(zip(keys, row)) for row in rows]
+
+    def record_development_proposal(
+        self, *, source_reflection_id: str, title: str, rationale: str,
+        experiment: str, success_criteria: str,
+    ) -> str | None:
+        """Store a reviewable improvement proposal grounded in an explicit reflection."""
+        fields = [" ".join(str(value).split()) for value in
+                  (title, rationale, experiment, success_criteria)]
+        title, rationale, experiment, success_criteria = fields
+        if not all(fields):
+            return None
+        title, rationale = title[:160], rationale[:700]
+        experiment, success_criteria = experiment[:700], success_criteria[:500]
+        proposal_id = str(uuid.uuid4())
+        now = self._now()
+        with self._connect() as db:
+            if not db.execute(
+                "SELECT 1 FROM core_reflections WHERE id=?", (source_reflection_id,)
+            ).fetchone():
+                return None
+            try:
+                db.execute(
+                    """
+                    INSERT INTO core_development_proposals(
+                        id,source_reflection_id,title,rationale,experiment,
+                        success_criteria,status,created_at,updated_at
+                    ) VALUES(?,?,?,?,?,?,'proposed',?,?)
+                    """,
+                    (proposal_id, source_reflection_id, title, rationale,
+                     experiment, success_criteria, now, now),
+                )
+            except sqlite3.IntegrityError:
+                return None
+        self.record_experience(
+            "self_development_proposal",
+            f"Proposed improvement: {title}",
+            details=f"Rationale: {rationale}\nExperiment: {experiment}\nSuccess criteria: {success_criteria}",
+            source=f"reflection:{source_reflection_id}/proposal:{proposal_id}",
+            confidence=0.85,
+        )
+        return proposal_id
+
+    def development_proposals(self, limit: int = 10) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT id,source_reflection_id,title,rationale,experiment,
+                       success_criteria,status,created_at,updated_at
+                FROM core_development_proposals
+                ORDER BY CASE status WHEN 'proposed' THEN 0 ELSE 1 END,
+                         created_at DESC LIMIT ?
+                """,
+                (max(1, min(int(limit), 50)),),
+            ).fetchall()
+        keys = (
+            "id", "source_reflection_id", "title", "rationale", "experiment",
+            "success_criteria", "status", "created_at", "updated_at",
+        )
+        return [dict(zip(keys, row)) for row in rows]
+
+    def update_development_proposal(self, proposal_id: str, status: str) -> bool:
+        allowed = {"accepted", "rejected", "implemented", "verified", "reverted"}
+        if status not in allowed:
+            return False
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE core_development_proposals SET status=?,updated_at=? WHERE id=?",
+                (status, self._now(), proposal_id),
+            )
+        return cursor.rowcount == 1
 
     def system_context(self) -> str:
         """Render compact, factual core state for the local model's context."""
@@ -527,6 +611,7 @@ class OblivionCore:
         goals = self.active_goals()
         experiences = self.recent_experiences()
         reflections = self.recent_reflections()
+        proposals = self.development_proposals(limit=5)
         return (
             "PERSISTENT OBLIVION CORE (model-independent state)\n"
             + json.dumps(
@@ -536,6 +621,7 @@ class OblivionCore:
                     "active_goals": goals,
                     "recent_learning_experiences": experiences,
                     "recent_response_reflections": reflections,
+                    "self_development_proposals": proposals,
                 },
                 ensure_ascii=False, indent=2,
             )
