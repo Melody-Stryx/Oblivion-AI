@@ -79,6 +79,8 @@ class EncryptedMemoryTests(unittest.TestCase):
             self.assertEqual(beliefs[0]["value"], "150")
             self.assertEqual(beliefs[0]["status"], "verified")
             self.assertEqual(beliefs[0]["confidence"], 0.95)
+            self.assertEqual(len(beliefs[0]["history"]), 1)
+            self.assertEqual(beliefs[0]["history"][0]["value"], "120")
             with memory._connection() as db:
                 encrypted = db.execute("SELECT encrypted_content FROM beliefs").fetchone()[0]
             self.assertNotIn(b"150", encrypted)
@@ -86,6 +88,28 @@ class EncryptedMemoryTests(unittest.TestCase):
                                    "Later ambiguous screenshot.", "screen_observation", "hypothesis")
             self.assertEqual(memory.learned_beliefs("game")[0]["value"], "150")
 
+
+    def test_memory_retrieval_uses_active_topic_not_global_recency(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            memory.remember_knowledge("project", "Oblivion uses a Qwen chat model and Ollama inference.", 0.9, "conversation")
+            memory.remember_knowledge("preference", "The user prefers concise screen warnings about chests.", 0.95, "correction")
+            memory.remember_knowledge("fact", "The First Descendant modules use capacity costs.", 0.9, "research")
+            relevant = memory.relevant_knowledge("Oblivion Ollama chat model", 10)
+            self.assertEqual(len(relevant), 1)
+            self.assertIn("Qwen", relevant[0]["content"])
+            self.assertEqual(memory.relevant_knowledge("unrelated astronomy topic", 10), [])
+
+    def test_belief_retrieval_ranks_against_active_topic(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            memory.remember_belief("game", "Warframe weapon", "critical chance", "30%", 0.9,
+                                   "Visible arsenal stat confirmed by user.", "conversation", "verified")
+            memory.remember_belief("game", "Pokemon team", "speed control", "Tailwind", 0.8,
+                                   "Discussed in a separate team-building session.", "conversation", "observed")
+            beliefs = memory.relevant_beliefs("Warframe weapon critical chance", 10)
+            self.assertEqual(len(beliefs), 1)
+            self.assertEqual(beliefs[0]["subject"], "Warframe weapon")
 
     def test_screen_learning_keeps_visual_beliefs_as_hypotheses(self):
         class FakeResponse:
