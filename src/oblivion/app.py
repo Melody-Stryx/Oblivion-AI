@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import QObject, QThread, Signal, Qt
+from PySide6.QtGui import QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QDialog, QInputDialog, QMainWindow, QMessageBox, QPushButton, QSplitter, QTextBrowser,
@@ -207,25 +208,34 @@ class ChatWindow(QMainWindow):
             return datetime.now().astimezone().strftime("%Y-%m-%d %I:%M:%S %p")
 
     def _render_history(self) -> None:
-        blocks = []
+        document = self.transcript.document()
+        document.clear()
+        cursor = QTextCursor(document)
+        header_format = QTextCharFormat()
+        header_format.setFontWeight(700)
+        body_format = QTextCharFormat()
+
+        def append_message(timestamp: str, who: str, content: str) -> None:
+            cursor.insertText(f"[{timestamp}] {who}:", header_format)
+            cursor.insertText("\n", body_format)
+            cursor.insertText(content.strip(), body_format)
+            cursor.insertText("\n\n", body_format)
+
         for message in self.store.messages(self.conversation_id):
             if message["role"] == "system":
                 continue
             who = self.settings.username if message["role"] == "user" else "Oblivion"
             timestamp = self._format_timestamp(message.get("created_at"))
-            content = message["content"].strip()
-            blocks.append(f"[{timestamp}] {who}:\n{content}\n\n")
+            append_message(timestamp, who, message["content"])
 
         if getattr(self, "_stream_active", False):
-            timestamp = self._stream_timestamp
-            blocks.append(
-                f"[{timestamp}] Oblivion:\n"
-                f"{getattr(self, '_current_reply', '')}\n\n"
+            append_message(
+                self._stream_timestamp,
+                "Oblivion",
+                getattr(self, "_current_reply", ""),
             )
 
-        self.transcript.setPlainText("".join(blocks))
-        cursor = self.transcript.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.movePosition(QTextCursor.MoveOperation.End)
         self.transcript.setTextCursor(cursor)
         self.transcript.ensureCursorVisible()
 
