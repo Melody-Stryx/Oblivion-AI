@@ -19,6 +19,17 @@ class EncryptedMemoryTests(unittest.TestCase):
             self.addCleanup(item.stop)
         return EncryptedMemory(Path(folder) / "memory.sqlite3")
 
+    def test_database_uses_wal_and_waits_for_concurrent_writers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            with memory._connection() as db:
+                journal = db.execute("PRAGMA journal_mode").fetchone()[0]
+                busy_timeout = db.execute("PRAGMA busy_timeout").fetchone()[0]
+                synchronous = db.execute("PRAGMA synchronous").fetchone()[0]
+            self.assertEqual(journal.casefold(), "wal")
+            self.assertEqual(busy_timeout, 15000)
+            self.assertEqual(synchronous, 1)
+
     def test_round_trip_and_order(self):
         with tempfile.TemporaryDirectory() as folder:
             memory = self.make_memory(folder)
@@ -47,20 +58,20 @@ class EncryptedMemoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             memory = self.make_memory(folder)
             memory.remember_experience("screen", "A visible application window")
-            memory.remember_knowledge("fact", "The project uses local Ollama.", 0.9, "conversation")
+            memory.remember_knowledge("fact", "The project uses embedded llama.cpp.", 0.9, "conversation")
             self.assertEqual(memory.recent_experiences()[0]["content"], "A visible application window")
-            self.assertEqual(memory.learned_knowledge()[0]["content"], "The project uses local Ollama.")
+            self.assertEqual(memory.learned_knowledge()[0]["content"], "The project uses embedded llama.cpp.")
             with memory._connection() as db:
                 experience_blob = db.execute("SELECT encrypted_content FROM experience").fetchone()[0]
                 knowledge_blob = db.execute("SELECT encrypted_content FROM knowledge").fetchone()[0]
             self.assertNotIn(b"visible application", experience_blob)
-            self.assertNotIn(b"local Ollama", knowledge_blob)
+            self.assertNotIn(b"embedded llama.cpp", knowledge_blob)
 
     def test_knowledge_is_deduplicated_and_freshness_is_tracked(self):
         with tempfile.TemporaryDirectory() as folder:
             memory = self.make_memory(folder)
-            memory.remember_knowledge("fact", "The project uses local Ollama.", 0.7, "screen")
-            memory.remember_knowledge("fact", "  THE PROJECT uses local Ollama.  ", 0.95, "correction")
+            memory.remember_knowledge("fact", "The project uses embedded llama.cpp.", 0.7, "screen")
+            memory.remember_knowledge("fact", "  THE PROJECT uses embedded llama.cpp.  ", 0.95, "correction")
             items = memory.learned_knowledge()
             self.assertEqual(len(items), 1)
             self.assertEqual(items[0]["confidence"], 0.95)
