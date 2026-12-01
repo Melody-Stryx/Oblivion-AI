@@ -40,14 +40,14 @@ def test_review_cooldown_prevents_repeated_runs(tmp_path, monkeypatch):
 
 def test_candidate_requires_traceable_evidence_and_high_confidence(tmp_path):
     engine = SelfImprovementEngine(project_root=tmp_path, state_path=tmp_path / "review.json")
-    files = [{"path": "src/oblivion/app.py"}]
+    files = [{"path": "src/oblivion/app.py", "summary": "Application entry point", "symbols": ["GenerationWorker"]}]
     candidate = {
         "decision": "improve",
         "confidence": 0.95,
         "finding": "A concrete issue",
         "request": "Fix the issue and add a regression test.",
         "verification": "The regression test fails before and passes after.",
-        "evidence": [{"source": "src/oblivion/app.py", "observation": "The source has the identified condition."}],
+        "evidence": [{"source": "src/oblivion/app.py", "observation": "GenerationWorker"}],
     }
     assert engine._validate(candidate, files, [], [])["status"] == "candidate"
 
