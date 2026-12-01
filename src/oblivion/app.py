@@ -26,6 +26,7 @@ from oblivion.memory import ConversationMemory
 from oblivion.model_manager import ModelManager
 from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
+from oblivion.self_knowledge import ArchitectureMap
 
 
 class MessageComposer(QTextEdit):
@@ -133,6 +134,8 @@ class ChatWindow(QMainWindow):
         self.settings = Settings.load()
         self.store = ConversationStore()
         self.core = OblivionCore(self.store.path)
+        self.architecture = ArchitectureMap()
+        self.architecture.refresh()
         self.memory = ConversationMemory(self.store)
         self.model = LocalModel()
         self.model_manager = ModelManager()
@@ -776,6 +779,7 @@ class ChatWindow(QMainWindow):
                 "contents; provide useful conclusions and concise explanations instead."
             )}]
             messages.append({"role": "system", "content": self.core.system_context()})
+            messages.append({"role": "system", "content": self.architecture.context()})
             memory_context = self.memory.context_for(prompt, self.conversation_id)
             if memory_context:
                 messages.append({"role": "system", "content": memory_context})
