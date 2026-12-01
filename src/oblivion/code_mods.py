@@ -111,9 +111,31 @@ class CodeModEngine:
             except (OSError, UnicodeError):
                 continue
             first_line = next((line.strip() for line in sample.splitlines() if line.strip()), "")
+            symbols: list[str] = []
+            if path.suffix == ".py":
+                try:
+                    import ast
+                    tree = ast.parse(sample)
+                    for node in tree.body:
+                        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                            symbols.append(node.name)
+                            if isinstance(node, ast.ClassDef):
+                                symbols.extend(
+                                    f"{node.name}.{child.name}"
+                                    for child in node.body
+                                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                                )
+                        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                            symbols.extend(
+                                target.id for target in targets if isinstance(target, ast.Name)
+                            )
+                except SyntaxError:
+                    symbols.append("[parse error]")
             inventory.append({
                 "path": relative.as_posix(),
                 "summary": first_line[:180],
+                "symbols": symbols,
                 "bytes": str(path.stat().st_size),
             })
         return inventory
@@ -127,6 +149,71 @@ class CodeModEngine:
         if selected.stat().st_size > _MAX_SOURCE_BYTES:
             raise ValueError(f"File is too large to safely edit: {relative.as_posix()}")
         return selected.read_text(encoding="utf-8")
+
+    @staticmethod
+    def _node_source(source: str, node: Any) -> str:
+        lines = source.splitlines(keepends=True)
+        return "".join(lines[node.lineno - 1:node.end_lineno])
+
+    def _source_context(self, relative: Path, source: str, focus: list[str]) -> str:
+        if relative.suffix != ".py":
+            if len(source) > 24_000:
+                raise ValueError(
+                    f"{relative.as_posix()} is too large for a single text edit. "
+                    "Select a smaller section or split the change into separate files."
+                )
+            return source
+        import ast
+        tree = ast.parse(source, filename=str(relative))
+        selected: list[str] = []
+        docstring = ast.get_docstring(tree)
+        if docstring:
+            selected.append(f"MODULE DOCSTRING:\\n{docstring}")
+        imports = [
+            self._node_source(source, node)
+            for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))
+        ]
+        if imports:
+            selected.append("MODULE IMPORTS:\\n" + "".join(imports))
+        matched: set[str] = set()
+        for requested in focus:
+            found = False
+            for node in tree.body:
+                if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if node.name == requested:
+                        selected.append(f"SYMBOL {requested} (line {node.lineno}):\\n"
+                                        + self._node_source(source, node))
+                        matched.add(requested)
+                        found = True
+                    elif isinstance(node, ast.ClassDef) and requested.startswith(node.name + "."):
+                        member_name = requested.split(".", 1)[1]
+                        for child in node.body:
+                            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name == member_name:
+                                selected.append(
+                                    f"SYMBOL {requested} (line {child.lineno}):\\n"
+                                    + self._node_source(source, child)
+                                )
+                                matched.add(requested)
+                                found = True
+                elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    if any(isinstance(target, ast.Name) and target.id == requested for target in targets):
+                        selected.append(
+                            f"SYMBOL {requested} (line {node.lineno}):\\n"
+                            + self._node_source(source, node)
+                        )
+                        matched.add(requested)
+                        found = True
+            if not found:
+                raise ValueError(
+                    f"The planned symbol {requested!r} was not found in {relative.as_posix()}."
+                )
+        if not focus:
+            raise ValueError(
+                f"The plan must identify specific functions, classes, or constants in "
+                f"{relative.as_posix()} so large modules can be edited without truncating context."
+            )
+        return "\\n\\n".join(selected)
 
     def _architecture_context(self, paths: list[Path]) -> tuple[str, dict[str, Any]]:
         architecture = ArchitectureMap(self.project_root)
