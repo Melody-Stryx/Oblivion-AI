@@ -64,9 +64,9 @@ Screen observation is ON by default and can be paused at any time. Snapshots are
 
 ## Autonomous maintenance
 
-Oblivion runs a background housekeeping pass shortly after startup and then daily. It audits her own Python package, checks import and configuration references, removes stale updater staging directories, and can retire byte-for-byte duplicate source files only when static analysis finds no references. Every source deletion is backed up, recorded in an encrypted-data-side audit journal, and validated against the test suite; failed validation restores the file automatically. Maintenance reports are retained for 90 days.
+Oblivion runs a background housekeeping pass shortly after startup and then daily, deferring model-assisted review while the PC is busy or a game is running. It audits her own Python package, checks import and configuration references, removes stale updater staging directories, and identifies unreferenced modules. Her local model reviews those candidates against the source, tests, dependencies and documented capabilities. A deletion is accepted only with at least 95% confidence, an explicit finding that no foreseeable feature needs the component, and supporting evidence. Exact duplicate source files can also be retired when static analysis finds no references.
 
-An unreferenced file is not automatically considered useless: dynamic imports, incomplete reference evidence, or uncertain future purpose prevent automatic deletion. Those files are reported as candidates rather than removed. This is the conservative first layer of self-cleanup; broader model-led architectural review, dependency replacement and model-engine research still need to be built before Oblivion can independently make those decisions.
+Every source deletion is backed up, recorded in an audit journal, and validated against the test suite; failed validation restores the file automatically. Uncertain candidates are retained. Maintenance reports are kept for 90 days. This is the first autonomous maintenance layer; broader dependency management, model/engine research and measured architecture upgrades are still being developed.
 
 ## Current capabilities
 
