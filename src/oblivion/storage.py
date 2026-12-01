@@ -92,6 +92,64 @@ class ConversationStore:
                 (title[:120], self._now(), conversation_id),
             )
 
+    def search_messages(
+        self, query: str, exclude_conversation_id: str | None = None, limit: int = 5
+    ) -> list[dict[str, str]]:
+        """Find relevant messages from older conversations using local lexical search."""
+        import re
+
+        terms = list(dict.fromkeys(
+            token.lower() for token in re.findall(r"[\\w']{3,}", query)
+            if token.lower() not in {
+                "the", "and", "for", "that", "this", "with", "you", "your",
+                "are", "was", "were", "have", "has", "had", "but", "not",
+                "what", "when", "where", "which", "who", "how", "why",
+                "can", "could", "would", "should", "will", "from", "about",
+                "into", "then", "than", "them", "they", "their", "there",
+                "just", "also", "does", "did", "its", "it's",
+            }
+        ))
+        if not terms:
+            return []
+
+        clauses = " OR ".join("m.content LIKE ?" for _ in terms)
+        params: list[object] = [f"%{term}%" for term in terms]
+        exclusion = ""
+        if exclude_conversation_id:
+            exclusion = " AND m.conversation_id != ?"
+            params.append(exclude_conversation_id)
+        params.append(max(1, min(int(limit) * 12, 100)))
+
+        with self._connect() as db:
+            rows = db.execute(
+                f"""
+                SELECT m.conversation_id, c.title, m.role, m.content, m.created_at
+                FROM messages AS m
+                JOIN conversations AS c ON c.id = m.conversation_id
+                WHERE m.role IN ('user', 'assistant')
+                  AND ({clauses}) {exclusion}
+                ORDER BY m.id DESC
+                LIMIT ?
+                """,
+                params,
+            ).fetchall()
+
+        results = []
+        for conversation_id, title, role, content, created_at in rows:
+            lowered = content.lower()
+            score = sum(1 for term in terms if term in lowered)
+            if score:
+                results.append({
+                    "conversation_id": conversation_id,
+                    "title": title,
+                    "role": role,
+                    "content": content,
+                    "created_at": created_at,
+                    "score": str(score),
+                })
+        results.sort(key=lambda item: (int(item["score"]), item["created_at"]), reverse=True)
+        return results[:max(1, min(int(limit), 10))]
+
     def delete_conversation(self, conversation_id: str) -> None:
         with self._connect() as db:
             db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
