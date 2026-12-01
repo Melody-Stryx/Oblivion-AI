@@ -41,6 +41,7 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Local lexical and semantic retrieval of previous conversations",
             "Local GGUF model selection and management",
             "Automatic source-grounded memory extraction using the active local model",
+            "Constrained local generation and syntax validation of reversible UI code mods",
         ],
         "not_yet_implemented": [
             "Reflective evaluation of outcomes and autonomous self-improvement",
@@ -48,7 +49,6 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Screen and application awareness",
             "Voice interaction",
             "Autonomous task execution",
-            "Self-modification and autonomous software development",
         ],
         "operating_constraints": [
             "Inference remains local; no cloud inference providers or API keys.",
@@ -202,6 +202,14 @@ class OblivionCore:
                 )
                 if proposal_capability not in implemented:
                     implemented.append(proposal_capability)
+                ui_mod_capability = (
+                    "Constrained local generation and syntax validation of reversible UI code mods"
+                )
+                if ui_mod_capability not in implemented:
+                    implemented.append(ui_mod_capability)
+                pending_code_editing = "Self-modification and autonomous software development"
+                if pending_code_editing in not_yet:
+                    not_yet.remove(pending_code_editing)
                 experiment_capability = (
                     "Human-reviewed baseline, observation, and evidence-backed evaluation "
                     "of self-development experiments"
