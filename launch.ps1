@@ -113,11 +113,12 @@ if ($NeedsInstall) {
             Invoke-WebRequest -Uri $Wheel.browser_download_url -OutFile $WheelPath
         }
         Write-Host "Installing the prebuilt CUDA inference engine..."
-        & $VenvPython -m pip install --force-reinstall --no-deps $WheelPath
+        & $VenvPython -m pip install --force-reinstall $WheelPath
         if ($LASTEXITCODE -ne 0) { throw "The CUDA inference wheel could not be installed." }
 
         & $VenvPython -c "from llama_cpp import Llama; print('llama.cpp CUDA package loaded')" 
         if ($LASTEXITCODE -ne 0) { throw "llama.cpp could not load. Check CUDA runtime dependencies." }
+        Remove-Item -LiteralPath $WheelPath -Force -ErrorAction SilentlyContinue
 
         Set-Content -LiteralPath $DependencyStamp -Value $CurrentHash -NoNewline
     }
