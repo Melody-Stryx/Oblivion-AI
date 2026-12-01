@@ -9,7 +9,7 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
-from oblivion.config import data_directory
+from oblivion.config import Settings, data_directory
 
 
 _TARGET = Path("src/oblivion/app.py")
@@ -83,7 +83,13 @@ class CodeModEngine:
         if mod_path.is_symlink() or any(parent.is_symlink() for parent in mod_path.parents
                                         if parent != self.project_root.parent):
             raise ValueError("Refusing to write through a symbolic link.")
-        baseline_path = mod_path if mod_path.is_file() else source_path
+        settings = Settings.load()
+        relative_mod_path = _TARGET.as_posix()
+        mod_disabled = relative_mod_path in settings.disabled_mods
+        baseline_path = (
+            source_path if mod_disabled
+            else (mod_path if mod_path.is_file() else source_path)
+        )
         source = baseline_path.read_text(encoding="utf-8")
         _, chat_class, methods = _method_nodes(source)
 
@@ -227,6 +233,12 @@ class CodeModEngine:
         temporary = mod_path.with_suffix(".py.tmp")
         temporary.write_text(changed_source, encoding="utf-8")
         temporary.replace(mod_path)
+        if mod_disabled:
+            settings.disabled_mods = [
+                item for item in settings.disabled_mods
+                if item != relative_mod_path
+            ]
+            settings.save()
 
         log_path = data_directory() / "code_mod_history.json"
         try:
