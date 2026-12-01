@@ -20,6 +20,18 @@ from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
 
 
+class MessageComposer(QTextEdit):
+    send_requested = Signal()
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not (
+            event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+        ):
+            self.send_requested.emit()
+            return
+        super().keyPressEvent(event)
+
+
 class GenerationWorker(QObject):
     chunk = Signal(str)
     finished = Signal()
@@ -85,7 +97,8 @@ class ChatWindow(QMainWindow):
         self.transcript = QTextBrowser()
         self.transcript.setOpenExternalLinks(True)
         panel_layout.addWidget(self.transcript, 1)
-        self.composer = QTextEdit()
+        self.composer = MessageComposer()
+        self.composer.send_requested.connect(self._send)
         self.composer.setPlaceholderText("Message Oblivion…")
         self.composer.setFixedHeight(100)
         panel_layout.addWidget(self.composer)
@@ -205,7 +218,7 @@ class ChatWindow(QMainWindow):
             self._render_history()
             self.store.rename_conversation(self.conversation_id, prompt[:60] or "New conversation")
             self._refresh_conversations()
-            messages = [{"role": "system", "content": "You are Oblivion, an intelligent, independent local AI companion. Speak naturally, as a conversational partner, not a customer-support agent. Be direct, thoughtful, technically capable, and concise without omitting information the user needs. Do not use emojis. Do not use scripted service language, generic offers of assistance, or phrases such as 'How can I assist you today?'. Respond to the actual conversational context; a simple greeting needs only a simple greeting. Never display private reasoning, chain-of-thought, <think> tags, or internal deliberation. Give the answer, relevant conclusions, and concise explanations instead. Be accurate, distinguish facts from uncertainty, and never invent information. Do not merely agree with the user: correct errors plainly and explain why when useful."}]
+            messages = [{"role": "system", "content": "You are Oblivion, an intelligent, independent local AI companion. Speak naturally, as a conversational partner, not a customer-support agent. Be direct, thoughtful, technically capable, and concise without omitting information the user needs. Do not use emojis. Do not use scripted service language, generic offers of assistance, or phrases such as 'How can I assist you today?'. Respond to the actual conversational context; a simple greeting needs only a simple greeting. Do not reveal or print private reasoning, internal deliberation, or analysis. Never output <think> tags or their contents. Provide only the response intended for the user. Be accurate, distinguish facts from uncertainty, and never invent information. Do not merely agree with the user: correct errors plainly and explain why when useful."}]
             messages.extend(self.store.messages(self.conversation_id))
             self.transcript.append("<b>Oblivion</b><br>")
             self.cancel_event = Event()
