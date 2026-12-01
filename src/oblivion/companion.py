@@ -11,6 +11,7 @@ from oblivion.memory import EncryptedMemory
 from oblivion.research import research_sources, verification_query
 from oblivion.dps import is_dps_request
 from oblivion.providers import get_cloud_api_key
+from oblivion.self_tuning import SelfTuner
 
 DEFAULT_CHAT_MODEL = "qwen3.5:9b"
 LEGACY_DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
@@ -227,7 +228,20 @@ class Companion:
     def __init__(self, config: ChatConfig, memory: EncryptedMemory) -> None:
         self.config = config
         self.memory = memory
+        self.self_tuner = SelfTuner(memory)
         self.pending_research_queries: list[str] = []
+
+    def propose_runtime_optimization(self, key: str, value: float, reason: str,
+                                     evidence: str, baseline_score: float):
+        """Begin a bounded runtime experiment; orchestration supplies measured outcomes."""
+        return self.self_tuner.propose(key, value, reason, evidence, baseline_score)
+
+    def record_runtime_optimization(self, measured_score: float):
+        """Keep a runtime change only after repeated measured improvement."""
+        return self.self_tuner.record_trial_sample(measured_score)
+
+    def rollback_runtime_optimization(self):
+        return self.self_tuner.rollback()
 
     def _personality_instruction(self) -> str:
         traits = self.memory.traits()
@@ -240,8 +254,12 @@ class Companion:
         )
 
     def _knowledge_context(self, active_context: str = "") -> str:
-        items = self.memory.relevant_knowledge(active_context, 12)
-        beliefs = self.memory.relevant_beliefs(active_context, 20)
+        items = self.memory.relevant_knowledge(
+            active_context, int(self.self_tuner.current("retrieval_knowledge_limit"))
+        )
+        beliefs = self.memory.relevant_beliefs(
+            active_context, int(self.self_tuner.current("retrieval_belief_limit"))
+        )
         sections = []
         if items:
             sections.append("RELEVANT LONG-TERM KNOWLEDGE (ranked against the active context):\n" + "\n".join(
