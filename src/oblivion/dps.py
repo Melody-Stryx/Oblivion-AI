@@ -259,8 +259,20 @@ def analyse_sourced_profile(profile: Mapping[str, Any], sources: Sequence[Any]) 
                 "combinations_checked": result.combinations_checked,
             }
         else:
-            calculation = {"dps": evaluate_formula(formula, fixed), "variables": fixed,
-                           "combinations_checked": 1}
+            if constraints:
+                checked = optimize_dps(
+                    formula, {"__fixed_candidate": [0.0]},
+                    fixed_variables=fixed, constraints=constraints,
+                    max_combinations=1,
+                )
+                calculation = {
+                    "dps": checked.dps,
+                    "variables": fixed,
+                    "combinations_checked": checked.combinations_checked,
+                }
+            else:
+                calculation = {"dps": evaluate_formula(formula, fixed), "variables": fixed,
+                               "combinations_checked": 1}
     except (FormulaError, ValueError, TypeError, OverflowError) as exc:
         return {"status": "invalid", "reason": str(exc), "formula": formula}
 
