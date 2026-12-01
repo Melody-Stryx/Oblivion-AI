@@ -261,6 +261,15 @@ class ChatConfigTests(unittest.TestCase):
             self.assertNotIn("OBLIVION_CHAT_MODEL", saved)
             self.assertIn(f"OBLIVION_MODEL_ID={DEFAULT_CHAT_MODEL}", saved)
 
+    def test_legacy_game_interval_migrates_to_user_requested_2_5_seconds(self):
+        from oblivion.app import apply_legacy_runtime_defaults
+        with patch.dict(os.environ, {"OBLIVION_GAME_INTERVAL_SECONDS": "6"}, clear=True):
+            apply_legacy_runtime_defaults()
+            self.assertEqual(os.environ["OBLIVION_GAME_INTERVAL_SECONDS"], "2.5")
+        with patch.dict(os.environ, {"OBLIVION_GAME_INTERVAL_SECONDS": "4.0"}, clear=True):
+            apply_legacy_runtime_defaults()
+            self.assertEqual(os.environ["OBLIVION_GAME_INTERVAL_SECONDS"], "4.0")
+
     def test_model_migration_increases_legacy_context_window(self):
         import tempfile
         from pathlib import Path
