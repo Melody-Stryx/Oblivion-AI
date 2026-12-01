@@ -479,7 +479,7 @@ if ($LASTEXITCODE -ne 0) {
         $SavedSettings | Add-Member -NotePropertyName disabled_mods -NotePropertyValue $DisabledMods -Force
         $SettingsDirectory = Split-Path -Parent $SettingsPath
         New-Item -ItemType Directory -Force -Path $SettingsDirectory | Out-Null
-        $SavedSettings | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $SettingsPath -Encoding utf8
+        [System.IO.File]::WriteAllText($SettingsPath, ($SavedSettings | ConvertTo-Json -Depth 20), (New-Object System.Text.UTF8Encoding($false)))
 
         $FailureReportPath = Join-Path $env:LOCALAPPDATA "Oblivion\mod_failures.json"
         $FailureReport = @{ failures = @{ $FailedMod = @{
@@ -487,7 +487,7 @@ if ($LASTEXITCODE -ne 0) {
             reason = "The mod recovery bootstrap failed Python syntax validation."
             recorded_at = (Get-Date).ToString("o")
         } } }
-        $FailureReport | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $FailureReportPath -Encoding utf8
+        [System.IO.File]::WriteAllText($FailureReportPath, ($FailureReport | ConvertTo-Json -Depth 20), (New-Object System.Text.UTF8Encoding($false)))
         Write-Host "FELL BACK TO ORIGINAL FILE: $FailedMod" -ForegroundColor Yellow
     }
 }
