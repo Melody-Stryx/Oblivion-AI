@@ -82,8 +82,8 @@ class SpeakerVerifier:
         import numpy as np
 
         samples = np.asarray(audio, dtype=np.float32).reshape(-1)
-        if samples.size < 24000:
-            raise SpeakerVerificationError("At least 1.5 seconds of speech is needed.")
+        if samples.size < 8000:
+            raise SpeakerVerificationError("At least 0.5 seconds of speech is needed.")
         if not np.all(np.isfinite(samples)):
             raise SpeakerVerificationError("Audio contains invalid samples.")
         samples = np.clip(samples, -1.0, 1.0)
