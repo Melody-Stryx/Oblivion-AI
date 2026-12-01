@@ -35,7 +35,7 @@ def migrate_builtin_model_defaults(env_path: Path) -> bool:
     changed = False
     for line in lines:
         key, separator, _value = line.partition("=")
-        if separator and key.strip() in {"OBLIVION_OLLAMA_URL", "OBLIVION_OLLAMA_MODEL", "OBLIVION_CHAT_MODEL"}:
+        if separator and key.strip() in {"OBLIVION_OLLAMA_URL", "OBLIVION_OLLAMA_MODEL", "OBLIVION_CHAT_MODEL", "OBLIVION_MODEL_KEEP_ALIVE", "OBLIVION_VISION_CONTEXT", "OBLIVION_CHAT_TIMEOUT_SECONDS", "OBLIVION_VISION_TIMEOUT_SECONDS"}:
             changed = True
             continue
         cleaned.append(line)
