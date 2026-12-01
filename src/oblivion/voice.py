@@ -241,12 +241,14 @@ class VoiceListener(QThread):
                 from oblivion.speaker import SpeakerVerifier
                 verifier = SpeakerVerifier(self.status)
                 self.status.emit("Loading local speaker recognition…")
-                _ = verifier.embed(np.zeros(self.sample_rate * 2, dtype=np.float32))
-            self.status.emit(f"Loading local speech recognition ({self.model_name})…")
-            model = WhisperModel(
-                self.model_name, device="cpu", compute_type="int8",
-                cpu_threads=1, num_workers=1,
-            )
+                verifier.load()
+            model = None
+            if not self.enrollment_mode:
+                self.status.emit(f"Loading local speech recognition ({self.model_name})…")
+                model = WhisperModel(
+                    self.model_name, device="cpu", compute_type="int8",
+                    cpu_threads=1, num_workers=1,
+                )
             self.status.emit("Microphone active. Listening locally.")
             silence_frames = speech_frames = 0
             recording = []
@@ -296,6 +298,8 @@ class VoiceListener(QThread):
                                         speech_frames = silence_frames = 0
                                         continue
                                     self.speaker_accepted.emit(score)
+                                if model is None:
+                                    continue
                                 segments, _ = model.transcribe(
                                     audio, beam_size=1, best_of=1, vad_filter=True,
                                     condition_on_previous_text=False,
