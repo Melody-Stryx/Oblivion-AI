@@ -183,6 +183,27 @@ function Apply-OblivionMods {
 Update-Oblivion
 Apply-OblivionMods
 
+# Repair a known malformed message_by_id definition left by an interrupted/older update.
+# Explicit mod copies are repaired too, so the same bad line is not reintroduced next launch.
+$StorageCandidates = @(
+    (Join-Path $PSScriptRoot "src\oblivion\storage.py"),
+    (Join-Path $PSScriptRoot "mods\src\oblivion\storage.py")
+)
+foreach ($StoragePath in $StorageCandidates) {
+    if (Test-Path -LiteralPath $StoragePath) {
+        $StorageSource = Get-Content -LiteralPath $StoragePath -Raw
+        $RepairedSource = [regex]::Replace(
+            $StorageSource,
+            '(?m)^([ \t]*)def message_by_id\(self, message_id: int\) -> dict\[str, str\] \| None:[ \t]+with self\._connect\(\) as db:',
+            '$1def message_by_id(self, message_id: int) -> dict[str, str] | None:' + "`r`n" + '$1    with self._connect() as db'
+        )
+        if ($RepairedSource -cne $StorageSource) {
+            Set-Content -LiteralPath $StoragePath -Value $RepairedSource -NoNewline -Encoding utf8
+            Write-Host "Repaired malformed storage.py in $StoragePath." -ForegroundColor Yellow
+        }
+    }
+}
+
 # The pinned CUDA wheel is built for CPython 3.11 on Windows x64.
 $PythonCommand = $null
 $PythonArgs = @()
