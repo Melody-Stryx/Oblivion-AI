@@ -149,6 +149,23 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("self.chat_queue.append(message)", source)
         self.assertIn("def _start_next_chat(self)", source)
 
+    def test_voice_mode_streams_responses_and_verifies_enrolled_speaker(self):
+        from pathlib import Path
+        app_source = Path("src/oblivion/app.py").read_text(encoding="utf-8")
+        voice_source = Path("src/oblivion/voice.py").read_text(encoding="utf-8")
+        companion_source = Path("src/oblivion/companion.py").read_text(encoding="utf-8")
+        self.assertIn('self.voice_mode_button = QPushButton("Start voice")', app_source)
+        self.assertIn('self.voice_mode_button.toggled.connect(self.on_voice_mode_button_toggled)', app_source)
+        self.assertIn('VoiceListener(speaker_profile=self.voice_profile)', app_source)
+        self.assertIn('self.memory.set_secure_setting("speaker_profile"', app_source)
+        self.assertIn('self.memory.delete_secure_setting("speaker_profile")', app_source)
+        self.assertIn('self.speaker_rejected.emit(score)', voice_source)
+        self.assertIn('self.speaker_sample.emit(embedding.tolist())', voice_source)
+        self.assertIn('on_delta=self.delta.emit', app_source)
+        self.assertIn('stream=bool(on_delta)', companion_source)
+        self.assertIn('self.chat_thread.cancel()', app_source)
+        self.assertIn('silence_limit = int(0.38', voice_source)
+
     def test_settings_exposes_editable_encrypted_memory(self):
         from pathlib import Path
         source = Path("src/oblivion/app.py").read_text(encoding="utf-8")
