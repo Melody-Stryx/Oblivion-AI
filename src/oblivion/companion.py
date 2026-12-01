@@ -402,8 +402,9 @@ class Companion:
             "For time-sensitive claims, re-check current sources rather than relying on an old memory:\n"
             f"{self._knowledge_context(active_context)}"
         )
+        identity_context = self.memory.get_identity(IDENTITY)
         system_prompt = (
-            f"{IDENTITY}\n\nCURRENT RESPONSE LANGUAGE: {language_instruction}\n\n"
+            f"{identity_context}\n\nCURRENT RESPONSE LANGUAGE: {language_instruction}\n\n"
             f"{self._personality_instruction()}\n\n"
             f"{correction_instruction}\n\n"
             f"{screen_instruction}\n\n"
