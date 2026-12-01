@@ -16,9 +16,11 @@ The application includes a desktop chat window, llama.cpp inference, local conve
 
 After a completed response, the currently loaded local model extracts durable information from the user's latest message. Each accepted memory must include a verbatim source quote and records its category, confidence, evidence type, conversation, message ID, and timestamp. Explicit corrections can supersede earlier memories while preserving the original record. Inferred memories are labelled and have their confidence capped. Memory extraction is best-effort and cannot block chat. Relevant memories are retrieved into later prompts with their provenance. The extractor excludes credentials, account identifiers, financial account details, and highly sensitive personal information.
 
+When a new user message follows an assistant response, a separate local reflection pass checks whether it contains explicit feedback about that preceding response. Clear corrections and independently stated confirmations are stored with the exact feedback quote and links to both message IDs. Ambiguous reactions such as "thanks", greetings, topic changes, and silence are not treated as approval. Reflections become recorded lessons available in the persistent core; they do not automatically rewrite memories or modify the model. Reflection is best-effort and cannot block chat.
+
 Conversation retrieval combines SQLite FTS5/BM25 lexical search with semantic embeddings from the local FastEmbed model `BAAI/bge-small-en-v1.5`. Embeddings are generated locally, persisted per message, and reused. The embedding model is downloaded to `%LOCALAPPDATA%\\Oblivion\\embedding-models` on first semantic retrieval; if it is unavailable, memory falls back to lexical search and chat continues. Existing history is indexed incrementally in batches. Retrieved excerpts are supplied as historical context with their conversation title and timestamp.
 
-Reflective evaluation of outcomes, independent web research, voice, screen observation, autonomous task execution, and self-modification are not implemented yet.
+Autonomous outcome verification, independent web research, voice, screen observation, autonomous task execution, and self-modification are not implemented yet. Reflection currently depends on explicit user feedback; it does not infer success from silence or independently verify results.
 
 ## Requirements
 
