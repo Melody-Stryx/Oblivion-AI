@@ -968,8 +968,11 @@ class OblivionWindow(QMainWindow):
             return
         if not spoken:
             return
+        draft = self.chat_input.text()
         self.chat_input.setText(spoken)
         self.send_message()
+        if draft:
+            self.chat_input.setText(draft)
 
     def on_voice_error(self, message):
         logging.error("Voice subsystem error: %s", message)
@@ -1057,7 +1060,7 @@ class OblivionWindow(QMainWindow):
         self._start_next_chat()
 
     def _start_next_chat(self):
-        if self.chat_busy or not self.chat_queue or self._close_pending:
+        if self.chat_busy or self.pending_message is not None or not self.chat_queue or self._close_pending:
             return
         message = self.chat_queue.pop(0)
         self._start_chat(message)
@@ -1338,8 +1341,7 @@ class OblivionWindow(QMainWindow):
 
     def on_screen_commentary(self, route, answer):
         # Direct conversation takes priority over unsolicited screen remarks.
-        if self.chat_busy or self.pending_message is not None:
-            return
+        # Screen remarks are independent of typed/voice chat and may arrive during either.
         # Screen-initiated remarks are experiences, not fabricated chat turns.
         # Companion.respond already records useful commentary as an experience.
         text = (answer or "").strip()
