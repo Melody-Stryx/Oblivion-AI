@@ -11,6 +11,7 @@ from typing import Iterable, Protocol
 from oblivion.config import data_directory
 
 MODEL_NAME = "BAAI/bge-small-en-v1.5"
+QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 BATCH_SIZE = 64
 
 
@@ -24,7 +25,6 @@ class SemanticIndex:
     def __init__(self, database_path: Path, embedder: Embedder | None = None) -> None:
         self.database_path = Path(database_path)
         self._embedder = embedder
-        self._model_loaded = embedder is not None
         with self._connect() as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS memory_embeddings (
@@ -56,7 +56,6 @@ class SemanticIndex:
             self._embedder = TextEmbedding(
                 model_name=MODEL_NAME, cache_dir=str(cache)
             )
-        self._model_loaded = True
         return self._embedder
 
     @staticmethod
@@ -104,7 +103,7 @@ class SemanticIndex:
         if not query:
             return []
         model = self._model()
-        query_vector = self._unpack(next(iter(model.embed([query[:4000]]))))
+        query_vector = self._unpack(next(iter(model.embed([QUERY_PREFIX + query[:3900]]))))
         query_norm = math.sqrt(sum(value * value for value in query_vector)) or 1.0
 
         with self._connect() as db:
