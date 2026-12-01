@@ -172,9 +172,9 @@ def analyse_sourced_profile(profile: Mapping[str, Any], sources: Sequence[Any]) 
     if not formula:
         missing = profile.get("missing_inputs", [])
         return {
-            "status": "missing_inputs" if isinstance(missing, list) and missing else "unverified",
+            "status": "unverified",
             "missing_inputs": [str(item)[:200] for item in missing[:12]] if isinstance(missing, list) else [],
-            "reason": "No explicit damage formula was established.",
+            "reason": "No explicit source-backed damage formula was established; missing inputs cannot substitute for a formula.",
         }
     evidence = profile.get("formula_evidence", [])
     if not isinstance(evidence, list) or not evidence:
