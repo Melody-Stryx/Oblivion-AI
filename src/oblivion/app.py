@@ -162,9 +162,9 @@ class ChatWindow(QMainWindow):
     def _format_timestamp(value: str | None = None) -> str:
         try:
             moment = datetime.fromisoformat(value) if value else datetime.now().astimezone()
-            return moment.astimezone().strftime("%Y-%m-%d %I:%M %p")
+            return moment.astimezone().strftime("%Y-%m-%d %I:%M:%S %p")
         except (TypeError, ValueError):
-            return datetime.now().astimezone().strftime("%Y-%m-%d %I:%M %p")
+            return datetime.now().astimezone().strftime("%Y-%m-%d %I:%M:%S %p")
 
     def _render_history(self) -> None:
         blocks = []
