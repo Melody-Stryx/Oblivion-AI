@@ -68,8 +68,8 @@ class SelfModificationManager:
         path = self._owned_path(relative_path)
         if not path.is_file():
             raise FileNotFoundError(relative_path)
-        content = path.read_text(encoding="utf-8")
-        raw = content.encode("utf-8")
+        raw = path.read_bytes()
+        content = raw.decode("utf-8")
         return SelfInspection(
             path=path.relative_to(self.root).as_posix(),
             size=len(raw),
