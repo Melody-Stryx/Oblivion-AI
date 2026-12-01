@@ -91,3 +91,7 @@ class ConversationStore:
                 "UPDATE conversations SET title=?,updated_at=? WHERE id=?",
                 (title[:120], self._now(), conversation_id),
             )
+
+    def delete_conversation(self, conversation_id: str) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
