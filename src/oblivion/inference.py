@@ -12,6 +12,45 @@ class ModelNotConfiguredError(RuntimeError):
     pass
 
 
+def _filter_reasoning_chunks(chunks: Iterator[str]) -> Iterator[str]:
+    """Remove Qwen-style private reasoning blocks, including tags split across chunks."""
+    opening = "<think>"
+    closing = "</think>"
+    buffer = ""
+    in_reasoning = False
+
+    for chunk in chunks:
+        buffer += chunk
+        while buffer:
+            lowered = buffer.lower()
+            if in_reasoning:
+                end = lowered.find(closing)
+                if end >= 0:
+                    buffer = buffer[end + len(closing):]
+                    in_reasoning = False
+                    continue
+                buffer = buffer[-(len(closing) - 1):]
+                break
+
+            start = lowered.find(opening)
+            if start >= 0:
+                visible = buffer[:start]
+                if visible:
+                    yield visible
+                buffer = buffer[start + len(opening):]
+                in_reasoning = True
+                continue
+
+            safe_length = len(buffer) - (len(opening) - 1)
+            if safe_length > 0:
+                yield buffer[:safe_length]
+                buffer = buffer[safe_length:]
+            break
+
+    if not in_reasoning and buffer:
+        yield buffer
+
+
 class LocalModel:
     """Loads one GGUF model and exposes cancellable streamed completion."""
 
@@ -63,13 +102,16 @@ class LocalModel:
                 temperature=max(0.0, min(2.0, float(temperature))),
                 stream=True,
             )
-            for chunk in stream:
-                if cancel and cancel.is_set():
-                    break
-                choice = chunk.get("choices", [{}])[0]
-                delta = choice.get("delta", {}).get("content", "")
-                if delta:
-                    yield delta
+            def text_chunks() -> Iterator[str]:
+                for chunk in stream:
+                    if cancel and cancel.is_set():
+                        break
+                    choice = chunk.get("choices", [{}])[0]
+                    delta = choice.get("delta", {}).get("content", "")
+                    if delta:
+                        yield delta
+
+            yield from _filter_reasoning_chunks(text_chunks())
 
     def close(self) -> None:
         with self._lock:
