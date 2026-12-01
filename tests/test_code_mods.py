@@ -1,7 +1,9 @@
 import json
 
 import pytest
+from types import SimpleNamespace
 
+from oblivion import code_mods
 from oblivion.code_mods import CodeModEngine, is_code_change_request, is_ui_change_request
 
 
@@ -31,6 +33,9 @@ def _pass_checks(engine, monkeypatch):
         engine, "_validate_and_test",
         lambda changes: {"syntax": "passed", "tests": "passed", "test_output": "2 passed"},
     )
+    settings = SimpleNamespace(disabled_mods=[], save=lambda: None)
+    monkeypatch.setattr(code_mods.Settings, "load", lambda: settings)
+    monkeypatch.setattr(code_mods, "data_directory", lambda: engine.project_root / "local-data")
 
 
 def test_change_request_detection_is_not_ui_limited():
