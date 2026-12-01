@@ -161,8 +161,15 @@ class ConversationStore:
                 "UPDATE conversations SET updated_at=? WHERE id=?",
                 (now, row[0]),
             )
-    def message_by_id(self, message_id: int) -> dict[str, str] | None:
+    def delete_empty_message(self, message_id: int) -> None:
+        """Remove an unused empty streaming placeholder."""
         with self._connect() as db:
+            db.execute(
+                "DELETE FROM messages WHERE id=? AND role='assistant' AND content=''",
+                (int(message_id),),
+            )
+
+    def message_by_id(self, message_id: int) -> dict[str, str] | None:        with self._connect() as db:
             row = db.execute(
                 """
                 SELECT conversation_id,role,content,created_at
