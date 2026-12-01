@@ -1,0 +1,30 @@
+import json
+
+from oblivion.config import Settings
+from oblivion.storage import ConversationStore
+
+
+def test_settings_round_trip_and_bounds(tmp_path):
+    path = tmp_path / "settings.json"
+    settings = Settings(model_path="model.gguf", context_size=8192, max_tokens=500)
+    settings.save(path)
+    loaded = Settings.load(path)
+    assert loaded.model_path == "model.gguf"
+    assert loaded.context_size == 8192
+    assert loaded.max_tokens == 500
+    path.write_text(json.dumps({"context_size": 999999, "threads": -10}), encoding="utf-8")
+    loaded = Settings.load(path)
+    assert loaded.context_size == 32768
+    assert loaded.threads == 1
+
+
+def test_conversation_persistence_and_order(tmp_path):
+    store = ConversationStore(tmp_path / "chat.db")
+    conversation_id = store.create_conversation()
+    store.add_message(conversation_id, "user", "Hello")
+    store.add_message(conversation_id, "assistant", "Hi")
+    assert store.messages(conversation_id) == [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "Hi"},
+    ]
+    assert store.list_conversations()[0][0] == conversation_id

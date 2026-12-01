@@ -4,45 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oblivion-ai"
-version = "0.3.2"
-description = "Resource-aware real-time desktop AI companion"
-readme = "README.md"
+version = "0.1.0"
+description = "A local-first desktop AI chat application"
 requires-python = ">=3.11"
 dependencies = [
-  "PySide6>=6.7",
-  "psutil>=5.9",
-  "mss>=9.0",
-  "Pillow>=10.0",
-  "requests>=2.31",
-  "huggingface_hub>=0.35",
-  "llama-cpp-python @ https://github.com/JamePeng/llama-cpp-python/releases/download/v0.4.9-cu128-win-20261201/llama_cpp_python-0.4.9%2Bcu128-cp311-cp311-win_amd64.whl ; sys_platform == 'win32' and python_version == '3.11'",
-  "ddgs>=9.0.0",
-  "beautifulsoup4>=4.12",
-  "python-dotenv>=1.0",
-  "nvidia-ml-py>=12.0",
-  "cryptography>=42.0",
-  "keyring>=25.0",
-  "langdetect>=1.0.9",
-  "numpy==2.2.6",
-  "sounddevice>=0.5.0",
-  "faster-whisper>=1.1.0",
-  "kokoro-onnx>=0.6.1",
-  "onnxruntime>=1.18"
+    "PySide6>=6.7,<7",
+    "llama-cpp-python>=0.3.16,<0.4",
 ]
 
 [project.optional-dependencies]
-training = [
-  "torch>=2.4",
-  "transformers>=4.45",
-  "datasets>=3.0",
-  "peft>=0.13",
-  "trl>=0.12",
-  "accelerate>=1.0",
-  "bitsandbytes>=0.44"
-]
+dev = ["pytest>=8.0", "pytest-qt>=4.4"]
 
 [project.scripts]
 oblivion = "oblivion.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
