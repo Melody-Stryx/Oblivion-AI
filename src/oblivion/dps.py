@@ -201,6 +201,31 @@ def analyse_sourced_profile(profile: Mapping[str, Any], sources: Sequence[Any]) 
     if not verified_quotes:
         return {"status": "unverified", "reason": "The quoted formula evidence could not be matched to retrieved source text."}
 
+    try:
+        formula_tree = ast.parse(formula, mode="eval")
+    except SyntaxError as exc:
+        return {"status": "invalid", "reason": f"Invalid formula syntax: {exc.msg}"}
+    formula_terms = {
+        node.id.replace("_", " ")
+        for node in ast.walk(formula_tree)
+        if isinstance(node, ast.Name) and node.id not in _ALLOWED_FUNCTIONS
+    }
+    relationship_markers = (
+        "=", "*", "×", "multiplied by", "times", "divided by",
+        "damage per second", "is calculated", "equals",
+    )
+    supported_quotes = [
+        item for item in verified_quotes
+        if all(term in normalize(item["quote"]) for term in formula_terms)
+        and any(marker in normalize(item["quote"]) for marker in relationship_markers)
+    ]
+    if not supported_quotes:
+        return {
+            "status": "unverified",
+            "reason": "The source quotation does not explicitly connect the formula's named variables in a calculation relationship.",
+        }
+    verified_quotes = supported_quotes
+
     fixed_raw = profile.get("fixed_variables", {})
     options_raw = profile.get("variable_options", {})
     if not isinstance(fixed_raw, Mapping) or not isinstance(options_raw, Mapping):
