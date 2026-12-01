@@ -77,26 +77,27 @@ def read_env_file(path: Path) -> dict[str, str]:
 
 
 def normalize_ollama_url(value: str) -> str:
-    """Reject malformed local endpoint values and fall back to the safe default."""
+    """Accept only a local Ollama endpoint; phone/LAN/remote access is unsupported."""
+    fallback = "http://127.0.0.1:11434"
     candidate = (value or "").strip().strip('"').strip("'")
     try:
         parsed = urllib.parse.urlsplit(candidate)
-        # Accessing .port validates that any explicit port is numeric and in range.
         port = parsed.port
         if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.hostname
+            parsed.scheme != "http"
+            or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
             or parsed.username is not None
             or parsed.password is not None
             or parsed.query
             or parsed.fragment
+            or parsed.path not in {"", "/"}
             or (port is not None and not 1 <= port <= 65535)
             or any(character in candidate for character in "\r\n\t")
         ):
-            raise ValueError("Invalid Ollama URL")
-        return candidate.rstrip("/")
+            return fallback
+        return f"http://127.0.0.1:{port or 11434}"
     except (TypeError, ValueError):
-        return "http://127.0.0.1:11434"
+        return fallback
 
 
 def persist_ollama_url(path: Path, url: str) -> None:
@@ -205,12 +206,15 @@ def ollama_service_log_path() -> Path:
 
 
 def ensure_ollama_server(base_url: str, post) -> Path | None:
+    parsed = urllib.parse.urlsplit(normalize_ollama_url(base_url))
+    if parsed.hostname != "127.0.0.1":
+        raise RuntimeError("Oblivion's inference engine must use the local computer only.")
+
+    # Validate the endpoint before probing it: a remote API must never be treated
+    # as a valid substitute for the local model runtime.
+    base_url = f"http://127.0.0.1:{parsed.port or 11434}"
     if ollama_api_ready(base_url):
         return None
-
-    parsed = urllib.parse.urlsplit(base_url)
-    if parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise RuntimeError(f"The configured Ollama server at {base_url} is unavailable.")
 
     executable = shutil.which("ollama")
     if not executable:
@@ -236,7 +240,7 @@ def ensure_ollama_server(base_url: str, post) -> Path | None:
 
     log_path = ollama_service_log_path()
     service_env = os.environ.copy()
-    service_env["OLLAMA_HOST"] = parsed.netloc
+    service_env["OLLAMA_HOST"] = f"127.0.0.1:{parsed.port or 11434}"
     # Ollama is a background service, never a user-facing console window.
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
