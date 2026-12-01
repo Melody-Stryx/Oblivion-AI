@@ -25,6 +25,8 @@ class SpeakerVerificationTests(unittest.TestCase):
             SpeakerVerifier.build_profile([[1.0, 0.0]])
         with self.assertRaises(SpeakerVerificationError):
             SpeakerVerifier.build_profile([[1.0, 0.0], [1.0, 0.0], [1.0]])
+        with self.assertRaises(SpeakerVerificationError):
+            SpeakerVerifier.build_profile([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
 
 class VoiceConfigurationTests(unittest.TestCase):
     def test_voice_choices_are_feminine_and_english(self):
