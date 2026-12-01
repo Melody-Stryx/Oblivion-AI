@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import json
 import os
 import sys
 import threading
@@ -12,7 +13,7 @@ from PySide6.QtCore import QThread, QTimer, Qt, Signal
 from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QTextEdit, QVBoxLayout, QWidget, QTabWidget, QListWidget
 
 from oblivion.capture import ScreenCapture
-from oblivion.companion import ChatConfig, Companion, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_CHAT_MODEL
+from oblivion.companion import ChatConfig, Companion, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_CHAT_MODEL, IDENTITY
 from oblivion.memory import EncryptedMemory
 from oblivion.providers import ModelRouter, ProviderConfig, get_cloud_api_key
 import keyring
@@ -568,6 +569,150 @@ class OblivionWindow(QMainWindow):
         hint.setObjectName("mutedLabel")
         hint.setWordWrap(True)
         settings_layout.addWidget(hint)
+
+        provider_title = QLabel("CLOUD PROVIDER")
+        provider_title.setObjectName("sectionLabel")
+        settings_layout.addWidget(provider_title)
+        provider_form = QFormLayout()
+        self.cloud_endpoint_input = QLineEdit(os.getenv("OBLIVION_CLOUD_BASE_URL", "") or "https://api.openai.com/v1")
+        self.cloud_model_input = QLineEdit(os.getenv("OBLIVION_CLOUD_MODEL", "") or "gpt-4.1-mini")
+        self.cloud_key_input = QLineEdit(get_cloud_api_key())
+        self.cloud_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        provider_form.addRow("API endpoint", self.cloud_endpoint_input)
+        provider_form.addRow("Model", self.cloud_model_input)
+        provider_form.addRow("API key", self.cloud_key_input)
+        settings_layout.addLayout(provider_form)
+        self.save_provider_button = QPushButton("Save cloud provider")
+        self.save_provider_button.clicked.connect(self.save_provider_settings)
+        settings_layout.addWidget(self.save_provider_button, alignment=Qt.AlignmentFlag.AlignRight)
+
+        memory_title = QLabel("MEMORY")
+        memory_title.setObjectName("sectionLabel")
+        settings_layout.addWidget(memory_title)
+        memory_hint = QLabel("Inspect and edit Oblivion's durable knowledge, beliefs and identity. Changes are saved to encrypted local memory.")
+        memory_hint.setWordWrap(True)
+        memory_hint.setObjectName("mutedLabel")
+        settings_layout.addWidget(memory_hint)
+        self.memory_kind = QComboBox()
+        self.memory_kind.addItem("Knowledge", "knowledge")
+        self.memory_kind.addItem("Beliefs", "beliefs")
+        self.memory_kind.addItem("Identity", "identity")
+        self.memory_kind.currentIndexChanged.connect(self.refresh_memory_editor)
+        settings_layout.addWidget(self.memory_kind)
+        self.memory_list = QListWidget()
+        self.memory_list.setMinimumHeight(130)
+        self.memory_list.currentRowChanged.connect(self.load_selected_memory)
+        settings_layout.addWidget(self.memory_list)
+        self.memory_editor = QTextEdit()
+        self.memory_editor.setMinimumHeight(180)
+        self.memory_editor.setPlaceholderText("Select a memory entry to inspect or edit its JSON.")
+        settings_layout.addWidget(self.memory_editor)
+        memory_actions = QHBoxLayout()
+        self.refresh_memory_button = QPushButton("Refresh")
+        self.refresh_memory_button.clicked.connect(self.refresh_memory_editor)
+        self.save_memory_button = QPushButton("Save changes")
+        self.save_memory_button.clicked.connect(self.save_selected_memory)
+        self.delete_memory_button = QPushButton("Delete entry")
+        self.delete_memory_button.clicked.connect(self.delete_selected_memory)
+        memory_actions.addWidget(self.refresh_memory_button)
+        memory_actions.addStretch(1)
+        memory_actions.addWidget(self.delete_memory_button)
+        memory_actions.addWidget(self.save_memory_button)
+        settings_layout.addLayout(memory_actions)
+        self.memory_items = []
+        self.refresh_memory_editor()
+
+    def refresh_memory_editor(self, *_):
+        if not hasattr(self, "memory_list"):
+            return
+        self.memory_list.clear()
+        self.memory_editor.clear()
+        self.memory_items = []
+        if not self.memory:
+            self.memory_list.addItem("Encrypted memory is unavailable.")
+            return
+        kind = self.memory_kind.currentData()
+        if kind == "knowledge":
+            self.memory_items = self.memory.learned_knowledge(limit=200, include_expired=True)
+            labels = [f"[{item['category']}] {str(item['content'])[:90]}" for item in self.memory_items]
+        elif kind == "beliefs":
+            self.memory_items = self.memory.learned_beliefs(limit=200, include_expired=True)
+            labels = [f"[{item['status']}] {item['subject']} · {item['relation']}" for item in self.memory_items]
+        else:
+            self.memory_items = [{"content": self.memory.get_identity(IDENTITY)}]
+            labels = ["Oblivion's persistent identity"]
+        self.memory_list.addItems(labels)
+        self.delete_memory_button.setEnabled(kind != "identity")
+
+    def load_selected_memory(self, row):
+        if row < 0 or row >= len(self.memory_items):
+            self.memory_editor.clear()
+            return
+        item = self.memory_items[row]
+        kind = self.memory_kind.currentData()
+        if kind == "knowledge":
+            payload = {key: item.get(key) for key in ("id", "category", "content", "confidence", "source", "expires_at")}
+        elif kind == "beliefs":
+            payload = {key: item.get(key) for key in ("domain", "subject", "relation", "value", "confidence", "status", "source", "evidence", "expires_at")}
+        else:
+            payload = {"content": item["content"]}
+        self.memory_editor.setPlainText(json.dumps(payload, ensure_ascii=False, indent=2))
+
+    def save_selected_memory(self):
+        if not self.memory:
+            return
+        row = self.memory_list.currentRow()
+        if row < 0 or row >= len(self.memory_items):
+            return
+        try:
+            payload = json.loads(self.memory_editor.toPlainText())
+            kind = self.memory_kind.currentData()
+            if kind == "knowledge":
+                saved = self.memory.update_knowledge(
+                    int(payload["id"]), str(payload["content"]), str(payload.get("category", "fact")),
+                    float(payload.get("confidence", 0.7)), str(payload.get("source", "user-edited")),
+                )
+            elif kind == "beliefs":
+                self.memory.remember_belief(
+                    str(payload["domain"]), str(payload["subject"]), str(payload["relation"]),
+                    str(payload["value"]), float(payload.get("confidence", 0.7)),
+                    str(payload.get("evidence", "Edited in Settings")),
+                    str(payload.get("source", "user-edited")),
+                    str(payload.get("status", "observed")),
+                    expires_in_days=payload.get("expires_in_days"),
+                )
+                saved = True
+            else:
+                saved = self.memory.revise_identity(
+                    str(payload["content"]), "Edited by the user in Settings.",
+                    "Explicit user edit in the memory editor.", author="user",
+                )
+            if not saved:
+                raise ValueError("The selected memory entry could not be updated.")
+            self.refresh_memory_editor()
+            self.status.setText("Memory updated.")
+        except Exception as exc:
+            self.status.setText(f"Memory wasn't changed: {type(exc).__name__}: {exc}")
+
+    def delete_selected_memory(self):
+        if not self.memory:
+            return
+        row = self.memory_list.currentRow()
+        if row < 0 or row >= len(self.memory_items):
+            return
+        item = self.memory_items[row]
+        kind = self.memory_kind.currentData()
+        if kind == "knowledge":
+            deleted = self.memory.delete_knowledge(int(item["id"]))
+        elif kind == "beliefs":
+            deleted = self.memory.delete_belief(
+                str(item["domain"]), str(item["subject"]), str(item["relation"])
+            )
+        else:
+            return
+        if deleted:
+            self.refresh_memory_editor()
+            self.status.setText("Memory entry deleted.")
 
     def open_settings(self):
         self.settings_dialog.show()
