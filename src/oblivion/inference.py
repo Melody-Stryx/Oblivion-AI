@@ -41,6 +41,7 @@ class LocalModel:
                 n_ctx=max(2048, min(32768, int(context_size))),
                 n_threads=max(1, min(64, int(threads))),
                 n_batch=512,
+                n_gpu_layers=-1,
                 verbose=False,
             )
             self._loaded_path = str(path.resolve())
