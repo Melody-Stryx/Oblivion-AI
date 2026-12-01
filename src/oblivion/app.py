@@ -1087,6 +1087,11 @@ class OblivionWindow(QMainWindow):
     def clear_voice_profile(self):
         if self.voice_enabled:
             self.voice_toggle.setChecked(False)
+        if self.voice_listener and self.voice_listener.isRunning():
+            self.voice_enrollment_active = False
+            self.pending_voice_enrollment = False
+            self.voice_enrollment_samples.clear()
+            self.voice_listener.stop()
         if self.memory:
             self.memory.delete_secure_setting("speaker_profile")
         self.voice_profile = None
