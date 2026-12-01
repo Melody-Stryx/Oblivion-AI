@@ -10,7 +10,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv, set_key
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QTextEdit, QVBoxLayout, QWidget, QTabWidget, QListWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QTextEdit, QVBoxLayout, QWidget, QTabWidget, QListWidget, QScrollArea
 
 from oblivion.capture import ScreenCapture
 from oblivion.companion import ChatConfig, Companion, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_CHAT_MODEL, IDENTITY
@@ -519,10 +519,17 @@ class OblivionWindow(QMainWindow):
     def _build_settings_dialog(self):
         self.settings_dialog = QDialog(self)
         self.settings_dialog.setWindowTitle("Oblivion settings")
-        self.settings_dialog.setMinimumWidth(440)
-        settings_layout = QVBoxLayout(self.settings_dialog)
+        self.settings_dialog.setMinimumWidth(560)
+        self.settings_dialog.resize(700, 850)
+        outer_layout = QVBoxLayout(self.settings_dialog)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        settings_layout = QVBoxLayout(content)
         settings_layout.setContentsMargins(24, 22, 24, 22)
         settings_layout.setSpacing(18)
+        scroll.setWidget(content)
+        outer_layout.addWidget(scroll)
 
         identity_title = QLabel("IDENTITY")
         identity_title.setObjectName("sectionLabel")
