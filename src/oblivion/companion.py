@@ -524,6 +524,7 @@ class Companion:
                             on_delta(token)
                         if event.get("done"):
                             break
+                    response.close()
                     answer = "".join(parts).strip()
                 else:
                     data = response.json()
