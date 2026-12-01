@@ -111,6 +111,10 @@ def test_editor_rejects_paths_outside_project_and_reserved_directories(tmp_path)
         engine._safe_relative_path("mods/src/oblivion/app.py")
     with pytest.raises(ValueError):
         engine._safe_relative_path("models/private.gguf")
+    with pytest.raises(ValueError):
+        engine._safe_relative_path(".env.production")
+    with pytest.raises(ValueError):
+        engine._safe_relative_path("keys/signing.key")
 
 
 def test_editor_rejects_updating_missing_file(tmp_path):
