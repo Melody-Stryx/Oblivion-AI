@@ -308,7 +308,7 @@ class OblivionCore:
                 (category, content),
             ).fetchone()
             if duplicate:
-                return duplicate[0]
+                return None
             if supersedes:
                 valid_ids = [
                     item[0] for item in db.execute(
