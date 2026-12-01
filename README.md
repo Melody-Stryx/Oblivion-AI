@@ -17,13 +17,13 @@ This clean foundation includes a desktop chat window, a llama.cpp adapter, local
 ## Requirements
 
 - Windows 10/11, 64-bit
-- Python 3.11+
+- Python 3.11
 - A GGUF chat/instruct model compatible with llama.cpp
 - Enough RAM/VRAM for the selected model and context size
 
 ## Setup
 
-On Windows, install Python 3.11 or newer and double-click `Launch Oblivion.bat`. The launcher installs Python 3.11 automatically if needed, creates the virtual environment, installs the application, downloads the pinned JamePeng CUDA 12.8 inference wheel, and starts Oblivion.
+On Windows, install Python 3.11 or newer and double-click `Launch Oblivion.bat`. The launcher installs Python 3.11 automatically if needed, creates the virtual environment, installs the application, downloads the verified JamePeng CUDA 12.6 inference wheel, and starts Oblivion.
 
 The current Windows CUDA setup targets NVIDIA RTX 40-series GPUs (including the RTX 4090). The inference engine is configured to offload all model layers to the GPU. Model weights remain external; select your local `.gguf` file in Settings.
 
