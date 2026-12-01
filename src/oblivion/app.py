@@ -6,15 +6,17 @@ import sys
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, QThread, Signal, Qt
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QMainWindow, QMessageBox, QPushButton, QSplitter, QTextBrowser,
+    QDialog, QMainWindow, QMessageBox, QPushButton, QSplitter, QTextBrowser,
     QTextEdit, QVBoxLayout, QWidget,
 )
 
 from oblivion.config import Settings
 from oblivion.inference import LocalModel, ModelNotConfiguredError
+from oblivion.model_manager import ModelManager
+from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
 
 
@@ -48,6 +50,7 @@ class ChatWindow(QMainWindow):
         self.settings = Settings.load()
         self.store = ConversationStore()
         self.model = LocalModel()
+        self.model_manager = ModelManager()
         self.conversation_id = ""
         self.cancel_event: Event | None = None
         self.thread: QThread | None = None
@@ -58,7 +61,7 @@ class ChatWindow(QMainWindow):
         if self.settings.model_path and Path(self.settings.model_path).is_file():
             self._set_status(f"Model ready: {Path(self.settings.model_path).name}")
         else:
-            self._set_status("Choose or download a GGUF model in Settings to begin.")
+            self._set_status("Open Models to install or select a local GGUF model.")
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -71,8 +74,8 @@ class ChatWindow(QMainWindow):
         panel_layout = QVBoxLayout(panel)
         toolbar = QHBoxLayout()
         self.status = QLabel("Not connected")
-        settings_button = QPushButton("Settings")
-        settings_button.clicked.connect(self._choose_model)
+        settings_button = QPushButton("Models")
+        settings_button.clicked.connect(self._manage_models)
         new_button = QPushButton("New chat")
         new_button.clicked.connect(self._new_conversation)
         toolbar.addWidget(self.status, 1)
@@ -136,6 +139,26 @@ class ChatWindow(QMainWindow):
             who = "You" if message["role"] == "user" else "Oblivion"
             safe = message["content"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
             self.transcript.append(f"<b>{who}</b><br>{safe}<br>")
+
+    def _manage_models(self) -> None:
+        if self.thread is not None:
+            QMessageBox.information(self, "Generation active", "Stop the current response before switching models.")
+            return
+        dialog = ModelLibraryDialog(self.model_manager, self.settings.model_path, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.selected_model:
+            return
+        path = dialog.selected_model
+        try:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            self.model.load(path, context_size=self.settings.context_size, threads=self.settings.threads)
+            self.settings.model_path = path
+            self.settings.save()
+            self._set_status(f"Loaded: {Path(path).name}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Model loading failed", str(exc))
+            self._set_status("Model not loaded")
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _choose_model(self) -> None:
         models_dir = Path(__file__).resolve().parents[2] / "models"
