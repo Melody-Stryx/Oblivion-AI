@@ -32,7 +32,7 @@ class PendingTrial:
 
 
 class SelfTuner:
-    """Bounded, reversible runtime tuning. It cannot modify code or protected data."""
+    """Fast reversible tuning for common parameters; broader self-edits use SelfModificationManager."""
 
     SPECS: dict[str, TuningSpec] = {
         "normal_interval": TuningSpec(1.0, 30.0, 0.5, 2.5),
