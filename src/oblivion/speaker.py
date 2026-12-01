@@ -70,7 +70,11 @@ def _session(status=None):
 
 
 class SpeakerVerifier:
-    """Local ECAPA-TDNN speaker embeddings and one-person voice verification."""
+    """Local ECAPA-TDNN speaker embeddings and one-person voice verification.
+
+    Model: SpeechBrain ECAPA-TDNN ONNX export, Apache-2.0, pinned revision.
+    Raw microphone clips are processed in memory; only the encrypted centroid is stored.
+    """
 
     def __init__(self, status=None) -> None:
         self.status = status
