@@ -2,6 +2,9 @@ import base64
 import tempfile
 import threading
 import unittest
+from unittest import mock
+import sys
+import types
 from pathlib import Path
 
 from oblivion.inference import LocalModelRuntime
@@ -97,6 +100,34 @@ class EmbeddedInferenceTests(unittest.TestCase):
         runtime.close()
         self.assertTrue(model.closed)
         self.assertFalse(runtime.loaded)
+
+    def test_missing_model_files_download_from_selected_profile(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = LocalModelRuntime(model_directory=folder)
+            downloaded = []
+
+            def fake_download(repo_id, filename, local_dir):
+                path = Path(local_dir) / filename
+                path.write_bytes(b"model")
+                downloaded.append((repo_id, filename))
+                return str(path)
+
+            hub = types.ModuleType("huggingface_hub")
+            hub.hf_hub_download = fake_download
+            utils = types.ModuleType("huggingface_hub.utils")
+            utils.disable_progress_bars = lambda: None
+            with mock.patch.dict(sys.modules, {
+                "huggingface_hub": hub,
+                "huggingface_hub.utils": utils,
+            }):
+                runtime._download_model_files()
+
+            self.assertEqual(downloaded, [
+                (runtime.model_repository, runtime.model_filename),
+                (runtime.model_repository, runtime.vision_filename),
+            ])
+            self.assertTrue(runtime.model_path.is_file())
+            self.assertTrue(runtime.vision_path.is_file())
 
     def test_bundled_engine_exposes_qwen35_multimodal_handler(self):
         from llama_cpp import Llama
