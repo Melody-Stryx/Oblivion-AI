@@ -368,28 +368,19 @@ class ChatWindow(QMainWindow):
             return datetime.now().astimezone().strftime("%Y-%m-%d %I:%M:%S %p")
 
     def _render_history(self) -> None:
-        document = self.transcript.document()
-        document.clear()
-        cursor = QTextCursor(document)
-        header_format = QTextCharFormat()
-        header_format.setFontWeight(700)
-        body_format = QTextCharFormat()
-
+        # QTextDocument's Markdown parser handles **bold**, *italic*,
+        # ***bold italic***, escaped markers, links, lists and code spans.
+        # The streamed response is persisted as plain Markdown, so the
+        # exact same formatting is reconstructed whenever history is opened.
+        blocks: list[str] = []
         for message in self.store.messages_with_ids(self.conversation_id):
             if message["role"] == "system":
                 continue
             who = self.settings.username if message["role"] == "user" else "Oblivion"
             timestamp = self._format_timestamp(str(message.get("created_at")))
-            cursor.insertText(f"[{timestamp}] {who}:", header_format)
-            cursor.insertText("\n", body_format)
-            cursor.insertText(str(message["content"]).strip(), body_format)
-            is_streaming_message = (
-                self._stream_active
-                and message["id"] == self._active_assistant_message_id
-            )
-            if not is_streaming_message:
-                cursor.insertText("\n\n", body_format)
-
+            blocks.append(f"**[{timestamp}] {who}:**\n\n{message['content']}")
+        self.transcript.setMarkdown("\n\n".join(blocks))
+        cursor = QTextCursor(self.transcript.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.transcript.setTextCursor(cursor)
         self.transcript.ensureCursorVisible()
