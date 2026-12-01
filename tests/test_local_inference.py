@@ -1,51 +1,108 @@
+import base64
+import tempfile
+import threading
 import unittest
+from pathlib import Path
 
-from oblivion.providers import normalize_local_ollama_url
+from oblivion.inference import LocalModelRuntime
 
 
-class LocalInferenceEndpointTests(unittest.TestCase):
-    def test_default_endpoint_is_loopback(self):
-        self.assertEqual(
-            normalize_local_ollama_url(""),
-            "http://127.0.0.1:11434",
+class FakeModel:
+    def __init__(self, response):
+        self.response = response
+        self.last_options = None
+        self.closed = False
+
+    def create_chat_completion(self, **options):
+        self.last_options = options
+        return self.response
+
+    def close(self):
+        self.closed = True
+
+
+class EmbeddedInferenceTests(unittest.TestCase):
+    def make_runtime(self, response):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        runtime = LocalModelRuntime(model_directory=Path(folder.name))
+        model = FakeModel(response)
+        runtime._model = model
+        runtime._load = lambda: None
+        return runtime, model
+
+    def test_text_completion_runs_through_embedded_model_api(self):
+        runtime, model = self.make_runtime({
+            "choices": [{"message": {"content": "Hello."}}]
+        })
+        result = runtime.complete([{"role": "user", "content": "Hey"}])
+        self.assertEqual(result, "Hello.")
+        self.assertEqual(model.last_options["messages"][0]["content"], "Hey")
+        self.assertFalse(model.last_options["stream"])
+
+    def test_json_mode_requests_structured_output(self):
+        runtime, model = self.make_runtime({
+            "choices": [{"message": {"content": "{\"decisions\":[]}"}}]
+        })
+        result = runtime.complete(
+            [{"role": "user", "content": "Review"}], json_mode=True, temperature=0,
         )
+        self.assertEqual(result, "{\"decisions\":[]}")
+        self.assertEqual(model.last_options["response_format"], {"type": "json_object"})
 
-    def test_localhost_is_normalized_to_ipv4_loopback(self):
-        self.assertEqual(
-            normalize_local_ollama_url("http://localhost:11435"),
-            "http://127.0.0.1:11435",
+    def test_image_is_passed_as_a_data_uri_to_the_same_model(self):
+        runtime, model = self.make_runtime({
+            "choices": [{"message": {"content": "A game screen."}}]
+        })
+        runtime.complete(
+            [{"role": "user", "content": "Describe this"}],
+            image_bytes=b"image-bytes",
         )
-
-    def test_ipv6_loopback_is_normalized(self):
+        content = model.last_options["messages"][0]["content"]
+        self.assertEqual(content[0]["type"], "image_url")
         self.assertEqual(
-            normalize_local_ollama_url("http://[::1]:11436"),
-            "http://127.0.0.1:11436",
+            content[0]["image_url"]["url"],
+            "data:image/jpeg;base64," + base64.b64encode(b"image-bytes").decode("ascii"),
         )
+        self.assertEqual(content[1]["text"], "Describe this")
 
-    def test_remote_and_lan_hosts_are_rejected(self):
-        for endpoint in (
-            "http://192.168.1.20:11434",
-            "http://10.0.0.5:11434",
-            "http://0.0.0.0:11434",
-            "https://example.com",
-        ):
-            with self.subTest(endpoint=endpoint):
-                self.assertEqual(
-                    normalize_local_ollama_url(endpoint),
-                    "http://127.0.0.1:11434",
-                )
+    def test_streaming_emits_each_generated_token(self):
+        events = [
+            {"choices": [{"delta": {"content": "Hello"}}]},
+            {"choices": [{"delta": {"content": " there."}}]},
+        ]
+        runtime, model = self.make_runtime(iter(events))
+        tokens = []
+        result = runtime.complete(
+            [{"role": "user", "content": "Hey"}], on_delta=tokens.append,
+        )
+        self.assertEqual(tokens, ["Hello", " there."])
+        self.assertEqual(result, "Hello there.")
+        self.assertTrue(model.last_options["stream"])
 
-    def test_paths_and_credentials_are_rejected(self):
-        for endpoint in (
-            "http://127.0.0.1:11434/api",
-            "http://user:pass@127.0.0.1:11434",
-            "http://127.0.0.1:11434?remote=1",
-        ):
-            with self.subTest(endpoint=endpoint):
-                self.assertEqual(
-                    normalize_local_ollama_url(endpoint),
-                    "http://127.0.0.1:11434",
-                )
+    def test_cancelled_request_does_not_load_or_call_the_model(self):
+        runtime, model = self.make_runtime({
+            "choices": [{"message": {"content": "unused"}}]
+        })
+        event = threading.Event()
+        event.set()
+        with self.assertRaises(InterruptedError):
+            runtime.complete([{"role": "user", "content": "Hey"}], cancel_event=event)
+        self.assertIsNone(model.last_options)
+
+    def test_close_releases_the_embedded_model(self):
+        runtime, model = self.make_runtime({
+            "choices": [{"message": {"content": "unused"}}]
+        })
+        runtime.close()
+        self.assertTrue(model.closed)
+        self.assertFalse(runtime.loaded)
+
+    def test_runtime_does_not_create_or_call_a_local_http_server(self):
+        from pathlib import Path
+        source = Path("src/oblivion/inference.py").read_text(encoding="utf-8").casefold()
+        for forbidden in ("requests.post", "127.0.0.1", "/api/chat", "subprocess.popen"):
+            self.assertNotIn(forbidden, source)
 
 
 if __name__ == "__main__":
