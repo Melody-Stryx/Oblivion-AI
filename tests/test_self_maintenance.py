@@ -57,6 +57,40 @@ class SelfMaintenanceTests(unittest.TestCase):
             self.assertEqual(orphaned, [])
             self.assertEqual(redundant, [])
 
+    def test_model_review_can_retire_only_high_confidence_no_future_use_candidates(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, data, manager = self.make_manager(folder)
+            target = root / "src/oblivion/obsolete.py"
+            target.write_text("OLD_IMPLEMENTATION = True\\n", encoding="utf-8")
+            def reviewer(paths):
+                return [{
+                    "path": paths[0], "action": "delete", "confidence": 0.99,
+                    "future_use": "none",
+                    "reason": "This module is a superseded implementation with no remaining role.",
+                    "evidence": "No imports or project documentation reference this module.",
+                }]
+            report = manager.run(reviewer)
+            self.assertEqual(report.model_deleted_files, ("src/oblivion/obsolete.py",))
+            self.assertFalse(target.exists())
+            self.assertTrue(list((data / "self_modifications/backups").glob("*.deleted.bak")))
+
+    def test_model_review_retains_files_with_possible_future_use(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, _data, manager = self.make_manager(folder)
+            target = root / "src/oblivion/optional_feature.py"
+            target.write_text("FEATURE_FLAG = False\\n", encoding="utf-8")
+            def reviewer(paths):
+                return [{
+                    "path": paths[0], "action": "delete", "confidence": 0.99,
+                    "future_use": "possible",
+                    "reason": "It is not currently imported by another module.",
+                    "evidence": "The module is absent from direct import references.",
+                }]
+            report = manager.run(reviewer)
+            self.assertEqual(report.model_deleted_files, ())
+            self.assertEqual(report.model_retained_files, ("src/oblivion/optional_feature.py",))
+            self.assertTrue(target.is_file())
+
     def test_stale_update_temp_directory_is_removed_but_recent_one_is_kept(self):
         with tempfile.TemporaryDirectory() as folder:
             root, _data, manager = self.make_manager(folder)
