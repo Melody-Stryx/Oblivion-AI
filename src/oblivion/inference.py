@@ -96,8 +96,17 @@ class LocalModel:
         if self._model is None:
             raise ModelNotConfiguredError("No model is loaded. Select a GGUF model in Settings.")
         with self._lock:
+            request_messages = [dict(message) for message in messages]
+            # Qwen3 supports an explicit per-turn switch that disables its
+            # reasoning mode. A system instruction alone does not reliably do so.
+            if self._loaded_path and "qwen3" in self._loaded_path.lower():
+                for message in reversed(request_messages):
+                    if message.get("role") == "user":
+                        message["content"] = message.get("content", "") + " /no_think"
+                        break
+
             stream = self._model.create_chat_completion(
-                messages=list(messages),
+                messages=request_messages,
                 max_tokens=max(64, min(8192, int(max_tokens))),
                 temperature=max(0.0, min(2.0, float(temperature))),
                 stream=True,
