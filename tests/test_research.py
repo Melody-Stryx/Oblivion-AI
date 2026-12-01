@@ -63,5 +63,20 @@ class VerificationQueryTests(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertIn(expected, verification_query(question))
 
+    def test_general_factual_questions_trigger_source_verification(self):
+        for question in (
+            "What causes an aurora?",
+            "Who invented the World Wide Web?",
+            "How does a lithium-ion battery work?",
+            "What's the latest version of Python?",
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(verification_query(question), question)
+
+    def test_social_identity_questions_do_not_trigger_research(self):
+        for question in ("Sup?", "How are you?", "What do you think?", "Who are you?"):
+            with self.subTest(question=question):
+                self.assertIsNone(verification_query(question))
+
     def test_unrelated_chat_does_not_trigger_research(self):
         self.assertIsNone(verification_query("That sounds good."))
