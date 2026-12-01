@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -390,6 +391,11 @@ class CodeModEngine:
         for relative in python_files:
             source = changes[relative]
             compile(source, str(relative), "exec")
+        for relative, content in changes.items():
+            if relative.suffix.lower() == ".json":
+                json.loads(content)
+            elif relative.suffix.lower() == ".toml":
+                tomllib.loads(content)
 
         with tempfile.TemporaryDirectory(prefix="oblivion-code-check-") as temporary:
             workspace = Path(temporary) / "project"
