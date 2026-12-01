@@ -75,6 +75,9 @@ class SpeakerVerifier:
     def __init__(self, status=None) -> None:
         self.status = status
 
+    def load(self):
+        return _session(self.status)
+
     def embed(self, audio):
         import numpy as np
 
