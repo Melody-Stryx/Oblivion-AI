@@ -448,6 +448,33 @@ class OblivionCore:
         confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
         reflection_id = str(uuid.uuid4())
         with self._connect() as db:
+            user_row = db.execute(
+                "SELECT role,content,conversation_id FROM messages WHERE id=?",
+                (int(user_message_id),),
+            ).fetchone()
+            assistant_row = db.execute(
+                "SELECT role,conversation_id FROM messages WHERE id=?",
+                (int(assistant_message_id),),
+            ).fetchone()
+            previous_row = db.execute(
+                """
+                SELECT id,role FROM messages
+                WHERE conversation_id=? AND id<?
+                ORDER BY id DESC LIMIT 1
+                """,
+                (conversation_id, int(user_message_id)),
+            ).fetchone()
+            if (
+                user_row is None or user_row[0] != "user"
+                or user_row[2] != conversation_id
+                or assistant_row is None or assistant_row[0] != "assistant"
+                or assistant_row[1] != conversation_id
+                or previous_row is None
+                or int(previous_row[0]) != int(assistant_message_id)
+                or " ".join(feedback_quote.casefold().split())
+                   not in " ".join(user_row[1].casefold().split())
+            ):
+                return None
             try:
                 db.execute(
                     """
