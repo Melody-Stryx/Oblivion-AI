@@ -140,8 +140,9 @@ def verify_ollama_installer(installer: Path) -> None:
         + "'){exit 23}; exit 0"
     )
     result = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-        capture_output=True, text=True, timeout=30, check=False
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+        capture_output=True, text=True, timeout=30, check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if result.returncode != 0:
         raise RuntimeError(
@@ -170,7 +171,8 @@ def install_ollama(post) -> Path:
     post("status", "Installing Ollama for this Windows user…")
     result = subprocess.run(
         [str(installer), "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"],
-        capture_output=True, text=True, timeout=900, check=False
+        capture_output=True, text=True, timeout=900, check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
     )
     if result.returncode != 0:
         raise RuntimeError(f"Ollama installation failed (exit code {result.returncode}). {result.stderr.strip()}")
@@ -235,10 +237,8 @@ def ensure_ollama_server(base_url: str, post) -> Path | None:
     log_path = ollama_service_log_path()
     service_env = os.environ.copy()
     service_env["OLLAMA_HOST"] = parsed.netloc
-    flags = (
-        getattr(subprocess, "DETACHED_PROCESS", 0)
-        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    )
+    # Ollama is a background service, never a user-facing console window.
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         with log_path.open("ab") as log:
             process = subprocess.Popen(
@@ -352,6 +352,7 @@ class Launcher:
                         cwd=str(Path(sys.executable).resolve().parent),
                         env=os.environ.copy(),
                         close_fds=True,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
                 except Exception as exc:
                     messagebox.showerror("Oblivion could not start", str(exc))
