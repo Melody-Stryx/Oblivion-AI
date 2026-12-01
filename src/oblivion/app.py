@@ -522,6 +522,7 @@ class ChatWindow(QMainWindow):
             if learned_context:
                 messages.append({"role": "system", "content": learned_context})
             messages.extend(self.store.messages(self.conversation_id))
+            assistant_message_id = self.store.add_message(self.conversation_id, "assistant", "")
             self._current_reply = ""
             self._stream_timestamp = self._format_timestamp()
             self._stream_active = True
@@ -530,7 +531,7 @@ class ChatWindow(QMainWindow):
             self.thread = QThread()
             self.worker = GenerationWorker(
                 self.model, messages, self.settings, self.cancel_event,
-                self.core, self.store, self.conversation_id, source_message_id, prompt,
+                self.store, assistant_message_id,
             )
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
@@ -559,11 +560,8 @@ class ChatWindow(QMainWindow):
         self._set_status(f"Generation failed: {error}")
 
     def _generation_finished(self) -> None:
-        reply = getattr(self, "_current_reply", "").strip()
         self._current_reply = ""
         self._stream_active = False
-        if reply:
-            self.store.add_message(self.conversation_id, "assistant", reply)
         self._refresh_conversations()
         self._render_history()
         self.thread = None
@@ -571,8 +569,34 @@ class ChatWindow(QMainWindow):
         self.cancel_event = None
         self.send_button.setEnabled(True)
         self.stop_button.setEnabled(False)
-        if self.model.loaded:
-            self._set_status("Ready")
+        self._set_status("Ready" if self.model.loaded else "Model not loaded")
+
+        # Learning is deliberately detached from the response lifecycle.
+        # It can never leave Send disabled after the visible reply is complete.
+        if self.model.loaded and self.learning_thread is None:
+            messages = self.store.messages_with_ids(self.conversation_id)
+            if len(messages) >= 2 and messages[-1]["role"] == "assistant":
+                previous_user = next(
+                    (item for item in reversed(messages[:-1]) if item["role"] == "user"),
+                    None,
+                )
+                if previous_user is not None:
+                    self.learning_thread = QThread()
+                    self.learning_worker = MemoryWorker(
+                        self.model, self.core, self.store, self.conversation_id,
+                        int(previous_user["id"]), str(previous_user["content"]),
+                    )
+                    self.learning_worker.moveToThread(self.learning_thread)
+                    self.learning_thread.started.connect(self.learning_worker.run)
+                    self.learning_worker.finished.connect(self.learning_thread.quit)
+                    self.learning_worker.finished.connect(self.learning_worker.deleteLater)
+                    self.learning_thread.finished.connect(self.learning_thread.deleteLater)
+                    self.learning_thread.finished.connect(self._memory_processing_finished)
+                    self.learning_thread.start()
+
+    def _memory_processing_finished(self) -> None:
+        self.learning_thread = None
+        self.learning_worker = None
 
     def _stop(self) -> None:
         if self.cancel_event:
