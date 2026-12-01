@@ -111,6 +111,19 @@ class EncryptedMemoryTests(unittest.TestCase):
             self.assertEqual(len(beliefs), 1)
             self.assertEqual(beliefs[0]["subject"], "Warframe weapon")
 
+    def test_expired_hypotheses_are_excluded_but_preserved(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            memory.remember_knowledge("hypothesis", "A temporary inferred game mechanic.", 0.6,
+                                      "screen_observation", expires_in_days=0)
+            self.assertEqual(memory.learned_knowledge(), [])
+            self.assertEqual(len(memory.learned_knowledge(include_expired=True)), 1)
+            memory.remember_belief("game", "enemy", "attack_pattern", "charges", 0.6,
+                                   "One ambiguous observation.", "screen_observation", "hypothesis",
+                                   expires_in_days=0)
+            self.assertEqual(memory.learned_beliefs(), [])
+            self.assertEqual(len(memory.learned_beliefs(include_expired=True)), 1)
+
     def test_screen_learning_keeps_visual_beliefs_as_hypotheses(self):
         class FakeResponse:
             def raise_for_status(self):
