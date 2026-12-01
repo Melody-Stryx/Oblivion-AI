@@ -327,7 +327,7 @@ class OblivionCore:
         import re
 
         terms = {
-            token.lower() for token in re.findall(r"[\\w']{3,}", query)
+            token.lower() for token in re.findall(r"[\w']{3,}", query)
         }
         if not terms:
             return ""
