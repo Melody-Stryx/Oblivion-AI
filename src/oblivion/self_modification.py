@@ -138,7 +138,7 @@ class SelfModificationManager:
             temporary = None
 
             validation_output = "Syntax validation passed."
-            if run_tests:
+            if run_tests and (self.root / "tests").is_dir():
                 result = subprocess.run(
                     [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"],
                     cwd=self.root,
@@ -150,6 +150,8 @@ class SelfModificationManager:
                 validation_output = (result.stdout + "\n" + result.stderr).strip()[-12000:]
                 if result.returncode != 0:
                     raise RuntimeError(validation_output or f"Test suite exited with {result.returncode}.")
+            elif run_tests:
+                validation_output += " Full unit tests unavailable in this installation; only syntax validation was performed."
 
             self._journal({
                 "event": "self_change_applied",
