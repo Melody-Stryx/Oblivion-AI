@@ -459,11 +459,34 @@ $ModelsPath = Join-Path $PSScriptRoot "models"
 New-Item -ItemType Directory -Force -Path $ModelsPath | Out-Null
 # Model discovery and downloads are handled inside the Local Model Library.
 
+# The recovery script must be parseable before it can validate other mods.
+# If its own override is malformed, restore the saved upstream copy first.
+$HealthScript = Join-Path $PSScriptRoot "src\oblivion\mod_health.py"
+& $VenvPython -m py_compile $HealthScript 2>$null
+if ($LASTEXITCODE -ne 0) {
+    $HealthBase = Join-Path $PSScriptRoot ".oblivion-mod-bases\src\oblivion\mod_health.py"
+    if (Test-Path -LiteralPath $HealthBase) {
+        Copy-Item -LiteralPath $HealthBase -Destination $HealthScript -Force
+        $FailedMod = "src/oblivion/mod_health.py"
+        $SettingsPath = Join-Path $env:LOCALAPPDATA "Oblivion\settings.json"
+        $SavedSettings = @{}
+        if (Test-Path -LiteralPath $SettingsPath) {
+            try { $SavedSettings = Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json -AsHashtable } catch { $SavedSettings = @{} }
+        }
+        if (-not $SavedSettings.ContainsKey("disabled_mods")) { $SavedSettings.disabled_mods = @() }
+        $SavedSettings.disabled_mods = @($SavedSettings.disabled_mods) + $FailedMod | Select-Object -Unique
+        $SettingsDirectory = Split-Path -Parent $SettingsPath
+        New-Item -ItemType Directory -Force -Path $SettingsDirectory | Out-Null
+        $SavedSettings | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $SettingsPath -Encoding utf8
+        Write-Host "FELL BACK TO ORIGINAL FILE: $FailedMod" -ForegroundColor Yellow
+    }
+}
+
 # Validate enabled mods after dependencies are installed. Failed individual
 # overrides are disabled and their clean upstream files are restored. The mod
 # sources remain available for Oblivion to inspect and repair.
 Write-Host "Checking local mods..."
-& $VenvPython (Join-Path $PSScriptRoot "src\oblivion\mod_health.py")
+& $VenvPython $HealthScript
 if ($LASTEXITCODE -ne 0) {
     Write-Host "The mod health check could not complete. Continuing with the current installation." -ForegroundColor Yellow
 }
