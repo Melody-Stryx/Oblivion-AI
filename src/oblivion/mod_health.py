@@ -79,6 +79,9 @@ class ModHealth:
 
     def _signature(self, entries: list[tuple[str, Path]]) -> str:
         digest = hashlib.sha256()
+        version_file = self.project_root / ".oblivion-version"
+        if version_file.is_file():
+            digest.update(version_file.read_bytes())
         for key, path in entries:
             digest.update(key.encode("utf-8"))
             try:
