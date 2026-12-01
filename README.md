@@ -62,6 +62,12 @@ Conversation memory is stored locally in SQLite. Message content is encrypted wi
 
 Screen observation is ON by default and can be paused at any time. Snapshots are captured only when resource-aware analysis is due and are not saved to disk; only the resulting textual observations are retained as encrypted experiences. Private-window exclusion is not implemented yet. Unhandled application exceptions are appended to `%LOCALAPPDATA%\Oblivion\logs\oblivion-crash.log` to make crash reports recoverable.
 
+## Autonomous maintenance
+
+Oblivion runs a background housekeeping pass shortly after startup and then daily. It audits her own Python package, checks import and configuration references, removes stale updater staging directories, and can retire byte-for-byte duplicate source files only when static analysis finds no references. Every source deletion is backed up, recorded in an encrypted-data-side audit journal, and validated against the test suite; failed validation restores the file automatically. Maintenance reports are retained for 90 days.
+
+An unreferenced file is not automatically considered useless: dynamic imports, incomplete reference evidence, or uncertain future purpose prevent automatic deletion. Those files are reported as candidates rather than removed. This is the conservative first layer of self-cleanup; broader model-led architectural review, dependency replacement and model-engine research still need to be built before Oblivion can independently make those decisions.
+
 ## Current capabilities
 
 - Conversational desktop interface with a persistent Oblivion identity.
