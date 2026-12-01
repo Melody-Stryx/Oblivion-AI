@@ -153,9 +153,14 @@ class MemoryLearner:
             )
             if memory_id:
                 learned += 1
+                experience_kind = "user_correction" if correction else "memory_formation"
+                experience_summary = (
+                    f"User corrected an earlier record: {content[:180]}"
+                    if correction else f"Recorded {category} memory: {content[:180]}"
+                )
                 core.record_experience(
-                    "memory_formation",
-                    f"Recorded {category} memory: {content[:180]}",
+                    experience_kind,
+                    experience_summary,
                     details=f"Evidence: {evidence}",
                     source=f"conversation:{conversation_id}/message:{message_id}",
                     confidence=min(1.0, max(0.0, confidence)),
