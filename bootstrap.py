@@ -31,7 +31,7 @@ MODEL_FILES = (
 
 
 def stop_legacy_model_server() -> None:
-    """Stop only the Ollama serve process previously started by Oblivion's old launcher."""
+    """Stop only the detached model process previously started by Oblivion's old launcher."""
     local_root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     legacy_log = local_root / "Oblivion" / "logs" / "ollama-serve.log"
     if not legacy_log.is_file():
