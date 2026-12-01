@@ -1,82 +1,57 @@
-import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bootstrap import ollama_api_ready, ollama_model_installed, normalize_ollama_url, persist_ollama_url, read_env_file
+from bootstrap import MODEL_FILES, ensure_local_model_files
 
 
 class BootstrapSetupTests(unittest.TestCase):
-    def test_reads_existing_launcher_configuration(self):
+    def test_existing_model_files_are_reused_without_network_access(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / ".env"
-            path.write_text("OBLIVION_CHAT_MODEL=qwen3.5:9b\nCUSTOM=value\n", encoding="utf-8")
-            self.assertEqual(read_env_file(path), {
-                "OBLIVION_CHAT_MODEL": "qwen3.5:9b",
-                "CUSTOM": "value",
-            })
+            model_dir = Path(folder) / "Oblivion" / "models" / "qwen3.5-9b"
+            model_dir.mkdir(parents=True)
+            for filename in MODEL_FILES:
+                (model_dir / filename).write_bytes(b"x" * (1024 * 1024 + 1))
+            with patch.dict(os.environ, {"LOCALAPPDATA": folder}, clear=False), \
+                 patch("bootstrap.urllib.request.urlopen") as open_url:
+                ensure_local_model_files(lambda *_: None)
+                open_url.assert_not_called()
 
-    def test_repairs_malformed_ollama_url_to_local_default(self):
-        malformed = "http://127.0.0.1:X7b\nOBLIVION_CLOUD_BASE_URL=\nOBLIVION_CLOUD_MODEL="
-        self.assertEqual(normalize_ollama_url(malformed), "http://127.0.0.1:11434")
+    def test_missing_model_files_download_atomically(self):
+        class Response:
+            headers = {"Content-Length": str(1024 * 1024 + 10)}
+            def __init__(self):
+                self.remaining = self.headers["Content-Length"]
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, _size=-1):
+                if not self.remaining:
+                    return b""
+                self.remaining = ""
+                return b"x" * (1024 * 1024 + 10)
 
-    def test_rejects_non_local_ollama_url(self):
-        self.assertEqual(
-            normalize_ollama_url("http://192.168.1.20:11434/"),
-            "http://127.0.0.1:11434",
-        )
-
-    def test_persists_repaired_url_without_removing_other_settings(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / ".env"
-            path.write_text(
-                "OBLIVION_OLLAMA_URL=http://127.0.0.1:X7b\nOBLIVION_CLOUD_MODEL=\n"
-                "OBLIVION_CHAT_MODEL=qwen3.5:9b\n",
-                encoding="utf-8",
-            )
-            persist_ollama_url(path, "http://127.0.0.1:11434")
-            content = path.read_text(encoding="utf-8")
-            self.assertIn("OBLIVION_OLLAMA_URL=http://127.0.0.1:11434", content)
-            self.assertIn("OBLIVION_CHAT_MODEL=qwen3.5:9b", content)
+            with patch.dict(os.environ, {"LOCALAPPDATA": folder}, clear=False), \
+                 patch("bootstrap.shutil.disk_usage") as disk_usage, \
+                 patch("bootstrap.urllib.request.urlopen", side_effect=lambda *a, **k: Response()) as open_url:
+                disk_usage.return_value = type("Usage", (), {"free": 20 * 1024 ** 3})()
+                statuses = []
+                ensure_local_model_files(lambda kind, value: statuses.append((kind, value)))
+                self.assertEqual(open_url.call_count, 2)
+                model_dir = Path(folder) / "Oblivion" / "models" / "qwen3.5-9b"
+                for filename in MODEL_FILES:
+                    self.assertGreater((model_dir / filename).stat().st_size, 1024 * 1024)
+                    self.assertFalse((model_dir / (filename + ".download")).exists())
+                self.assertTrue(any("Downloading Oblivion's local model" in value for _, value in statuses))
 
-    def test_api_readiness_returns_true_for_healthy_server(self):
-        class Response:
-            status = 200
-            def __enter__(self):
-                return self
-            def __exit__(self, *args):
-                return False
-        with patch("bootstrap.ollama_request", return_value=Response()):
-            self.assertTrue(ollama_api_ready("http://127.0.0.1:11434"))
-
-    def test_api_readiness_returns_false_when_server_is_unavailable(self):
-        with patch("bootstrap.ollama_request", side_effect=OSError("connection refused")):
-            self.assertFalse(ollama_api_ready("http://127.0.0.1:11434"))
-
-    def test_detects_exact_installed_model(self):
-        class Response:
-            status = 200
-            def __enter__(self):
-                return self
-            def __exit__(self, *args):
-                return False
-            def read(self):
-                return json.dumps({"models": [{"name": "qwen3.5:9b"}]}).encode("utf-8")
-        with patch("bootstrap.ollama_request", return_value=Response()):
-            self.assertTrue(ollama_model_installed("http://127.0.0.1:11434", "qwen3.5:9b"))
-
-    def test_does_not_match_a_different_model_tag(self):
-        class Response:
-            status = 200
-            def __enter__(self):
-                return self
-            def __exit__(self, *args):
-                return False
-            def read(self):
-                return json.dumps({"models": [{"name": "qwen3.5:latest"}]}).encode("utf-8")
-        with patch("bootstrap.ollama_request", return_value=Response()):
-            self.assertFalse(ollama_model_installed("http://127.0.0.1:11434", "qwen3.5:9b"))
+    def test_launcher_contains_no_model_server_startup(self):
+        source = Path("bootstrap.py").read_text(encoding="utf-8").casefold()
+        for forbidden in ("ollama serve", "ensure_ollama_server", "pull_ollama_model", "install_ollama"):
+            self.assertNotIn(forbidden, source)
 
 
 if __name__ == "__main__":
