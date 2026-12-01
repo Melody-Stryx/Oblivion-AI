@@ -55,40 +55,6 @@ class GenerationWorker(QObject):
 
     def run(self) -> None:
         try:
-            learner = MemoryLearner()
-            try:
-                reflected = learner.reflect_on_previous_exchange(
-                    model=self.model,
-                    core=self.core,
-                    store=self.store,
-                    conversation_id=self.conversation_id,
-                    message_id=self.source_message_id,
-                    user_text=self.user_text,
-                )
-                if reflected:
-                    try:
-                        learner.propose_improvement_from_reflection(
-                            model=self.model, core=self.core,
-                        )
-                    except Exception:
-                        # Improvement planning is optional and cannot block chat.
-                        pass
-                    # Make the newly learned lesson available to this very response.
-                    context_index = next(
-                        (
-                            index for index, message in enumerate(self.messages)
-                            if message["role"] != "system"
-                        ),
-                        len(self.messages),
-                    )
-                    self.messages.insert(context_index, {
-                        "role": "system",
-                        "content": self.core.system_context(),
-                    })
-            except Exception:
-                # Feedback analysis is optional and cannot prevent a response.
-                pass
-
             reply_parts = []
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
@@ -96,18 +62,26 @@ class GenerationWorker(QObject):
             ):
                 reply_parts.append(part)
                 self.chunk.emit(part)
+
+            # Analyse the previous exchange only after answering the current message.
             if reply_parts and not self.cancel.is_set():
+                learner = MemoryLearner()
                 try:
-                    learner.learn_from_message(
-                        model=self.model,
-                        core=self.core,
-                        store=self.store,
+                    learner.reflect_on_previous_exchange(
+                        model=self.model, core=self.core, store=self.store,
                         conversation_id=self.conversation_id,
-                        message_id=self.source_message_id,
-                        user_text=self.user_text,
+                        message_id=self.source_message_id, user_text=self.user_text,
                     )
                 except Exception:
-                    # Memory formation is optional; it must never break ordinary chat.
+                    pass
+                try:
+                    learner.learn_from_message(
+                        model=self.model, core=self.core, store=self.store,
+                        conversation_id=self.conversation_id,
+                        message_id=self.source_message_id, user_text=self.user_text,
+                    )
+                except Exception:
+                    # Memory formation is optional and cannot break ordinary chat.
                     pass
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
@@ -490,7 +464,12 @@ class ChatWindow(QMainWindow):
 
     def _append_chunk(self, text: str) -> None:
         self._current_reply += text
-        self._render_history()
+        # Append only new text; rebuilding the full transcript per fragment is costly.
+        cursor = QTextCursor(self.transcript.document())
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        cursor.insertText(text)
+        self.transcript.setTextCursor(cursor)
+        self.transcript.ensureCursorVisible()
 
     def _generation_failed(self, error: str) -> None:
         self._set_status(f"Generation failed: {error}")
