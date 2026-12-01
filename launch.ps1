@@ -146,8 +146,22 @@ function Update-Oblivion {
         Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+function Restore-OblivionModBases {
+    $BaseRoot = Join-Path $PSScriptRoot ".oblivion-mod-bases"
+    if (-not (Test-Path -LiteralPath $BaseRoot)) { return }
+
+    foreach ($BaseFile in Get-ChildItem -LiteralPath $BaseRoot -File -Recurse -Force) {
+        $RelativePath = $BaseFile.FullName.Substring($BaseRoot.Length).TrimStart([char[]]"\\/")
+        $DestinationPath = Join-Path $PSScriptRoot $RelativePath
+        $DestinationDirectory = Split-Path -Parent $DestinationPath
+        New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
+        Copy-Item -LiteralPath $BaseFile.FullName -Destination $DestinationPath -Force
+    }
+}
+
 function Apply-OblivionMods {
     $ModRoot = Join-Path $PSScriptRoot "mods"
+    $BaseRoot = Join-Path $PSScriptRoot ".oblivion-mod-bases"
     $LegacyOverrideRoot = Join-Path $PSScriptRoot ".oblivion-local-overrides"
 
     # Migrate files protected by older updater versions into the permanent mod overlay.
@@ -168,18 +182,53 @@ function Apply-OblivionMods {
         return
     }
 
+    $DisabledMods = @()
+    $SettingsPath = Join-Path $env:LOCALAPPDATA "Oblivion\\settings.json"
+    if (Test-Path -LiteralPath $SettingsPath) {
+        try {
+            $SavedSettings = Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json
+            if ($null -ne $SavedSettings.disabled_mods) {
+                $DisabledMods = @($SavedSettings.disabled_mods | ForEach-Object { ([string]$_).Replace("\\", "/").Trim("/") })
+            }
+        }
+        catch {
+            Write-Host "Could not read disabled mod settings. All mods will remain enabled." -ForegroundColor Yellow
+        }
+    }
+
     $Applied = 0
+    $Disabled = 0
     foreach ($ModFile in Get-ChildItem -LiteralPath $ModRoot -File -Recurse -Force) {
         $RelativePath = $ModFile.FullName.Substring($ModRoot.Length).TrimStart([char[]]"\\/")
+        $RelativeKey = $RelativePath.Replace("\\", "/")
         $DestinationPath = Join-Path $PSScriptRoot $RelativePath
         $DestinationDirectory = Split-Path -Parent $DestinationPath
         New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
+
+        # Save the clean upstream file before applying the mod. On the next
+        # launch it is restored before the updater runs, so disabled mods
+        # cannot leave stale modified code behind.
+        if (Test-Path -LiteralPath $DestinationPath) {
+            $BasePath = Join-Path $BaseRoot $RelativePath
+            $BaseDirectory = Split-Path -Parent $BasePath
+            New-Item -ItemType Directory -Force -Path $BaseDirectory | Out-Null
+            Copy-Item -LiteralPath $DestinationPath -Destination $BasePath -Force
+        }
+
+        if ($DisabledMods -contains $RelativeKey) {
+            $Disabled++
+            continue
+        }
+
         Copy-Item -LiteralPath $ModFile.FullName -Destination $DestinationPath -Force
         $Applied++
     }
-    Write-Host "Applied $Applied local mod override(s) from the mods folder."
+    Write-Host "Applied $Applied local mod(s); $Disabled disabled."
 }
 
+# Restore clean upstream files before updating, preventing previously applied
+# mods from being mistaken for user edits by the updater.
+Restore-OblivionModBases
 Update-Oblivion
 Apply-OblivionMods
 
