@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -232,6 +233,22 @@ class ModHealth:
         self, output: str, entries: list[tuple[str, Path]]
     ) -> str | None:
         normalized = output.replace("\\", "/").lower()
+        for frame in reversed(re.findall(r'File "([^"]+)"', output)):
+            frame = frame.replace("\\", "/").lower()
+            matches = []
+            for key, _path in entries:
+                target = key.removeprefix(".delete/").lower()
+                module_path = Path(target)
+                module_name = ""
+                if module_path.parts[:2] == ("src", "oblivion") and module_path.suffix == ".py":
+                    module_name = "oblivion." + ".".join(
+                        module_path.with_suffix("").parts[2:]
+                    )
+                if target in frame or (module_name and module_name in frame):
+                    matches.append(key)
+            if len(matches) == 1:
+                return matches[0]
+
         scores: list[tuple[int, str]] = []
         for key, _path in entries:
             target = key.removeprefix(".delete/")
