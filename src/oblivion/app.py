@@ -70,7 +70,8 @@ class GenerationWorker(QObject):
                             "A UI code modification was successfully written and syntax-validated. "
                             "Do not claim it is active until restart. Exact result: "
                             + str({"file": result["file"], "methods": result["methods"],
-                                   "mod_path": str(result["mod_path"])})
+                                   "mod_path": str(result["mod_path"]),
+                                   "dependency_impact": result["impact"]})
                         ),
                     })
                 except Exception as exc:
