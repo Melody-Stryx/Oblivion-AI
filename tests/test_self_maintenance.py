@@ -62,9 +62,11 @@ class SelfMaintenanceTests(unittest.TestCase):
             root, data, manager = self.make_manager(folder)
             target = root / "src/oblivion/obsolete.py"
             target.write_text("OLD_IMPLEMENTATION = True\n", encoding="utf-8")
+            import hashlib
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
             def reviewer(paths):
                 return [{
-                    "path": paths[0], "action": "delete", "confidence": 0.99,
+                    "path": paths[0], "sha256": digest, "action": "delete", "confidence": 0.99,
                     "future_use": "none",
                     "reason": "This module is a superseded implementation with no remaining role.",
                     "evidence": "No imports or project documentation reference this module.",
