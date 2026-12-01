@@ -266,11 +266,26 @@ class ChatWindow(QMainWindow):
             if proposal is None:
                 details.setText("No proposals recorded yet.")
                 return
-            run = active_experiment(proposal["id"])
-            run_text = (
-                f"\n\nActive baseline: {run['baseline']}"
-                if run else "\n\nNo active experiment."
-            )
+            runs = self.core.development_experiments(proposal["id"], limit=5)
+            run = next((entry for entry in runs if entry["status"] == "active"), None)
+            if run:
+                observations = "\n".join(
+                    f"- {entry['at']}: {entry['text']}" for entry in run["observations"]
+                ) or "No observations recorded yet."
+                run_text = (
+                    f"\n\nActive baseline: {run['baseline']}"
+                    f"\nObservations:\n{observations}"
+                )
+            elif runs:
+                latest = runs[0]
+                run_text = (
+                    f"\n\nLatest experiment: {latest['outcome']} "
+                    f"({latest['completed_at']})"
+                    f"\nEvaluation: {latest['evaluation']}"
+                    f"\nEvidence: {latest['evidence']}"
+                )
+            else:
+                run_text = "\n\nNo experiment has been run."
             details.setText(
                 f"{proposal['title']}\nStatus: {proposal['status']}\n\n"
                 f"Rationale: {proposal['rationale']}\n\n"
