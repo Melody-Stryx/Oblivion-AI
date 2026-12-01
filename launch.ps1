@@ -475,7 +475,8 @@ if ($LASTEXITCODE -ne 0) {
         }
         $DisabledMods = @()
         if ($null -ne $SavedSettings.disabled_mods) { $DisabledMods = @($SavedSettings.disabled_mods) }
-        $DisabledMods = @($DisabledMods + $FailedMod | Select-Object -Unique)
+        $DisabledMods += $FailedMod
+        $DisabledMods = @($DisabledMods | Select-Object -Unique)
         $SavedSettings | Add-Member -NotePropertyName disabled_mods -NotePropertyValue $DisabledMods -Force
         $SettingsDirectory = Split-Path -Parent $SettingsPath
         New-Item -ItemType Directory -Force -Path $SettingsDirectory | Out-Null
@@ -483,11 +484,14 @@ if ($LASTEXITCODE -ne 0) {
         [System.IO.File]::WriteAllText($SettingsPath, ($SavedSettings | ConvertTo-Json -Depth 20), $Utf8NoBom)
 
         $FailureReportPath = Join-Path $env:LOCALAPPDATA "Oblivion\mod_failures.json"
-        $FailureReport = @{ failures = @{ $FailedMod = @{
+        $FailureEntry = @{
             status = "fallback_active"
             reason = "The mod recovery bootstrap failed Python syntax validation."
             recorded_at = (Get-Date).ToString("o")
-        } } }
+        }
+        $FailureEntries = @{}
+        $FailureEntries[$FailedMod] = $FailureEntry
+        $FailureReport = @{ failures = $FailureEntries }
         [System.IO.File]::WriteAllText($FailureReportPath, ($FailureReport | ConvertTo-Json -Depth 20), $Utf8NoBom)
         Write-Host "FELL BACK TO ORIGINAL FILE: $FailedMod" -ForegroundColor Yellow
     }
