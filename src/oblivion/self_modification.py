@@ -184,6 +184,50 @@ class SelfModificationManager:
                 path.suffix.lower() == ".py", str(backup), str(exc)[:12000],
             )
 
+    def retire_redundant_file(
+        self, relative_path: str, *, reason: str, expected_sha256: str,
+        run_tests: bool = True, test_timeout: int = 180,
+    ) -> SelfChangeResult:
+        """Delete a proven redundant file, retaining a restorable backup and testing the result."""
+        path = self._owned_path(relative_path)
+        if not reason.strip():
+            raise ValueError("A deletion needs an evidence-based reason.")
+        if not path.is_file():
+            raise FileNotFoundError(relative_path)
+        old_content = path.read_bytes()
+        old_hash = hashlib.sha256(old_content).hexdigest()
+        if old_hash != expected_sha256:
+            raise RuntimeError("The file changed after inspection. Re-inspect before deleting.")
+        stamp = f"{int(time.time() * 1000)}-{old_hash[:12]}"
+        backup = self.backup_root / f"{stamp}-{path.name}.deleted.bak"
+        shutil.copy2(path, backup)
+        try:
+            path.unlink()
+            validation_output = "Deletion completed."
+            if run_tests and (self.root / "tests").is_dir():
+                result = subprocess.run(
+                    [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q"],
+                    cwd=self.root, capture_output=True, text=True,
+                    timeout=max(10, min(int(test_timeout), 600)), check=False,
+                )
+                validation_output = (result.stdout + "\\n" + result.stderr).strip()[-12000:]
+                if result.returncode != 0:
+                    raise RuntimeError(validation_output or f"Test suite exited with {result.returncode}.")
+            self._journal({
+                "event": "redundant_file_deleted", "path": relative_path,
+                "reason": reason[:2000], "before_sha256": old_hash,
+                "backup": str(backup), "validated": True,
+            })
+            return SelfChangeResult(relative_path, True, True, False, True, str(backup), validation_output)
+        except Exception as exc:
+            shutil.copy2(backup, path)
+            self._journal({
+                "event": "redundant_file_deletion_rolled_back", "path": relative_path,
+                "reason": reason[:2000], "before_sha256": old_hash,
+                "backup": str(backup), "error": str(exc)[:4000],
+            })
+            return SelfChangeResult(relative_path, False, False, True, True, str(backup), str(exc)[:12000])
+
     def restore(self, relative_path: str, backup_path: str, reason: str) -> SelfChangeResult:
         path = self._owned_path(relative_path)
         backup = Path(backup_path).resolve()
