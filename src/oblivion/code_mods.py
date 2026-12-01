@@ -180,7 +180,8 @@ class CodeModEngine:
                 raise ValueError(f"Replacement for {name} changed its signature.")
             if (
                 new_method.decorator_list != old_method.decorator_list
-                or ast.dump(new_method.returns) != ast.dump(old_method.returns)
+                or (ast.dump(new_method.returns) if new_method.returns else None)
+                   != (ast.dump(old_method.returns) if old_method.returns else None)
             ):
                 raise ValueError(f"Replacement for {name} changed its declarations.")
             forbidden_attributes = {
