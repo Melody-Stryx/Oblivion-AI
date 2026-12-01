@@ -1824,7 +1824,7 @@ def main():
     # Upgrade only the former built-in defaults; preserve deliberate user overrides.
     legacy_defaults = {
         "OBLIVION_NORMAL_INTERVAL_SECONDS": ("2.5", "4.0"),
-        "OBLIVION_GAME_INTERVAL_SECONDS": ("6", "8.0"),
+        "OBLIVION_GAME_INTERVAL_SECONDS": ("6", "2.5"),
         "OBLIVION_ANALYSIS_COOLDOWN_SECONDS": ("3.5", "5.0"),
         "OBLIVION_MAX_IMAGE_WIDTH": ("1024", "896"),
     }
