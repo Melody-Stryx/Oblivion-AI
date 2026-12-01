@@ -9,7 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv, set_key
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QTextEdit, QVBoxLayout, QWidget, QTabWidget, QListWidget
 
 from oblivion.capture import ScreenCapture
 from oblivion.companion import ChatConfig, Companion, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_CHAT_MODEL
@@ -375,6 +375,7 @@ class OblivionWindow(QMainWindow):
         layout.setContentsMargins(24, 22, 24, 22)
         layout.setSpacing(12)
         self.setCentralWidget(root)
+
         title_row = QHBoxLayout()
         self.heading = QLabel("OBLIVION")
         self.heading.setStyleSheet("font-size: 25px; font-weight: 800; letter-spacing: 3px; color: #D8CCFF;")
@@ -393,6 +394,7 @@ class OblivionWindow(QMainWindow):
         self.settings_button.clicked.connect(self.open_settings)
         title_row.addWidget(self.settings_button)
         layout.addLayout(title_row)
+
         self.status = QLabel("Present, not intrusive. Your applications always have priority.")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -403,13 +405,18 @@ class OblivionWindow(QMainWindow):
         self.foreground.setWordWrap(True)
         layout.addWidget(self.foreground)
 
-        layout.addWidget(QLabel("Conversation"))
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("mainTabs")
+        layout.addWidget(self.tabs, 1)
+
+        chat_tab = QWidget()
+        chat_layout = QVBoxLayout(chat_tab)
+        chat_layout.setContentsMargins(12, 14, 12, 12)
+        chat_layout.addWidget(QLabel("Conversation"))
         self.chat_output = QTextEdit()
         self.chat_output.setReadOnly(True)
         self.chat_output.setPlaceholderText("Talk to Oblivion. Conversation history is encrypted locally.")
-        layout.addWidget(self.chat_output, 3)
-        self._build_settings_dialog()
-
+        chat_layout.addWidget(self.chat_output, 1)
         chat_row = QHBoxLayout()
         self.chat_input = QLineEdit()
         self.chat_input.setPlaceholderText("Message Oblivion…")
@@ -418,8 +425,7 @@ class OblivionWindow(QMainWindow):
         self.send_button.clicked.connect(self.send_message)
         chat_row.addWidget(self.chat_input, 1)
         chat_row.addWidget(self.send_button)
-        layout.addLayout(chat_row)
-
+        chat_layout.addLayout(chat_row)
         research_row = QHBoxLayout()
         self.research_input = QLineEdit()
         self.research_input.setPlaceholderText("Research a question across public web sources…")
@@ -428,30 +434,45 @@ class OblivionWindow(QMainWindow):
         self.research_button.clicked.connect(self.start_research)
         research_row.addWidget(self.research_input, 1)
         research_row.addWidget(self.research_button)
-        layout.addLayout(research_row)
+        chat_layout.addLayout(research_row)
+        self.tabs.addTab(chat_tab, "Chat")
 
-        provider_row = QHBoxLayout()
-        self.cloud_endpoint_input = QLineEdit(os.getenv("OBLIVION_CLOUD_BASE_URL", "") or "https://api.openai.com/v1")
-        self.cloud_endpoint_input.setPlaceholderText("OpenAI-compatible API base URL")
-        self.cloud_model_input = QLineEdit(os.getenv("OBLIVION_CLOUD_MODEL", "") or "gpt-4.1-mini")
-        self.cloud_model_input.setPlaceholderText("Cloud model name")
-        self.cloud_key_input = QLineEdit(get_cloud_api_key())
-        self.cloud_key_input.setPlaceholderText("Cloud API key (stored securely in OS credentials)")
-        self.cloud_key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self.save_provider_button = QPushButton("Save cloud")
-        self.save_provider_button.clicked.connect(self.save_provider_settings)
-        provider_row.addWidget(self.cloud_endpoint_input, 2)
-        provider_row.addWidget(self.cloud_model_input, 1)
-        provider_row.addWidget(self.cloud_key_input, 2)
-        provider_row.addWidget(self.save_provider_button)
-        layout.addLayout(provider_row)
+        screen_tab = QWidget()
+        screen_layout = QVBoxLayout(screen_tab)
+        screen_layout.setContentsMargins(12, 14, 12, 12)
+        self.observe_toggle = QCheckBox("Allow continuous screen observation")
+        self.observe_toggle.setChecked(
+            self.memory.get_setting("screen_observation_enabled", "true") == "true" if self.memory else True
+        )
+        self.observe_toggle.toggled.connect(self.on_observation_permission_changed)
+        screen_layout.addWidget(self.observe_toggle)
+        self.activity_toggle = QCheckBox("Learn from application activity (app/window metadata only; no keystrokes)")
+        self.activity_toggle.setChecked(
+            self.memory.get_setting("application_activity_enabled", "true") == "true" if self.memory else True
+        )
+        self.activity_toggle.toggled.connect(self.on_activity_permission_changed)
+        screen_layout.addWidget(self.activity_toggle)
+        self.start_button = QPushButton("Start observing")
+        self.start_button.clicked.connect(self.toggle_observation)
+        screen_layout.addWidget(self.start_button)
+        self.output = QTextEdit()
+        self.output.setReadOnly(True)
+        self.output.setPlaceholderText("Visual observations appear here.")
+        screen_layout.addWidget(self.output, 1)
+        self.footer = QLabel(self.memory_error or "30 FPS capture, with visual summaries from 2.5-second windows. Raw frames remain in memory.")
+        self.footer.setWordWrap(True)
+        self.footer.setObjectName("mutedLabel")
+        screen_layout.addWidget(self.footer)
+        self.tabs.addTab(screen_tab, "Screen")
 
+        voice_tab = QWidget()
+        voice_layout = QVBoxLayout(voice_tab)
+        voice_layout.setContentsMargins(12, 14, 12, 12)
         self.voice_toggle = QCheckBox("Microphone input (wake-word listening)")
         voice_default = os.getenv("OBLIVION_VOICE_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
         self.voice_toggle.setChecked(voice_default)
         self.voice_toggle.toggled.connect(self.toggle_voice)
-        layout.addWidget(self.voice_toggle)
-
+        voice_layout.addWidget(self.voice_toggle)
         voice_row = QHBoxLayout()
         voice_row.addWidget(QLabel("Oblivion's voice"))
         self.voice_choice = QComboBox()
@@ -472,38 +493,20 @@ class OblivionWindow(QMainWindow):
         self.save_voice_button = QPushButton("Save voice")
         self.save_voice_button.clicked.connect(self.save_voice_settings)
         voice_row.addWidget(self.save_voice_button)
-        self.test_voice_button = QPushButton("Test")
+        self.test_voice_button = QPushButton("Test voice")
         self.test_voice_button.clicked.connect(self.test_voice)
         voice_row.addWidget(self.test_voice_button)
-        layout.addLayout(voice_row)
+        voice_layout.addLayout(voice_row)
+        voice_hint = QLabel("Voice input, spoken replies and typed chat are independent. You can switch tabs without stopping any of them.")
+        voice_hint.setWordWrap(True)
+        voice_hint.setObjectName("mutedLabel")
+        voice_layout.addWidget(voice_hint)
+        voice_layout.addStretch(1)
+        self.tabs.addTab(voice_tab, "Voice")
 
+        self._build_settings_dialog()
         if voice_default:
             self.toggle_voice(True)
-
-        self.observe_toggle = QCheckBox("Enable continuous screen observation (visual context is learned in the background)")
-        self.observe_toggle.setChecked(
-            self.memory.get_setting("screen_observation_enabled", "true") == "true" if self.memory else True
-        )
-        self.observe_toggle.toggled.connect(self.on_observation_permission_changed)
-        layout.addWidget(self.observe_toggle)
-        self.activity_toggle = QCheckBox("Learn from application activity (app/window metadata only; no keystrokes)")
-        self.activity_toggle.setChecked(
-            self.memory.get_setting("application_activity_enabled", "true") == "true" if self.memory else True
-        )
-        self.activity_toggle.toggled.connect(self.on_activity_permission_changed)
-        layout.addWidget(self.activity_toggle)
-        self.start_button = QPushButton("Start observing")
-        self.start_button.clicked.connect(self.toggle_observation)
-        layout.addWidget(self.start_button)
-        self.output = QTextEdit()
-        self.output.setReadOnly(True)
-        self.output.setMaximumHeight(120)
-        self.output.setPlaceholderText("Contextual observations appear here.")
-        layout.addWidget(self.output)
-        self.footer = QLabel(self.memory_error or "Screen observation is ON by default: 30 FPS capture, 2.5-second visual summaries. Raw frames remain in memory and are not saved to disk.")
-        self.footer.setWordWrap(True)
-        self.footer.setStyleSheet("color: #888;")
-        layout.addWidget(self.footer)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
