@@ -29,16 +29,37 @@ if (-not $PythonCommand) {
 }
 
 if (-not $PythonCommand) {
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        Stop-WithMessage "Python 3.11 is required for the CUDA runtime. Install Python 3.11, then run this launcher again."
-    }
-    Write-Host "Installing Python 3.11 (required by the prebuilt CUDA inference wheel)..."
-    & winget install --id Python.Python.3.11 --exact --silent --accept-package-agreements --accept-source-agreements
-    if ($LASTEXITCODE -ne 0) {
-        Stop-WithMessage "Python 3.11 installation failed. Install Python 3.11 from https://www.python.org/downloads/release/python-3119/ and retry."
+    # Prefer Windows Package Manager when available, but do not require it.
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Host "Installing Python 3.11 through Windows Package Manager..."
+        & winget install --id Python.Python.3.11 --exact --silent --accept-package-agreements --accept-source-agreements
     }
 
-    if (Get-Command py -ErrorAction SilentlyContinue) {
+    # Python 3.11.9 is the final 3.11 release with an official Windows installer.
+    # Later 3.11 security releases are source-only.
+    $Python311 = Join-Path $env:LOCALAPPDATA "Programs\Python\Python311\python.exe"
+    if (-not (Test-Path -LiteralPath $Python311)) {
+        Write-Host "Installing Python 3.11 from python.org..."
+        $InstallerPath = Join-Path $env:TEMP "oblivion-python-3.11.9-amd64.exe"
+        try {
+            Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.11.9/python-3.11.9-amd64.exe" -OutFile $InstallerPath
+            $Install = Start-Process -FilePath $InstallerPath -ArgumentList @("/quiet", "InstallAllUsers=0", "PrependPath=0", "Include_launcher=1", "Include_test=0") -Wait -PassThru
+            if ($Install.ExitCode -ne 0) {
+                throw "Python installer exited with code $($Install.ExitCode)."
+            }
+        }
+        catch {
+            Stop-WithMessage ("Could not install Python 3.11 automatically: " + $_.Exception.Message + ". Install Python 3.11.9 from https://www.python.org/downloads/release/python-3119/ and retry.")
+        }
+        finally {
+            Remove-Item -LiteralPath $InstallerPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    if (Test-Path -LiteralPath $Python311) {
+        $PythonCommand = $Python311
+    }
+    if (-not $PythonCommand -and (Get-Command py -ErrorAction SilentlyContinue)) {
         $Probe = (& cmd.exe /d /c "py -3.11 --version 2>&1" | Out-String).Trim()
         if ($Probe -match "Python 3\.11") {
             $PythonCommand = "py"
@@ -46,11 +67,7 @@ if (-not $PythonCommand) {
         }
     }
     if (-not $PythonCommand) {
-        $Python311 = Join-Path $env:LOCALAPPDATA "Programs\Python\Python311\python.exe"
-        if (Test-Path -LiteralPath $Python311) { $PythonCommand = $Python311 }
-    }
-    if (-not $PythonCommand) {
-        Stop-WithMessage "Python 3.11 was installed, but this session cannot locate it. Close this window and run Launch Oblivion.bat again."
+        Stop-WithMessage "Python 3.11 installation completed, but Python could not be located. Install Python 3.11.9 from https://www.python.org/downloads/release/python-3119/ and retry."
     }
 }
 
