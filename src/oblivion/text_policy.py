@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 
-_FENCE = re.compile(r"^\s*(\`{3,}|~{3,})(.*)$")
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 
 
 class OutputSanitizer:
@@ -26,7 +26,7 @@ class OutputSanitizer:
             output.append(self._process_line(line + "\n", complete=True))
 
         if self._pending:
-            possible_ticks = re.fullmatch(r"[ \t]*(\`{1,2}|~{1,2})", self._pending)
+            possible_ticks = re.fullmatch(r"[ \t]*(`{1,2}|~{1,2})", self._pending)
             possible_closer = (
                 self._fence_char
                 and self._line_start
@@ -72,9 +72,9 @@ class OutputSanitizer:
             index = 0
             while index < len(line):
                 char = line[index]
-                if char == "\`":
+                if char == "`":
                     end = index
-                    while end < len(line) and line[end] == "\`":
+                    while end < len(line) and line[end] == "`":
                         end += 1
                     run = end - index
                     if self._inline_ticks == 0:
