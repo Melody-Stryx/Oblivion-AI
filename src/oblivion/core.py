@@ -385,6 +385,54 @@ class OblivionCore:
             )
         return memory_id
 
+    def correct_memory(self, memory_id: str, corrected_content: str) -> bool:
+        """Apply a user-authored correction while retaining the original source trail."""
+        content = " ".join(corrected_content.split())[:600]
+        if not content:
+            return False
+        with self._connect() as db:
+            cursor = db.execute(
+                """
+                UPDATE core_memories
+                SET content=?, evidence='Manually corrected by the user in Settings.',
+                    evidence_type='explicit', confidence=1.0, status='active',
+                    updated_at=?
+                WHERE id=? AND status='active'
+                """,
+                (content, self._now(), memory_id),
+            )
+        if cursor.rowcount:
+            self.record_experience(
+                "memory_correction",
+                f"User corrected a memory: {content[:180]}",
+                details=f"Memory record: {memory_id}",
+                source=f"settings_memory_correction:{memory_id}",
+                confidence=1.0,
+            )
+            return True
+        return False
+
+    def deactivate_memory(self, memory_id: str) -> bool:
+        """Stop retrieving a mistaken memory without erasing its audit history."""
+        with self._connect() as db:
+            cursor = db.execute(
+                """
+                UPDATE core_memories SET status='needs_review', updated_at=?
+                WHERE id=? AND status='active'
+                """,
+                (self._now(), memory_id),
+            )
+        if cursor.rowcount:
+            self.record_experience(
+                "memory_deactivated",
+                "User marked a stored memory as incorrect.",
+                details=f"Memory record: {memory_id}",
+                source=f"settings_memory_deactivation:{memory_id}",
+                confidence=1.0,
+            )
+            return True
+        return False
+
     def active_memories(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
