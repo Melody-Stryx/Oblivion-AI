@@ -138,25 +138,37 @@ class ArchitectureMap:
         }
 
     def impact(self, changed_modules: list[str]) -> dict[str, Any]:
-        """Return transitive reverse dependencies and critical affected modules."""
+        """Return transitive dependencies, reverse dependencies, and critical impact."""
+        changed = set(changed_modules)
+        required: set[str] = set()
+        queue = deque(changed)
+        while queue:
+            current = queue.popleft()
+            for dependency in self.modules.get(current, {}).get("imports", []):
+                if dependency not in required and dependency not in changed:
+                    required.add(dependency)
+                    queue.append(dependency)
+
         affected: set[str] = set()
-        queue = deque(changed_modules)
+        queue = deque(changed)
         while queue:
             current = queue.popleft()
             for dependent in self.dependents.get(current, []):
-                if dependent not in affected and dependent not in changed_modules:
+                if dependent not in affected and dependent not in changed:
                     affected.add(dependent)
                     queue.append(dependent)
-        touched = set(changed_modules) | affected
+
+        touched = changed | required | affected
         critical = sorted(
             name for name in touched
             if self.modules.get(name, {}).get("criticality") == "critical"
         )
         return {
-            "changed_modules": sorted(set(changed_modules)),
+            "changed_modules": sorted(changed),
+            "required_modules": sorted(required),
             "dependent_modules": sorted(affected),
             "critical_modules_affected": critical,
-            "unknown_modules": sorted(set(changed_modules) - self.modules.keys()),
+            "unknown_modules": sorted(changed - self.modules.keys()),
         }
 
     def context(self) -> str:
