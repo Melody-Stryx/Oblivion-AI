@@ -348,8 +348,8 @@ class OblivionWindow(QMainWindow):
         self.memory_error = ""
         try:
             self.memory = EncryptedMemory()
-            self.self_tuner = SelfTuner(self.memory)
             self.companion = Companion(self.chat_config, self.memory)
+            self.self_tuner = self.companion.self_tuner
         except Exception as exc:
             self.memory = self.companion = None
             self.memory_error = f"Encrypted memory unavailable: {type(exc).__name__}: {exc}"
