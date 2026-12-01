@@ -17,7 +17,6 @@ from oblivion.memory import EncryptedMemory
 from oblivion.providers import ModelRouter, ProviderConfig, get_cloud_api_key
 import keyring
 from oblivion.resource_manager import ResourceManager
-from oblivion.self_tuning import SelfTuner
 from oblivion.voice import (
     DEFAULT_VOICE, DEFAULT_VOICE_STYLE, SpeechOutputThread, VoiceListener,
     available_speech_voices, voice_speed, warm_voice_engine,
