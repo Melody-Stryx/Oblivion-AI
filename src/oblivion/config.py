@@ -1,4 +1,4 @@
-"""Persistent, user-local application settings."""
+""""Persistent, user-local application settings."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ class Settings:
     max_tokens: int = 1024
     temperature: float = 0.7
     threads: int = max(2, min(8, (os.cpu_count() or 4) - 2))
+    username: str = "You"
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Settings":
@@ -37,6 +38,7 @@ class Settings:
                 max_tokens=_bounded_int(raw.get("max_tokens"), 1024, 64, 8192),
                 temperature=_bounded_float(raw.get("temperature"), 0.7, 0.0, 2.0),
                 threads=_bounded_int(raw.get("threads"), cls().threads, 1, 64),
+                username=str(raw.get("username", "You")).strip() or "You",
             )
         except (OSError, ValueError, TypeError):
             return cls()
