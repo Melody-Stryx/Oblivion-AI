@@ -285,6 +285,11 @@ class CodeModEngine:
                     "syntax": "passed", "tests": "passed",
                     "test_output": (result.stdout + result.stderr)[-6000:],
                 }
+            if result.returncode == 5 and "no tests ran" in (result.stdout + result.stderr).lower():
+                return {
+                    "syntax": "passed", "tests": "no_tests",
+                    "test_output": (result.stdout + result.stderr)[-6000:],
+                }
             if "No module named pytest" in (result.stdout + result.stderr):
                 return {
                     "syntax": "passed", "tests": "unavailable",
