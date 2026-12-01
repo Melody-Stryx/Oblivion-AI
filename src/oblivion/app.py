@@ -165,6 +165,13 @@ class ChatWindow(QMainWindow):
         panel_layout.addLayout(toolbar)
         self.transcript = QTextBrowser()
         self.transcript.setOpenExternalLinks(True)
+        # Qt Markdown renders each paragraph as a QTextDocument block. Give
+        # those blocks explicit vertical margins so message boundaries and
+        # intentional paragraph breaks remain visually distinct.
+        self.transcript.document().setDefaultStyleSheet(
+            "p { margin-top: 0px; margin-bottom: 12px; } "
+            "li { margin-bottom: 4px; }"
+        )
         panel_layout.addWidget(self.transcript, 1)
         self.composer = MessageComposer()
         self.composer.send_requested.connect(self._send)
