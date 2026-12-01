@@ -64,6 +64,14 @@ class VoiceConfigurationTests(unittest.TestCase):
         self.assertLess(voice_speed("sultry"), voice_speed("measured"))
         self.assertGreater(voice_speed("crisp"), voice_speed("measured"))
 
+    def test_voice_listener_starts_listening_immediately(self):
+        listener = voice.VoiceListener(speaker_profile={"version": 1})
+        self.assertFalse(listener._paused.is_set())
+        listener.pause()
+        self.assertTrue(listener._paused.is_set())
+        listener.resume()
+        self.assertFalse(listener._paused.is_set())
+
     def test_speech_output_can_be_stopped(self):
         sounddevice = types.ModuleType("sounddevice")
         sounddevice.stop = Mock()
