@@ -154,6 +154,8 @@ class ChatConfigTests(unittest.TestCase):
         app_source = Path("src/oblivion/app.py").read_text(encoding="utf-8")
         voice_source = Path("src/oblivion/voice.py").read_text(encoding="utf-8")
         companion_source = Path("src/oblivion/companion.py").read_text(encoding="utf-8")
+        self.assertIn('voice_default = False', app_source)
+        self.assertIn("Never open the microphone automatically on application startup", app_source)
         self.assertIn('self.voice_mode_button = QPushButton("Start voice")', app_source)
         self.assertIn('self.voice_mode_button.toggled.connect(self.on_voice_mode_button_toggled)', app_source)
         self.assertIn('VoiceListener(speaker_profile=self.voice_profile)', app_source)
