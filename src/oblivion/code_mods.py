@@ -91,7 +91,7 @@ class CodeModEngine:
         if pure.parts[0].startswith(".oblivion-") or pure.parts[0].lower() in {
             ".env", ".env.local", ".env.production", ".env.development",
             "secrets", "credentials", "id_rsa", "id_ed25519",
-        } or Path(pure.parts[0]).suffix.lower() in _PROTECTED_SUFFIXES:
+        } or Path(pure.parts[-1]).suffix.lower() in _PROTECTED_SUFFIXES:
             raise ValueError(f"Refusing to edit local runtime or secret material: {value}")
         relative = Path(*pure.parts)
         destination = self.project_root / relative
