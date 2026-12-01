@@ -57,3 +57,32 @@ def test_empty_stream_placeholder_is_removed(tmp_path):
     store.delete_empty_message(message_id)
 
     assert store.messages(conversation_id) == []
+
+
+
+def test_qt_markdown_renders_bold_italic_and_escaped_asterisks():
+    from PySide6.QtGui import QTextDocument
+
+    document = QTextDocument()
+    document.setMarkdown("**bold** and *italic* and ***both*** and **\\*literal stars\\***")
+
+    assert document.toPlainText() == "bold and italic and both and *literal stars*"
+
+    fragments = []
+    block = document.begin()
+    while block.isValid():
+        iterator = block.begin()
+        while not iterator.atEnd():
+            fragment = iterator.fragment()
+            if fragment.isValid():
+                fragments.append((fragment.text(), fragment.charFormat()))
+            iterator += 1
+        block = block.next()
+
+    def format_for(text):
+        return next(fmt for value, fmt in fragments if text in value)
+
+    assert format_for("bold").fontWeight() >= 700
+    assert format_for("italic").fontItalic()
+    assert format_for("both").fontWeight() >= 700
+    assert format_for("both").fontItalic()
