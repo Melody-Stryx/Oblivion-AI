@@ -141,6 +141,26 @@ class ConversationStore:
             message_id = int(db.execute("SELECT last_insert_rowid()").fetchone()[0])
         return message_id
 
+    def append_message_content(self, message_id: int, fragment: str) -> None:
+        """Durably append streamed output so interrupted replies are never lost."""
+        if not fragment:
+            return
+        now = self._now()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT conversation_id FROM messages WHERE id=? AND role='assistant'",
+                (int(message_id),),
+            ).fetchone()
+            if row is None:
+                return
+            db.execute(
+                "UPDATE messages SET content=content || ?, created_at=? WHERE id=?",
+                (fragment, now, int(message_id)),
+            )
+            db.execute(
+                "UPDATE conversations SET updated_at=? WHERE id=?",
+                (now, row[0]),
+            )
     def message_by_id(self, message_id: int) -> dict[str, str] | None:
         with self._connect() as db:
             row = db.execute(
