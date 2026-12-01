@@ -116,6 +116,21 @@ class OblivionCore:
                     ON core_memories(status, updated_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_core_memories_source
                     ON core_memories(source_conversation_id, source_message_id);
+                CREATE TABLE IF NOT EXISTS core_reflections (
+                    id TEXT PRIMARY KEY,
+                    outcome TEXT NOT NULL
+                        CHECK(outcome IN ('correction','confirmed')),
+                    lesson TEXT NOT NULL,
+                    feedback_quote TEXT NOT NULL,
+                    conversation_id TEXT NOT NULL,
+                    user_message_id INTEGER NOT NULL UNIQUE,
+                    assistant_message_id INTEGER NOT NULL,
+                    confidence REAL NOT NULL
+                        CHECK(confidence >= 0.0 AND confidence <= 1.0),
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_core_reflections_created
+                    ON core_reflections(created_at DESC);
                 """
             )
             memory_columns = {
@@ -148,9 +163,17 @@ class OblivionCore:
                 old_capability = "Automatic fact extraction into structured memories"
                 if old_capability in not_yet:
                     not_yet.remove(old_capability)
-                new_pending = "Reflective evaluation of outcomes and autonomous self-improvement"
+                reflection_capability = (
+                    "Evidence-grounded reflection on explicit user feedback about prior responses"
+                )
+                if reflection_capability not in implemented:
+                    implemented.append(reflection_capability)
+                new_pending = "Autonomous self-improvement and independent outcome verification"
                 if new_pending not in not_yet:
                     not_yet.append(new_pending)
+                old_pending = "Reflective evaluation of outcomes and autonomous self-improvement"
+                if old_pending in not_yet:
+                    not_yet.remove(old_pending)
                 db.execute(
                     "UPDATE core_state SET value=?,updated_at=? WHERE key='self_model'",
                     (json.dumps(current, ensure_ascii=False), now),
@@ -409,12 +432,74 @@ class OblivionCore:
         keys = ("kind", "summary", "details", "source", "confidence", "created_at")
         return [dict(zip(keys, row)) for row in rows]
 
+    def record_reflection(
+        self, *, outcome: str, lesson: str, feedback_quote: str,
+        conversation_id: str, user_message_id: int, assistant_message_id: int,
+        confidence: float = 0.9,
+    ) -> str | None:
+        """Store an explicit, source-linked outcome for a preceding assistant response."""
+        if outcome not in {"correction", "confirmed"}:
+            return None
+        lesson = " ".join(lesson.split())[:600]
+        feedback_quote = " ".join(feedback_quote.split())[:600]
+        if not lesson or not feedback_quote:
+            return None
+        confidence = float(confidence)
+        confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
+        reflection_id = str(uuid.uuid4())
+        with self._connect() as db:
+            try:
+                db.execute(
+                    """
+                    INSERT INTO core_reflections(
+                        id,outcome,lesson,feedback_quote,conversation_id,
+                        user_message_id,assistant_message_id,confidence,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?)
+                    """,
+                    (
+                        reflection_id, outcome, lesson, feedback_quote,
+                        conversation_id, int(user_message_id), int(assistant_message_id),
+                        confidence, self._now(),
+                    ),
+                )
+            except sqlite3.IntegrityError:
+                # A user message can produce at most one reflection.
+                return None
+        self.record_experience(
+            "response_reflection",
+            f"User feedback {outcome}: {lesson[:180]}",
+            details=f"Feedback evidence: {feedback_quote}",
+            source=(
+                f"conversation:{conversation_id}/user_message:{user_message_id}"
+                f"/assistant_message:{assistant_message_id}"
+            ),
+            confidence=confidence,
+        )
+        return reflection_id
+
+    def recent_reflections(self, limit: int = 5) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT outcome,lesson,feedback_quote,conversation_id,
+                       user_message_id,assistant_message_id,confidence,created_at
+                FROM core_reflections ORDER BY created_at DESC LIMIT ?
+                """,
+                (max(1, min(int(limit), 20)),),
+            ).fetchall()
+        keys = (
+            "outcome", "lesson", "feedback_quote", "conversation_id",
+            "user_message_id", "assistant_message_id", "confidence", "created_at",
+        )
+        return [dict(zip(keys, row)) for row in rows]
+
     def system_context(self) -> str:
         """Render compact, factual core state for the local model's context."""
         identity = self.get_state("identity")
         self_model = self.get_state("self_model")
         goals = self.active_goals()
         experiences = self.recent_experiences()
+        reflections = self.recent_reflections()
         return (
             "PERSISTENT OBLIVION CORE (model-independent state)\n"
             + json.dumps(
@@ -423,6 +508,7 @@ class OblivionCore:
                     "self_model": self_model,
                     "active_goals": goals,
                     "recent_learning_experiences": experiences,
+                    "recent_response_reflections": reflections,
                 },
                 ensure_ascii=False, indent=2,
             )
