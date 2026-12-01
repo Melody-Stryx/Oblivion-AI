@@ -465,8 +465,9 @@ class CodeModEngine:
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text(content, encoding="utf-8")
 
-            for relative in python_files:
-                py_compile.compile(str(workspace / relative), doraise=True)
+            # Compile the complete staged Python project, not only the edited files.
+            for candidate in workspace.rglob("*.py"):
+                py_compile.compile(str(candidate), doraise=True)
 
             env = os.environ.copy()
             env["PYTHONPATH"] = str(workspace / "src") + os.pathsep + env.get("PYTHONPATH", "")
