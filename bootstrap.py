@@ -11,7 +11,6 @@ import time
 import threading
 import urllib.error
 import urllib.request
-import urllib.parse
 import zipfile
 from pathlib import Path
 import tkinter as tk
@@ -23,7 +22,7 @@ ASSET_NAME = "Oblivion-runtime.zip"
 RUNTIME_DIR = "_OblivionRuntime"
 APP_EXE = "OblivionRuntime.exe"
 USER_AGENT = "Oblivion-AI-Bootstrap"
-DEFAULT_CHAT_MODEL = "qwen3.5:9b"
+DEFAULT_CHAT_MODEL = "qwen3.5-9b-q4"
 
 
 def request_json(url: str) -> dict:
@@ -61,258 +60,6 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-OLLAMA_INSTALLER_URL = "https://ollama.com/download/OllamaSetup.exe"
-OLLAMA_SIGNER_PATTERN = r"(^|, )O=Ollama Inc\.(,|$)"
-
-
-def read_env_file(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    if path.is_file():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            key, separator, value = line.partition("=")
-            if separator and key.strip():
-                values[key.strip()] = value.strip()
-    return values
-
-
-def normalize_ollama_url(value: str) -> str:
-    """Accept only a local Ollama endpoint; phone/LAN/remote access is unsupported."""
-    fallback = "http://127.0.0.1:11434"
-    candidate = (value or "").strip().strip('"').strip("'")
-    try:
-        parsed = urllib.parse.urlsplit(candidate)
-        port = parsed.port
-        if (
-            parsed.scheme != "http"
-            or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.query
-            or parsed.fragment
-            or parsed.path not in {"", "/"}
-            or (port is not None and not 1 <= port <= 65535)
-            or any(character in candidate for character in "\r\n\t")
-        ):
-            return fallback
-        return f"http://127.0.0.1:{port or 11434}"
-    except (TypeError, ValueError):
-        return fallback
-
-
-def persist_ollama_url(path: Path, url: str) -> None:
-    """Repair only the Ollama URL setting, preserving all other user settings."""
-    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
-    replaced = False
-    for index, line in enumerate(lines):
-        key, separator, _value = line.partition("=")
-        if separator and key.strip() == "OBLIVION_OLLAMA_URL":
-            lines[index] = f"OBLIVION_OLLAMA_URL={url}"
-            replaced = True
-            break
-    if not replaced:
-        lines.append(f"OBLIVION_OLLAMA_URL={url}")
-    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-
-
-def ollama_request(base_url: str, endpoint: str, payload: dict | None = None, timeout: int = 20):
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
-    request = urllib.request.Request(base_url.rstrip("/") + endpoint, data=data, headers=headers)
-    return urllib.request.urlopen(request, timeout=timeout)
-
-
-def ollama_model_installed(base_url: str, model: str) -> bool:
-    with ollama_request(base_url, "/api/tags") as response:
-        data = json.loads(response.read().decode("utf-8"))
-    wanted = model.casefold()
-    return any(
-        str(item.get("name", item.get("model", ""))).casefold() == wanted
-        for item in data.get("models", [])
-    )
-
-
-def verify_ollama_installer(installer: Path) -> None:
-    script = (
-        "$s=Get-AuthenticodeSignature -LiteralPath '"
-        + str(installer).replace("'", "''")
-        + "'; if($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch '"
-        + OLLAMA_SIGNER_PATTERN
-        + "'){exit 23}; exit 0"
-    )
-    result = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
-        capture_output=True, text=True, timeout=30, check=False,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    if result.returncode != 0:
-        raise RuntimeError(
-            "The Ollama installer failed its Windows code-signature check. "
-            "It was not executed. " + result.stderr.strip()
-        )
-
-
-def install_ollama(post) -> Path:
-    installer = Path(tempfile.gettempdir()) / "OllamaSetup.exe"
-    post("status", "Downloading the official Ollama installer…")
-    request = urllib.request.Request(OLLAMA_INSTALLER_URL, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=60) as response, installer.open("wb") as output:
-        total = int(response.headers.get("Content-Length", "0") or 0)
-        copied = 0
-        while True:
-            chunk = response.read(1024 * 1024)
-            if not chunk:
-                break
-            output.write(chunk)
-            copied += len(chunk)
-            if total:
-                post("detail", f"Ollama installer: {copied / 1048576:.0f} / {total / 1048576:.0f} MB")
-    post("status", "Verifying the Ollama installer…")
-    verify_ollama_installer(installer)
-    post("status", "Installing Ollama for this Windows user…")
-    result = subprocess.run(
-        [str(installer), "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"],
-        capture_output=True, text=True, timeout=900, check=False,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"Ollama installation failed (exit code {result.returncode}). {result.stderr.strip()}")
-    candidates = [
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
-        Path.home() / "AppData" / "Local" / "Programs" / "Ollama" / "ollama.exe",
-    ]
-    executable = shutil.which("ollama")
-    if executable:
-        return Path(executable)
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    raise RuntimeError("Ollama installed, but its command-line executable could not be located.")
-
-
-def ollama_api_ready(base_url: str, timeout: int = 3) -> bool:
-    try:
-        with ollama_request(base_url, "/api/tags", timeout=timeout) as response:
-            return response.status == 200
-    except (OSError, urllib.error.URLError, TimeoutError, ValueError):
-        return False
-
-
-def ollama_service_log_path() -> Path:
-    root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    path = root / "Oblivion" / "logs" / "ollama-serve.log"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def ensure_ollama_server(base_url: str, post) -> Path | None:
-    parsed = urllib.parse.urlsplit(normalize_ollama_url(base_url))
-    if parsed.hostname != "127.0.0.1":
-        raise RuntimeError("Oblivion's inference engine must use the local computer only.")
-
-    # Validate the endpoint before probing it: a remote API must never be treated
-    # as a valid substitute for the local model runtime.
-    base_url = f"http://127.0.0.1:{parsed.port or 11434}"
-    if ollama_api_ready(base_url):
-        return None
-
-    executable = shutil.which("ollama")
-    if not executable:
-        candidates = [
-            Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Programs" / "Ollama" / "ollama.exe",
-            Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Ollama" / "ollama.exe",
-            Path(os.environ.get("ProgramW6432", "C:/Program Files")) / "Ollama" / "ollama.exe",
-        ]
-        executable = next((str(path) for path in candidates if path.is_file()), None)
-
-    if not executable:
-        executable = str(install_ollama(post))
-    else:
-        executable = str(Path(executable).resolve())
-
-    post("status", "Starting the Ollama service…")
-    # The installer may already have launched the tray application and its server.
-    # Give that process a moment before starting a second server instance.
-    for _ in range(12):
-        if ollama_api_ready(base_url):
-            return Path(executable)
-        time.sleep(1)
-
-    log_path = ollama_service_log_path()
-    service_env = os.environ.copy()
-    service_env["OLLAMA_HOST"] = f"127.0.0.1:{parsed.port or 11434}"
-    # Ollama is a background service, never a user-facing console window.
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    try:
-        with log_path.open("ab") as log:
-            process = subprocess.Popen(
-                [executable, "serve"],
-                cwd=str(Path(executable).parent),
-                env=service_env,
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                close_fds=True,
-                creationflags=flags,
-            )
-    except OSError as exc:
-        raise RuntimeError(f"Windows could not start Ollama ({exc}).") from exc
-
-    for _ in range(120):
-        if ollama_api_ready(base_url):
-            return Path(executable)
-        exit_code = process.poll()
-        if exit_code is not None:
-            # A tray/service process may have won the race to bind the API port.
-            if ollama_api_ready(base_url):
-                return Path(executable)
-            break
-        time.sleep(1)
-
-    try:
-        diagnostic = log_path.read_text(encoding="utf-8", errors="replace")[-3000:].strip()
-    except OSError:
-        diagnostic = ""
-    detail = (
-        f"Ollama exited with code {process.returncode}." if process.poll() is not None
-        else "Ollama remained running but its API did not become available."
-    )
-    if diagnostic:
-        detail += f"\n\nOllama startup log:\n{diagnostic}"
-    detail += f"\n\nDiagnostic log: {log_path}"
-    raise RuntimeError(f"Oblivion could not connect to its local Ollama service. {detail}")
-
-
-def pull_ollama_model(base_url: str, model: str, post) -> None:
-    if ollama_model_installed(base_url, model):
-        post("status", f"AI model {model} is ready.")
-        return
-    post("status", f"Downloading Oblivion's AI model ({model})…")
-    request = urllib.request.Request(
-        base_url.rstrip("/") + "/api/pull",
-        data=json.dumps({"model": model, "stream": True}).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
-    )
-    last_detail = "Preparing model download…"
-    with urllib.request.urlopen(request, timeout=180) as response:
-        for raw_line in response:
-            if not raw_line.strip():
-                continue
-            update = json.loads(raw_line.decode("utf-8"))
-            if update.get("error"):
-                raise RuntimeError(f"Ollama could not download {model}: {update['error']}")
-            status = str(update.get("status", "Downloading model…"))
-            total = int(update.get("total", 0) or 0)
-            completed = int(update.get("completed", 0) or 0)
-            if total:
-                percent = min(100, completed * 100 // total)
-                last_detail = f"{status}: {percent}% ({completed / 1073741824:.1f} / {total / 1073741824:.1f} GB)"
-            else:
-                last_detail = status
-            post("detail", last_detail[:110])
-    if not ollama_model_installed(base_url, model):
-        raise RuntimeError(f"Ollama finished downloading, but {model} is not listed as installed.")
-    post("status", "Oblivion's AI model is ready.")
 
 class Launcher:
     def __init__(self) -> None:
@@ -450,9 +197,7 @@ class Launcher:
 
             config_file = install_dir / ".env"
             defaults = {
-                "OBLIVION_OLLAMA_URL": "http://127.0.0.1:11434",
-                "OBLIVION_OLLAMA_MODEL": DEFAULT_CHAT_MODEL,
-                "OBLIVION_CHAT_MODEL": DEFAULT_CHAT_MODEL,
+                "OBLIVION_MODEL_ID": DEFAULT_CHAT_MODEL,
                 "OBLIVION_CLOUD_BASE_URL": "",
                 "OBLIVION_CLOUD_MODEL": "",
                 "OBLIVION_CLOUD_API_KEY": "",
@@ -474,15 +219,16 @@ class Launcher:
                     lines.append(f"{key}={value}")
             config_file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
-            settings = read_env_file(config_file)
-            configured_ollama_url = settings.get("OBLIVION_OLLAMA_URL", "")
-            ollama_url = normalize_ollama_url(configured_ollama_url)
-            if ollama_url != configured_ollama_url.strip().rstrip("/"):
-                persist_ollama_url(config_file, ollama_url)
-                self.post("detail", "Repaired an invalid Ollama address in the configuration.")
-            chat_model = settings.get("OBLIVION_CHAT_MODEL") or settings.get("OBLIVION_OLLAMA_MODEL") or DEFAULT_CHAT_MODEL
-            ensure_ollama_server(ollama_url, self.post)
-            pull_ollama_model(ollama_url, chat_model, self.post)
+            # Remove obsolete local-server settings without touching other user preferences.
+            cleaned_lines = []
+            for line in config_file.read_text(encoding="utf-8").splitlines():
+                key, separator, _value = line.partition("=")
+                if separator and key.strip().startswith("OBLIVION_OLLAMA_"):
+                    continue
+                if separator and key.strip() == "OBLIVION_CHAT_MODEL":
+                    continue
+                cleaned_lines.append(line)
+            config_file.write_text("\n".join(cleaned_lines).rstrip() + "\n", encoding="utf-8")
 
             self.post("status", "Starting Oblivion…")
             self.post("launch", str(app_path))
