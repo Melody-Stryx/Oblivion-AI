@@ -46,6 +46,7 @@ def test_change_request_detection_is_not_ui_limited():
     assert is_code_change_request("Add independent web research")
     assert is_code_change_request("Delete an obsolete project file")
     assert is_code_change_request("Fix the failed mod")
+    assert is_code_change_request("Repair the failed mod")
     assert is_ui_change_request("Make the chat window resizable")
     assert not is_code_change_request("The UI looks good")
     assert not is_code_change_request("Explain how inference works")
