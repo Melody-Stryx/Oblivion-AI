@@ -12,7 +12,7 @@ Oblivion is a local-first desktop AI chat application for Windows. The first mil
 
 ## Current scope
 
-This clean foundation includes a desktop chat window, a llama.cpp adapter, local conversation storage, model-path configuration, streaming generation, stop generation, and automated tests. It does not yet include voice, screen observation, autonomous agents, web research, or self-modification.
+This foundation includes a desktop chat window, a llama.cpp adapter, local conversation storage, keyword-based retrieval of relevant excerpts from earlier conversations, model-path configuration, streaming generation, stop generation, and automated tests. Retrieved memories are inserted as historical context with their conversation title and timestamp. Semantic/vector retrieval, automatic fact extraction, web research, voice, screen observation, autonomous agents, and self-modification are not implemented yet.
 
 ## Requirements
 
