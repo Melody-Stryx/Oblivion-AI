@@ -8,9 +8,13 @@ from pathlib import Path
 from typing import Callable
 
 
-MODEL_REPOSITORY = "gguf/Qwen3.5-9B-GGUF"
-MODEL_FILENAME = "qwen3.5-9b-Q4_K_M.gguf"
-VISION_FILENAME = "mmproj-qwen3.5-9b-F16.gguf"
+MODEL_PROFILES = {
+    "qwen3.5-9b-q4": {
+        "repository": "gguf/Qwen3.5-9B-GGUF",
+        "model_filename": "qwen3.5-9b-Q4_K_M.gguf",
+        "vision_filename": "mmproj-qwen3.5-9b-F16.gguf",
+    },
+}
 
 
 class LocalModelRuntime:
@@ -21,18 +25,29 @@ class LocalModelRuntime:
         model_path: str | Path | None = None,
         vision_path: str | Path | None = None,
         model_directory: str | Path | None = None,
+        model_id: str | None = None,
     ) -> None:
+        self.model_id = (model_id or os.getenv("OBLIVION_MODEL_ID", "qwen3.5-9b-q4")).strip()
+        profile = MODEL_PROFILES.get(self.model_id)
+        if profile is None:
+            raise ValueError(
+                f"Unknown local model profile {self.model_id!r}. "
+                f"Available profiles: {', '.join(sorted(MODEL_PROFILES))}."
+            )
+        self.model_repository = profile["repository"]
+        model_filename = profile["model_filename"]
+        vision_filename = profile["vision_filename"]
         root = Path(model_directory or os.getenv(
             "OBLIVION_MODEL_DIRECTORY",
-            Path(os.getenv("LOCALAPPDATA") or Path.home()) / "Oblivion" / "models" / "qwen3.5-9b",
+            Path(os.getenv("LOCALAPPDATA") or Path.home()) / "Oblivion" / "models" / self.model_id,
         )).expanduser()
         self.model_directory = root.resolve()
         self.model_path = Path(model_path or os.getenv("OBLIVION_MODEL_PATH", "")).expanduser() if (
             model_path or os.getenv("OBLIVION_MODEL_PATH")
-        ) else self.model_directory / MODEL_FILENAME
+        ) else self.model_directory / model_filename
         self.vision_path = Path(vision_path or os.getenv("OBLIVION_MMPROJ_PATH", "")).expanduser() if (
             vision_path or os.getenv("OBLIVION_MMPROJ_PATH")
-        ) else self.model_directory / VISION_FILENAME
+        ) else self.model_directory / vision_filename
         self._model = None
         self._vision_handler = None
         self._lock = threading.RLock()
@@ -68,7 +83,7 @@ class LocalModelRuntime:
         disable_progress_bars()
         if not self.model_path.is_file():
             self.model_path = Path(hf_hub_download(
-                repo_id=MODEL_REPOSITORY,
+                repo_id=self.model_repository,
                 filename=MODEL_FILENAME,
                 local_dir=str(self.model_directory),
             ))
