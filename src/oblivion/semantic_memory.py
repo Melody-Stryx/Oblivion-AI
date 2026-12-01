@@ -102,11 +102,23 @@ class SemanticIndex:
         query = query.strip()
         if not query:
             return []
-        model = self._model()
-        query_vector = self._unpack(next(iter(model.embed([QUERY_PREFIX + query[:3900]]))))
-        query_norm = math.sqrt(sum(value * value for value in query_vector)) or 1.0
-
         with self._connect() as db:
+            count_sql = """
+                SELECT COUNT(*) FROM messages
+                WHERE role IN ('user','assistant')
+            """
+            count_params: tuple[object, ...] = ()
+            if exclude_conversation_id:
+                count_sql += " AND conversation_id != ?"
+                count_params = (exclude_conversation_id,)
+            if db.execute(count_sql, count_params).fetchone()[0] == 0:
+                return []
+
+            model = self._model()
+            query_vector = self._unpack(
+                next(iter(model.embed([QUERY_PREFIX + query[:3900]])))
+            )
+            query_norm = math.sqrt(sum(value * value for value in query_vector)) or 1.0
             self._index_missing(db)
             sql = """
                 SELECT m.conversation_id, c.title, m.role, m.content, m.created_at,
