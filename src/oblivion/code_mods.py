@@ -41,8 +41,7 @@ def is_code_change_request(text: str) -> bool:
     )
     target = re.search(
         r"\b(oblivion|yourself|your own|self[- ]?edit|code editor|codebase|"
-        r"project|application|app|module|file|source|script|class|function|method|"
-        r"package|dependency|config|configuration|system|architecture|inference|"
+        r"project|application|app|module|config|configuration|system|architecture|inference|"
         r"memory|storage|database|settings|launcher|updater|worker|"
         r"capability|feature|functionality|test suite|tests|ui|interface|"
         r"window|button|panel|toolbar|sidebar|transcript|composer|layout|"
