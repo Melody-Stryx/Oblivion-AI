@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -186,7 +187,7 @@ class EncryptedMemory:
     def remember_belief(self, domain: str, subject: str, relation: str, value: str,
                         confidence: float, evidence: str, source: str,
                         status: str = "hypothesis") -> None:
-        """Store an encrypted, revisable relationship with its evidence."""
+        """Store a revisable belief while retaining its encrypted revision history."""
         parts = [str(x).strip() for x in (domain, subject, relation, value, evidence)]
         if not all(parts) or status not in {"hypothesis", "observed", "verified", "rejected"}:
             return
@@ -194,13 +195,38 @@ class EncryptedMemory:
         confidence = max(0.0, min(float(confidence), 1.0))
         identity = "\x1f".join((domain.casefold(), subject.casefold(), relation.casefold()))
         fingerprint = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        payload = json.dumps({"subject": subject[:180], "relation": relation[:120],
-                              "value": value[:500], "evidence": evidence[:1200]}, ensure_ascii=False)
-        encrypted = self.cipher.encrypt(payload.encode("utf-8"))
+        history = []
         with self._connection() as db:
-            previous = db.execute("SELECT status FROM beliefs WHERE fingerprint=?", (fingerprint,)).fetchone()
-            if previous and previous[0] == "verified" and status == "hypothesis":
-                return
+            previous = db.execute(
+                "SELECT encrypted_content, confidence, status, source, updated_at FROM beliefs WHERE fingerprint=?",
+                (fingerprint,),
+            ).fetchone()
+            if previous:
+                previous_payload = json.loads(self._decrypt(previous[0]))
+                if previous[2] == "verified" and status == "hypothesis":
+                    return
+                changed = (
+                    previous_payload.get("value") != value[:500]
+                    or previous[2] != status
+                    or previous[3] != source[:80]
+                    or previous_payload.get("evidence") != evidence[:1200]
+                )
+                history = list(previous_payload.get("history", []))
+                if changed:
+                    history.append({
+                        "value": previous_payload.get("value", ""),
+                        "confidence": float(previous[1]),
+                        "status": previous[2],
+                        "source": previous[3],
+                        "evidence": previous_payload.get("evidence", ""),
+                        "updated_at": previous[4],
+                    })
+                    history = history[-20:]
+            payload = json.dumps({
+                "subject": subject[:180], "relation": relation[:120],
+                "value": value[:500], "evidence": evidence[:1200], "history": history,
+            }, ensure_ascii=False)
+            encrypted = self.cipher.encrypt(payload.encode("utf-8"))
             db.execute(
                 """INSERT INTO beliefs(fingerprint, domain, encrypted_content, confidence, status, source)
                    VALUES (?, ?, ?, ?, ?, ?)
@@ -209,6 +235,63 @@ class EncryptedMemory:
                    updated_at=CURRENT_TIMESTAMP""",
                 (fingerprint, domain[:80], encrypted, confidence, status, source[:80]),
             )
+
+    @staticmethod
+    def _relevance_tokens(text: str) -> set[str]:
+        stopwords = {
+            "about", "after", "again", "also", "and", "are", "because", "been", "before",
+            "being", "but", "can", "could", "does", "for", "from", "have", "into", "its",
+            "just", "like", "more", "most", "not", "our", "out", "over", "same", "should",
+            "that", "the", "their", "them", "then", "there", "these", "they", "this", "those",
+            "through", "under", "was", "were", "what", "when", "where", "which", "while",
+            "with", "would", "you", "your",
+        }
+        return {
+            token for token in re.findall(r"[a-z0-9][a-z0-9_+#.-]{1,}", text.casefold())
+            if token not in stopwords
+        }
+
+    def relevant_knowledge(self, query: str, limit: int = 12) -> list[dict[str, str | float]]:
+        """Return only durable knowledge with a meaningful connection to the active topic."""
+        query_tokens = self._relevance_tokens(query)
+        if not query_tokens:
+            return []
+        candidates = self.learned_knowledge(100)
+        ranked = []
+        for item in candidates:
+            content_tokens = self._relevance_tokens(
+                f"{item['category']} {item['content']} {item['source']}"
+            )
+            overlap = query_tokens & content_tokens
+            if not overlap:
+                continue
+            score = len(overlap) / (len(query_tokens) ** 0.5 * max(1, len(content_tokens)) ** 0.5)
+            if item["category"] == "correction":
+                score *= 1.25
+            ranked.append((score, item))
+        ranked.sort(key=lambda pair: (pair[0], str(pair[1]["updated_at"])), reverse=True)
+        return [item for _, item in ranked[:max(1, min(int(limit), 50))]]
+
+    def relevant_beliefs(self, query: str, limit: int = 20) -> list[dict[str, str | float]]:
+        """Rank revisable beliefs against the active topic instead of dumping recent beliefs."""
+        query_tokens = self._relevance_tokens(query)
+        if not query_tokens:
+            return []
+        candidates = self.learned_beliefs(limit=200)
+        ranked = []
+        for item in candidates:
+            content_tokens = self._relevance_tokens(
+                f"{item['domain']} {item['subject']} {item['relation']} {item['value']} {item['evidence']}"
+            )
+            overlap = query_tokens & content_tokens
+            if not overlap:
+                continue
+            score = len(overlap) / (len(query_tokens) ** 0.5 * max(1, len(content_tokens)) ** 0.5)
+            if item["status"] == "verified":
+                score *= 1.1
+            ranked.append((score, item))
+        ranked.sort(key=lambda pair: (pair[0], str(pair[1]["updated_at"])), reverse=True)
+        return [item for _, item in ranked[:max(1, min(int(limit), 50))]]
 
     def learned_beliefs(self, domain: str | None = None, limit: int = 40) -> list[dict[str, str | float]]:
         limit = max(1, min(int(limit), 200))
