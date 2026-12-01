@@ -178,7 +178,7 @@ class CodeModEngine:
             ):
                 raise ValueError(f"Replacement for {name} changed its declarations.")
             forbidden_attributes = {
-                "unlink", "write_text", "write_bytes", "read_bytes", "rmdir",
+                "unlink", "write_text", "write_bytes", "read_text", "read_bytes", "rmdir",
                 "mkdir", "rename", "chmod", "chown", "symlink_to",
                 "hardlink_to", "open", "system", "popen", "kill", "terminate",
             }
