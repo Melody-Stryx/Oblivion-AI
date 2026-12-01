@@ -21,6 +21,7 @@ from oblivion.providers import ModelRouter, ProviderConfig, get_cloud_api_key
 import keyring
 from oblivion.resource_manager import ResourceManager
 from oblivion.speaker import SpeakerVerifier, SpeakerVerificationError
+from oblivion.updater import RuntimeUpdateManager
 from oblivion.voice import (
     DEFAULT_VOICE, DEFAULT_VOICE_STYLE, SpeechOutputThread, VoiceListener,
     available_speech_voices, voice_speed, warm_voice_engine,
@@ -328,6 +329,23 @@ class NotificationToast(QWidget):
         self.timer.start(7000)
 
 
+class RuntimeUpdateThread(QThread):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, manager):
+        super().__init__()
+        self.manager = manager
+
+    def run(self):
+        try:
+            version = self.manager.check_and_stage()
+            if version:
+                self.completed.emit(version)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class OblivionWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -402,6 +420,8 @@ class OblivionWindow(QMainWindow):
         self.last_analysis = 0.0
         self._close_pending = False
         self.notification_toast = None
+        self.update_manager = RuntimeUpdateManager(Path.cwd())
+        self.update_thread = None
 
         root = QWidget()
         layout = QVBoxLayout(root)
@@ -569,8 +589,36 @@ class OblivionWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(1000)
+        self.update_timer = QTimer(self)
+        self.update_timer.timeout.connect(self.check_runtime_updates)
+        self.update_timer.start(30 * 60 * 1000)
+        QTimer.singleShot(8000, self.check_runtime_updates)
         self.resources.snapshot()
         self.toggle_observation()
+
+    def check_runtime_updates(self):
+        if self._close_pending or (self.update_thread and self.update_thread.isRunning()):
+            return
+        self.update_thread = RuntimeUpdateThread(self.update_manager)
+        self.update_thread.completed.connect(self.on_runtime_update_staged)
+        self.update_thread.failed.connect(self.on_runtime_update_failed)
+        self.update_thread.finished.connect(self.on_runtime_update_finished)
+        self.update_thread.start()
+
+    def on_runtime_update_staged(self, version):
+        self.status.setText(
+            f"Oblivion update {version} downloaded. It will install automatically after you close her."
+        )
+
+    def on_runtime_update_failed(self, message):
+        logging.warning("Background runtime update check failed: %s", message)
+
+    def on_runtime_update_finished(self):
+        if self.update_thread:
+            self.update_thread.deleteLater()
+            self.update_thread = None
+        if self._close_pending:
+            self.close()
 
     def _build_settings_dialog(self):
         self.settings_dialog = QDialog(self)
@@ -1635,12 +1683,14 @@ class OblivionWindow(QMainWindow):
             self.speech_thread.stop()
         if self.voice_listener and self.voice_listener.isRunning():
             self.voice_listener.stop()
-        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.screen_commentary_thread, self.frame_sampler, self.voice_listener, self.speech_thread, self.learning_thread, self.research_thread) if thread and thread.isRunning()]
+        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.screen_commentary_thread, self.frame_sampler, self.voice_listener, self.speech_thread, self.learning_thread, self.research_thread, self.update_thread) if thread and thread.isRunning()]
         if active:
             self._close_pending = True
             self.status.setText("Finishing active requests before closing…")
             event.ignore()
             return
+        if self.update_manager.pending_dir.is_dir():
+            self.update_manager.schedule_activation_after_exit(os.getpid())
         event.accept()
 
 
