@@ -136,9 +136,10 @@ class FrameSamplerThread(QThread):
     batch_ready = Signal(bytes)
     failed = Signal(str)
 
-    def __init__(self, capture):
+    def __init__(self, capture, self_tuner=None):
         super().__init__()
         self.capture = capture
+        self.self_tuner = self_tuner
         self._stop_event = threading.Event()
 
     def stop(self):
@@ -147,7 +148,12 @@ class FrameSamplerThread(QThread):
     def run(self):
         while not self._stop_event.is_set():
             try:
-                batch = self.capture.sequence_jpeg(duration=2.5, fps=30)
+                max_keyframes = (
+                    int(self.self_tuner.current("screen_keyframes")) if self.self_tuner else 6
+                )
+                batch = self.capture.sequence_jpeg(
+                    duration=2.5, fps=30, max_keyframes=max_keyframes
+                )
                 if not self._stop_event.is_set():
                     self.batch_ready.emit(batch)
             except Exception as exc:
@@ -1038,7 +1044,7 @@ class OblivionWindow(QMainWindow):
     def _start_frame_sampler(self):
         if self.frame_sampler and self.frame_sampler.isRunning():
             return
-        self.frame_sampler = FrameSamplerThread(self.capture)
+        self.frame_sampler = FrameSamplerThread(self.capture, self.self_tuner)
         self.frame_sampler.batch_ready.connect(self.on_frame_batch)
         self.frame_sampler.failed.connect(lambda message: self.status.setText(f"Frame capture error: {message}"))
         self.frame_sampler.finished.connect(self.on_frame_sampler_finished)
