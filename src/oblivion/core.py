@@ -41,7 +41,7 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Local lexical and semantic retrieval of previous conversations",
             "Local GGUF model selection and management",
             "Automatic source-grounded memory extraction using the active local model",
-            "Constrained local generation and syntax validation of reversible UI code mods",
+            "Project-wide reversible self-editing with source inspection, dependency analysis, staged validation, and regression testing",
         ],
         "not_yet_implemented": [
             "Reflective evaluation of outcomes and autonomous self-improvement",
