@@ -34,3 +34,27 @@ def test_reasoning_blocks_are_removed_across_stream_chunks():
 def test_unclosed_reasoning_block_is_not_exposed():
     chunks = iter(["Visible", "<think>private thoughts without a closing tag"])
     assert "".join(_filter_reasoning_chunks(chunks)) == "Visible"
+
+
+
+def test_qwen3_reasoning_mode_is_not_disabled_and_private_tokens_are_filtered():
+    class FakeModel:
+        def __init__(self):
+            self.messages = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.messages = messages
+            return iter([
+                {"choices": [{"delta": {"content": "<think>private reasoning</think>Answer"}}]}
+            ])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._loaded_path = "C:/models/Qwen3-14B-Q4_K_M.gguf"
+
+    result = "".join(runtime.stream([{"role": "user", "content": "Solve this"}]))
+
+    assert fake.messages[-1]["content"] == "Solve this"
+    assert "/no_think" not in fake.messages[-1]["content"]
+    assert result == "Answer"
