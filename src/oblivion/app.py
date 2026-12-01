@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import json
+import difflib
 import os
 import sys
 import threading
@@ -18,6 +19,7 @@ from oblivion.memory import EncryptedMemory
 from oblivion.providers import ModelRouter, ProviderConfig, get_cloud_api_key
 import keyring
 from oblivion.resource_manager import ResourceManager
+from oblivion.speaker import SpeakerVerifier, SpeakerVerificationError
 from oblivion.voice import (
     DEFAULT_VOICE, DEFAULT_VOICE_STYLE, SpeechOutputThread, VoiceListener,
     available_speech_voices, voice_speed, warm_voice_engine,
@@ -347,6 +349,10 @@ class OblivionWindow(QMainWindow):
         self.pending_activity_events = []
         self.voice_enabled = False
         self.voice_followup_until = 0.0
+        self.voice_enrollment_active = False
+        self.voice_enrollment_samples = []
+        self.voice_profile = None
+        self.current_speech_text = ""
         self.chat_busy = False
         self.pending_message = None
         self.chat_queue = []
@@ -358,6 +364,12 @@ class OblivionWindow(QMainWindow):
             self.memory = EncryptedMemory()
             self.companion = Companion(self.chat_config, self.memory)
             self.self_tuner = self.companion.self_tuner
+            saved_profile = self.memory.get_secure_setting("speaker_profile")
+            if saved_profile:
+                try:
+                    self.voice_profile = json.loads(saved_profile)
+                except (TypeError, json.JSONDecodeError):
+                    self.voice_profile = None
         except Exception as exc:
             self.memory = self.companion = None
             self.memory_error = f"Encrypted memory unavailable: {type(exc).__name__}: {exc}"
@@ -427,6 +439,11 @@ class OblivionWindow(QMainWindow):
         self.send_button.clicked.connect(self.send_message)
         chat_row.addWidget(self.chat_input, 1)
         chat_row.addWidget(self.send_button)
+        self.voice_mode_button = QPushButton("Start voice")
+        self.voice_mode_button.setCheckable(True)
+        self.voice_mode_button.setObjectName("secondaryButton")
+        self.voice_mode_button.toggled.connect(self.on_voice_mode_button_toggled)
+        chat_row.addWidget(self.voice_mode_button)
         chat_layout.addLayout(chat_row)
         research_row = QHBoxLayout()
         self.research_input = QLineEdit()
@@ -470,12 +487,26 @@ class OblivionWindow(QMainWindow):
         voice_tab = QWidget()
         voice_layout = QVBoxLayout(voice_tab)
         voice_layout.setContentsMargins(12, 14, 12, 12)
-        self.voice_toggle = QCheckBox("Microphone input (wake-word listening)")
+        self.voice_toggle = QCheckBox("Live voice conversation")
         voice_default = os.getenv("OBLIVION_VOICE_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
         self.voice_toggle.setChecked(voice_default)
         self.voice_toggle.toggled.connect(self.toggle_voice)
         voice_layout.addWidget(self.voice_toggle)
         voice_layout.addWidget(self.speech_button)
+        self.voice_profile_status = QLabel(
+            "Your voice is enrolled." if self.voice_profile else "Your voice isn't enrolled yet."
+        )
+        self.voice_profile_status.setWordWrap(True)
+        self.voice_profile_status.setObjectName("mutedLabel")
+        voice_layout.addWidget(self.voice_profile_status)
+        enrollment_row = QHBoxLayout()
+        self.enroll_voice_button = QPushButton("Learn my voice")
+        self.enroll_voice_button.clicked.connect(self.start_voice_enrollment)
+        self.clear_voice_button = QPushButton("Forget voice")
+        self.clear_voice_button.clicked.connect(self.clear_voice_profile)
+        enrollment_row.addWidget(self.enroll_voice_button)
+        enrollment_row.addWidget(self.clear_voice_button)
+        voice_layout.addLayout(enrollment_row)
         voice_row = QHBoxLayout()
         voice_row.addWidget(QLabel("Oblivion's voice"))
         self.voice_choice = QComboBox()
