@@ -114,7 +114,7 @@ class ConversationStore:
                            c.created_at
                        ) AS last_message_at
                 FROM conversations AS c
-                ORDER BY c.updated_at DESC
+                ORDER BY last_message_at DESC
                 """
             ).fetchall()
 
