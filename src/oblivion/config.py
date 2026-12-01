@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 
@@ -24,6 +24,7 @@ class Settings:
     temperature: float = 0.7
     threads: int = max(2, min(8, (os.cpu_count() or 4) - 2))
     username: str = "You"
+    disabled_mods: list[str] = field(default_factory=list)
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Settings":
@@ -39,6 +40,7 @@ class Settings:
                 temperature=_bounded_float(raw.get("temperature"), 0.7, 0.0, 2.0),
                 threads=_bounded_int(raw.get("threads"), cls().threads, 1, 64),
                 username=str(raw.get("username", "You")).strip() or "You",
+                disabled_mods=_normalise_mod_paths(raw.get("disabled_mods", [])),
             )
         except (OSError, ValueError, TypeError):
             return cls()
@@ -49,6 +51,18 @@ class Settings:
         temporary = target.with_suffix(target.suffix + ".tmp")
         temporary.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
         temporary.replace(target)
+
+
+def _normalise_mod_paths(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    paths = set()
+    for item in value:
+        if isinstance(item, str):
+            path = item.strip().replace("\\", "/").strip("/")
+            if path and ".." not in path.split("/"):
+                paths.add(path)
+    return sorted(paths)
 
 
 def _bounded_int(value: object, default: int, low: int, high: int) -> int:
