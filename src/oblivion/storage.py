@@ -1,4 +1,4 @@
-""""SQLite-backed conversation persistence."""
+"""SQLite-backed conversation persistence."""
 
 from __future__ import annotations
 
