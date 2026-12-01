@@ -17,6 +17,7 @@ from oblivion.memory import EncryptedMemory
 from oblivion.providers import ModelRouter, ProviderConfig, get_cloud_api_key
 import keyring
 from oblivion.resource_manager import ResourceManager
+from oblivion.self_tuning import SelfTuner
 from oblivion.voice import (
     DEFAULT_VOICE, DEFAULT_VOICE_STYLE, SpeechOutputThread, VoiceListener,
     available_speech_voices, voice_speed, warm_voice_engine,
@@ -347,6 +348,7 @@ class OblivionWindow(QMainWindow):
         self.memory_error = ""
         try:
             self.memory = EncryptedMemory()
+            self.self_tuner = SelfTuner(self.memory)
             self.companion = Companion(self.chat_config, self.memory)
         except Exception as exc:
             self.memory = self.companion = None
@@ -356,6 +358,8 @@ class OblivionWindow(QMainWindow):
         self.normal_interval = float(os.getenv("OBLIVION_NORMAL_INTERVAL_SECONDS", "2.5"))
         self.game_interval = float(os.getenv("OBLIVION_GAME_INTERVAL_SECONDS", "2.5"))
         self.base_cooldown = float(os.getenv("OBLIVION_ANALYSIS_COOLDOWN_SECONDS", "2.5"))
+        if self.self_tuner:
+            self._apply_self_tuning()
         self.observing = False
         self.last_analysis = 0.0
         self._close_pending = False
@@ -651,6 +655,37 @@ class OblivionWindow(QMainWindow):
         self.research_button.setEnabled(True)
         if self._close_pending:
             self.close()
+
+    def _apply_self_tuning(self):
+        if not self.self_tuner:
+            return
+        settings = self.self_tuner.settings()
+        self.normal_interval = settings["normal_interval"]
+        self.game_interval = settings["game_interval"]
+        self.base_cooldown = settings["analysis_cooldown"]
+
+    def apply_self_tuning(self, key, value, reason, evidence, baseline_score):
+        """Apply one bounded runtime experiment without restarting Oblivion."""
+        if not self.self_tuner:
+            return False
+        change = self.self_tuner.propose(key, value, reason, evidence, baseline_score)
+        self._apply_self_tuning()
+        self.status.setText(
+            f"Testing {change.key}: {change.previous:g} to {change.current:g}. "
+            "I'll keep it only if measured performance improves."
+        )
+        return True
+
+    def record_self_tuning_result(self, score):
+        if not self.self_tuner:
+            return None
+        result = self.self_tuner.record_trial_sample(score)
+        self._apply_self_tuning()
+        if result is True:
+            self.status.setText("Self-optimization retained: the measured result improved.")
+        elif result is False:
+            self.status.setText("Self-optimization rolled back: no meaningful improvement.")
+        return result
 
     def update_trait(self, key, value, label):
         label.setText(str(value))
