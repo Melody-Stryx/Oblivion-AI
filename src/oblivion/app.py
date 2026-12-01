@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import QObject, QThread, Signal
@@ -54,7 +55,10 @@ class ChatWindow(QMainWindow):
         self._build_ui()
         self._refresh_conversations()
         self._new_conversation()
-        self._set_status("Choose a local GGUF model in Settings to begin.")
+        if self.settings.model_path and Path(self.settings.model_path).is_file():
+            self._set_status(f"Model ready: {Path(self.settings.model_path).name}")
+        else:
+            self._set_status("Choose or download a GGUF model in Settings to begin.")
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -134,7 +138,9 @@ class ChatWindow(QMainWindow):
             self.transcript.append(f"<b>{who}</b><br>{safe}<br>")
 
     def _choose_model(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Choose GGUF model", "", "GGUF models (*.gguf)")
+        models_dir = Path(__file__).resolve().parents[2] / "models"
+        models_dir.mkdir(parents=True, exist_ok=True)
+        path, _ = QFileDialog.getOpenFileName(self, "Choose GGUF model", str(models_dir), "GGUF models (*.gguf)")
         if not path:
             return
         self.settings.model_path = path
@@ -154,6 +160,17 @@ class ChatWindow(QMainWindow):
             if not self.model.loaded:
                 if not self.settings.model_path:
                     self._choose_model()
+                if not self.model.loaded and self.settings.model_path:
+                    model_path = Path(self.settings.model_path)
+                    if not model_path.is_file():
+                        QMessageBox.warning(self, "Model not found", f"The configured model does not exist:\\n{model_path}")
+                        self._choose_model()
+                    if self.settings.model_path and Path(self.settings.model_path).is_file():
+                        self.model.load(
+                            self.settings.model_path,
+                            context_size=self.settings.context_size,
+                            threads=self.settings.threads,
+                        )
                 if not self.model.loaded:
                     return
             self.store.add_message(self.conversation_id, "user", prompt)
