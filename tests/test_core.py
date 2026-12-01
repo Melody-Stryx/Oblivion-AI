@@ -28,6 +28,7 @@ def test_core_goals_and_experiences(tmp_path):
         "lesson", "A test experience", source="unit test", confidence=0.8
     )
     assert experience_id
+    assert core.recent_experiences()[0]["summary"] == "A test experience"
 
 
 def test_conversation_rename_does_not_change_last_message_time(tmp_path):
