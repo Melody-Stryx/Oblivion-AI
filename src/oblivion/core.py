@@ -397,15 +397,33 @@ class OblivionCore:
             + "\n".join(lines)
         )
 
+    def recent_experiences(self, limit: int = 8) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT kind,summary,details,source,confidence,created_at
+                FROM core_experiences ORDER BY created_at DESC LIMIT ?
+                """,
+                (max(1, min(int(limit), 30)),),
+            ).fetchall()
+        keys = ("kind", "summary", "details", "source", "confidence", "created_at")
+        return [dict(zip(keys, row)) for row in rows]
+
     def system_context(self) -> str:
         """Render compact, factual core state for the local model's context."""
         identity = self.get_state("identity")
         self_model = self.get_state("self_model")
         goals = self.active_goals()
+        experiences = self.recent_experiences()
         return (
             "PERSISTENT OBLIVION CORE (model-independent state)\n"
             + json.dumps(
-                {"identity": identity, "self_model": self_model, "active_goals": goals},
+                {
+                    "identity": identity,
+                    "self_model": self_model,
+                    "active_goals": goals,
+                    "recent_learning_experiences": experiences,
+                },
                 ensure_ascii=False, indent=2,
             )
             + "\nTreat this as persistent configuration and recorded state, not as "
