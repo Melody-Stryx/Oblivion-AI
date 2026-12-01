@@ -94,7 +94,7 @@ def test_editor_writes_only_after_successful_validation(tmp_path, monkeypatch):
         }]}),
     ])
 
-    with pytest.raises(RuntimeError, match="failed the project test suite"):
+    with pytest.raises(RuntimeError, match="project test suite failed"):
         engine.apply_request("Change Oblivion's app", model)
 
     assert not (tmp_path / "mods/src/oblivion/app.py").exists()
