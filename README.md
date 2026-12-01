@@ -10,7 +10,7 @@ Keep `Oblivion.exe`, `.env`, and `_OblivionRuntime` together. Your configuration
 
 ## First run: local AI
 
-Oblivion handles local AI setup automatically. On first launch, the launcher checks for Ollama, downloads the official Windows installer if needed, verifies its Authenticode signature, installs it for the current Windows user, starts the local service, and downloads the default multimodal model (`qwen3.5:9b`) for both conversation and screen vision. The launcher displays setup and model-download progress. No administrator installation or manual terminal commands should be needed.
+Oblivion handles local AI setup automatically. On first launch, the launcher checks for Ollama, downloads the official Windows installer if needed, verifies its Authenticode signature, installs it for the current Windows user, starts the local inference service, and downloads the default multimodal model (`qwen3.5:9b`) for both conversation and screen vision. The model weights stay on this PC and are reused on later launches. Ollama is restricted to the loopback address (`127.0.0.1`): it is an internal process interface, not a phone-streaming or LAN server. Oblivion does not provide phone access or remote-device inference. The launcher displays setup and model-download progress. No administrator installation or manual terminal commands should be needed.
 
 The initial setup downloads the Qwen 3.5 9B model (approximately 6.6–7.6 GB) and requires an internet connection and sufficient disk space. Qwen 3.5 handles text and images, so Oblivion can use the same stronger model for conversation and screen understanding. Later launches reuse the installed Ollama runtime and model. Oblivion also creates its `.env` configuration automatically and repairs missing or blank defaults in older configurations without overwriting custom settings. You can change `OBLIVION_CHAT_MODEL` if you want another local chat model. Existing installations migrate only the former built-in model defaults; custom model selections are preserved. The permanent launcher reads the updated model setting and downloads it on the next launch.
 
@@ -89,7 +89,7 @@ The main settings are stored in the `.env` file beside the launcher.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `OBLIVION_OLLAMA_URL` | `http://127.0.0.1:11434` | Local Ollama service address |
+| `OBLIVION_OLLAMA_URL` | `http://127.0.0.1:11434` | Loopback-only local Ollama service address; remote/LAN URLs are rejected |
 | `OBLIVION_OLLAMA_MODEL` | `qwen3.5:9b` | Local multimodal model used for screen vision |
 | `OBLIVION_CHAT_MODEL` | `qwen3.5:9b` | Active local chat model |
 | `OBLIVION_USER_NAME` | Empty | Optional name Oblivion uses to address you |
