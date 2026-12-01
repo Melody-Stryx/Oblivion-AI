@@ -266,9 +266,13 @@ class ChatConfigTests(unittest.TestCase):
         with patch.dict(os.environ, {"OBLIVION_GAME_INTERVAL_SECONDS": "6"}, clear=True):
             apply_legacy_runtime_defaults()
             self.assertEqual(os.environ["OBLIVION_GAME_INTERVAL_SECONDS"], "2.5")
-        with patch.dict(os.environ, {"OBLIVION_GAME_INTERVAL_SECONDS": "4.0"}, clear=True):
+        with patch.dict(os.environ, {
+            "OBLIVION_GAME_INTERVAL_SECONDS": "4.0",
+            "OBLIVION_ANALYSIS_COOLDOWN_SECONDS": "3.5",
+        }, clear=True):
             apply_legacy_runtime_defaults()
             self.assertEqual(os.environ["OBLIVION_GAME_INTERVAL_SECONDS"], "4.0")
+            self.assertEqual(os.environ["OBLIVION_ANALYSIS_COOLDOWN_SECONDS"], "2.5")
 
     def test_model_migration_increases_legacy_context_window(self):
         import tempfile
