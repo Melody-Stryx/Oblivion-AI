@@ -25,7 +25,7 @@ def normalize_local_ollama_url(value: str) -> str:
             or parsed.fragment
             or parsed.path not in {"", "/"}
             or (port is not None and not 1 <= port <= 65535)
-            or any(character in candidate for character in "\\r\\n\\t")
+            or any(character in candidate for character in "\r\n\t")
         ):
             return fallback
         return f"http://127.0.0.1:{port or 11434}"
