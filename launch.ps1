@@ -144,6 +144,51 @@ if ($NeedsInstall) {
     }
 }
 
+# Keep model weights in the repository's root-level models directory (never in Git).
+$ModelsPath = Join-Path $PSScriptRoot "models"
+New-Item -ItemType Directory -Force -Path $ModelsPath | Out-Null
+$ExistingModels = @(Get-ChildItem -LiteralPath $ModelsPath -Filter "*.gguf" -File -ErrorAction SilentlyContinue)
+
+if ($ExistingModels.Count -eq 0) {
+    Write-Host ""
+    Write-Host "No GGUF model was found in .\models."
+    Write-Host "Recommended for an RTX 4090: Qwen3 14B Q4_K_M (approximately 9 GB)."
+    $Choice = Read-Host "Download the recommended model now? [Y]es / [S]kip (default: Y)"
+    if ([string]::IsNullOrWhiteSpace($Choice) -or $Choice -match "^(y|yes)$") {
+        $ModelName = "Qwen3-14B-Q4_K_M.gguf"
+        $ModelPath = Join-Path $ModelsPath $ModelName
+        $PartialPath = "$ModelPath.partial"
+        $ModelUrl = "https://huggingface.co/Qwen/Qwen3-14B-GGUF/resolve/main/Qwen3-14B-Q4_K_M.gguf"
+        $ExpectedHash = "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0"
+
+        try {
+            Write-Host "Downloading Qwen3 14B. This is approximately 9 GB and may take a while..."
+            Invoke-WebRequest -Uri $ModelUrl -OutFile $PartialPath
+            $ActualHash = (Get-FileHash -LiteralPath $PartialPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($ActualHash -ne $ExpectedHash) {
+                throw "Model checksum mismatch. The incomplete or altered download will not be used."
+            }
+            Move-Item -LiteralPath $PartialPath -Destination $ModelPath -Force
+            $ExistingModels = @((Get-Item -LiteralPath $ModelPath))
+            Write-Host "Model download and SHA256 verification completed." -ForegroundColor Green
+        }
+        catch {
+            Remove-Item -LiteralPath $PartialPath -Force -ErrorAction SilentlyContinue
+            Stop-WithMessage ("Model download failed: " + $_.Exception.Message)
+        }
+    }
+}
+
+if ($ExistingModels.Count -eq 1) {
+    $SelectedModel = $ExistingModels[0].FullName
+    & $VenvPython -c "import json,pathlib,sys; p=pathlib.Path(sys.argv[1]); p.parent.mkdir(parents=True,exist_ok=True); d=json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}; d['model_path']=sys.argv[2]; t=p.with_suffix(p.suffix+'.tmp'); t.write_text(json.dumps(d,indent=2),encoding='utf-8'); t.replace(p)" (Join-Path $env:LOCALAPPDATA "Oblivion\settings.json") $SelectedModel
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage "Could not save the selected model path." }
+    Write-Host "Selected model: $SelectedModel"
+}
+elseif ($ExistingModels.Count -gt 1) {
+    Write-Host "Multiple GGUF files found in .\models. Select the model in Oblivion Settings."
+}
+
 Write-Host "Starting Oblivion..."
 & $VenvPython -m oblivion
 $AppExitCode = $LASTEXITCODE
