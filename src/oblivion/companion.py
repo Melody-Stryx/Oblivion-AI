@@ -231,9 +231,11 @@ class Companion:
         self.config = config
         self.memory = memory
         self.self_tuner = SelfTuner(memory)
-        self.self_modification = SelfModificationManager(
-            Path(__file__).resolve().parents[2], memory.directory
-        )
+        module_path = Path(__file__).resolve()
+        source_root = module_path.parents[2]
+        if not (source_root / "pyproject.toml").is_file():
+            source_root = module_path.parents[1]
+        self.self_modification = SelfModificationManager(source_root, memory.directory)
         self.pending_research_queries: list[str] = []
 
     def inspect_self(self, relative_path: str):
