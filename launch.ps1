@@ -9,49 +9,70 @@ function Stop-WithMessage([string]$Message) {
     exit 1
 }
 
-# Use the Python launcher when available, but don't assume Python 3.11 is installed.
-# Run version probes through cmd.exe so a missing runtime's stderr cannot abort this script.
+# The pinned CUDA wheel is built for CPython 3.11 on Windows x64.
 $PythonCommand = $null
 $PythonArgs = @()
-$VersionText = ""
 
 if (Get-Command py -ErrorAction SilentlyContinue) {
-    $VersionText = (& cmd.exe /d /c "py -3 --version 2>&1" | Out-String).Trim()
-    if ($VersionText -match "Python 3\.(\d+)") {
-        $MinorVersion = [int]$Matches[1]
-        if ($MinorVersion -ge 11) {
-            $PythonCommand = "py"
-            $PythonArgs = @("-3")
-        }
-    }
-}
-
-if (-not $PythonCommand -and (Get-Command python -ErrorAction SilentlyContinue)) {
-    $VersionText = (& cmd.exe /d /c "python --version 2>&1" | Out-String).Trim()
-    if ($VersionText -match "Python 3\.(\d+)") {
-        $MinorVersion = [int]$Matches[1]
-        if ($MinorVersion -ge 11) {
-            $PythonCommand = "python"
-            $PythonArgs = @()
-        }
+    $Probe = (& cmd.exe /d /c "py -3.11 --version 2>&1" | Out-String).Trim()
+    if ($Probe -match "Python 3\.11") {
+        $PythonCommand = "py"
+        $PythonArgs = @("-3.11")
     }
 }
 
 if (-not $PythonCommand) {
-    Stop-WithMessage "Python 3.11 or newer was not found. Install it from https://www.python.org/downloads/ and try again."
-}
-
-$VenvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
-if (-not (Test-Path -LiteralPath $VenvPython)) {
-    Write-Host "Creating Oblivion's virtual environment..."
-    & $PythonCommand @PythonArgs -m venv (Join-Path $PSScriptRoot ".venv")
-    if ($LASTEXITCODE -ne 0) {
-        Stop-WithMessage "Could not create the virtual environment."
+    $Python311 = Join-Path $env:LOCALAPPDATA "Programs\Python\Python311\python.exe"
+    if (Test-Path -LiteralPath $Python311) {
+        $PythonCommand = $Python311
     }
 }
 
-# Reinstall only when the dependency definition changes or the environment is incomplete.
-$DependencyStamp = Join-Path $PSScriptRoot ".venv\oblivion-dependencies.sha256"
+if (-not $PythonCommand) {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Stop-WithMessage "Python 3.11 is required for the CUDA runtime. Install Python 3.11, then run this launcher again."
+    }
+    Write-Host "Installing Python 3.11 (required by the prebuilt CUDA inference wheel)..."
+    & winget install --id Python.Python.3.11 --exact --silent --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) {
+        Stop-WithMessage "Python 3.11 installation failed. Install Python 3.11 from https://www.python.org/downloads/release/python-3119/ and retry."
+    }
+
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        $Probe = (& cmd.exe /d /c "py -3.11 --version 2>&1" | Out-String).Trim()
+        if ($Probe -match "Python 3\.11") {
+            $PythonCommand = "py"
+            $PythonArgs = @("-3.11")
+        }
+    }
+    if (-not $PythonCommand) {
+        $Python311 = Join-Path $env:LOCALAPPDATA "Programs\Python\Python311\python.exe"
+        if (Test-Path -LiteralPath $Python311) { $PythonCommand = $Python311 }
+    }
+    if (-not $PythonCommand) {
+        Stop-WithMessage "Python 3.11 was installed, but this session cannot locate it. Close this window and run Launch Oblivion.bat again."
+    }
+}
+
+$VenvPath = Join-Path $PSScriptRoot ".venv"
+$VenvPython = Join-Path $VenvPath "Scripts\python.exe"
+
+# Recreate a virtual environment made with the wrong Python version (e.g. 3.14).
+if (Test-Path -LiteralPath $VenvPython) {
+    $VenvVersion = (& $VenvPython -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>$null | Out-String).Trim()
+    if ($VenvVersion -ne "3.11") {
+        Write-Host "Replacing the existing Python $VenvVersion environment with Python 3.11..."
+        Remove-Item -LiteralPath $VenvPath -Recurse -Force
+    }
+}
+
+if (-not (Test-Path -LiteralPath $VenvPython)) {
+    Write-Host "Creating Oblivion's Python 3.11 environment..."
+    & $PythonCommand @PythonArgs -m venv $VenvPath
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage "Could not create the virtual environment." }
+}
+
+$DependencyStamp = Join-Path $VenvPath "oblivion-dependencies.sha256"
 $ProjectFile = Join-Path $PSScriptRoot "pyproject.toml"
 $CurrentHash = (Get-FileHash -LiteralPath $ProjectFile -Algorithm SHA256).Hash
 $NeedsInstall = -not (Test-Path -LiteralPath $DependencyStamp)
@@ -60,31 +81,54 @@ if (-not $NeedsInstall) {
     $SavedHash = (Get-Content -LiteralPath $DependencyStamp -Raw).Trim()
     if ($SavedHash -ne $CurrentHash) { $NeedsInstall = $true }
 }
-
 if (-not $NeedsInstall) {
     & $VenvPython -c "import PySide6, llama_cpp" *> $null
     if ($LASTEXITCODE -ne 0) { $NeedsInstall = $true }
 }
 
 if ($NeedsInstall) {
-    Write-Host "Installing Oblivion and its dependencies. This may take a few minutes..."
+    Write-Host "Installing Oblivion's application dependencies..."
     & $VenvPython -m pip install --upgrade pip
-    if ($LASTEXITCODE -ne 0) {
-        Stop-WithMessage "Could not upgrade pip. Check your internet connection and try again."
-    }
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage "Could not upgrade pip." }
 
     & $VenvPython -m pip install -e ".[dev]"
-    if ($LASTEXITCODE -ne 0) {
-        Stop-WithMessage "Dependency installation failed. The error above should identify the failing package."
-    }
+    if ($LASTEXITCODE -ne 0) { Stop-WithMessage "Oblivion application dependency installation failed." }
 
-    Set-Content -LiteralPath $DependencyStamp -Value $CurrentHash -NoNewline
+    Write-Host "Finding the prebuilt CUDA 12.8 wheel for llama.cpp..."
+    try {
+        $Headers = @{ "User-Agent" = "Oblivion-AI-Installer" }
+        $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/JamePeng/llama-cpp-python/releases/tags/v0.4.9" -Headers $Headers
+        $Wheel = $Release.assets | Where-Object {
+            $_.name -match "0\.4\.9.*cu128" -and
+            $_.name -match "cp311-cp311-win_amd64\.whl$"
+        } | Select-Object -First 1
+
+        if (-not $Wheel) {
+            throw "The v0.4.9 CUDA 12.8 CPython 3.11 Windows wheel was not found in the release."
+        }
+
+        $WheelPath = Join-Path $VenvPath $Wheel.name
+        if (-not (Test-Path -LiteralPath $WheelPath)) {
+            Write-Host "Downloading $($Wheel.name)..."
+            Invoke-WebRequest -Uri $Wheel.browser_download_url -OutFile $WheelPath
+        }
+        Write-Host "Installing the prebuilt CUDA inference engine..."
+        & $VenvPython -m pip install --force-reinstall --no-deps $WheelPath
+        if ($LASTEXITCODE -ne 0) { throw "The CUDA inference wheel could not be installed." }
+
+        & $VenvPython -c "from llama_cpp import Llama; print('llama.cpp CUDA package loaded')" 
+        if ($LASTEXITCODE -ne 0) { throw "llama.cpp could not load. Check CUDA runtime dependencies." }
+
+        Set-Content -LiteralPath $DependencyStamp -Value $CurrentHash -NoNewline
+    }
+    catch {
+        Stop-WithMessage ("Inference engine installation failed: " + $_.Exception.Message)
+    }
 }
 
 Write-Host "Starting Oblivion..."
 & $VenvPython -m oblivion
 $AppExitCode = $LASTEXITCODE
-
 if ($AppExitCode -ne 0) {
     Write-Host ""
     Write-Host "Oblivion closed with exit code $AppExitCode." -ForegroundColor Yellow
