@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 import os
 import re
 import sqlite3
@@ -80,7 +81,8 @@ class EncryptedMemory:
                     encrypted_content BLOB NOT NULL,
                     confidence REAL NOT NULL DEFAULT 0.7,
                     source TEXT NOT NULL,
-                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    expires_at TEXT
                 )
             """)
             db.execute("""
@@ -91,9 +93,14 @@ class EncryptedMemory:
                     confidence REAL NOT NULL,
                     status TEXT NOT NULL,
                     source TEXT NOT NULL,
-                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    expires_at TEXT
                 )
             """)
+            for table in ("knowledge", "beliefs"):
+                columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})").fetchall()}
+                if "expires_at" not in columns:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN expires_at TEXT")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS settings (
                     key TEXT PRIMARY KEY,
@@ -145,11 +152,18 @@ class EncryptedMemory:
             for source, encrypted, created in reversed(rows)
         ]
 
-    def remember_knowledge(self, category: str, content: str, confidence: float, source: str) -> None:
+    def remember_knowledge(self, category: str, content: str, confidence: float, source: str,
+                           expires_in_days: int | None = None) -> None:
         text = content.strip()
         if not text:
             return
         confidence = max(0.0, min(float(confidence), 1.0))
+        if expires_in_days is None and category == "hypothesis":
+            expires_in_days = 30
+        expires_at = (
+            (datetime.now(timezone.utc) + timedelta(days=max(0, int(expires_in_days)))).strftime("%Y-%m-%d %H:%M:%S")
+            if expires_in_days is not None else None
+        )
         encrypted = self.cipher.encrypt(text.encode("utf-8"))
         normalised = " ".join(text.casefold().split())
         with self._connection() as db:
@@ -161,20 +175,22 @@ class EncryptedMemory:
                 existing = " ".join(self._decrypt(existing_encrypted).casefold().split())
                 if existing == normalised:
                     db.execute(
-                        "UPDATE knowledge SET confidence=?, source=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                        (max(confidence, float(existing_confidence)), source[:80], item_id),
+                        "UPDATE knowledge SET confidence=?, source=?, updated_at=CURRENT_TIMESTAMP, expires_at=? WHERE id=?",
+                        (max(confidence, float(existing_confidence)), source[:80], expires_at, item_id),
                     )
                     return
             db.execute(
-                "INSERT INTO knowledge(category, encrypted_content, confidence, source) VALUES (?, ?, ?, ?)",
-                (category[:40], encrypted, confidence, source[:80]),
+                "INSERT INTO knowledge(category, encrypted_content, confidence, source, expires_at) VALUES (?, ?, ?, ?, ?)",
+                (category[:40], encrypted, confidence, source[:80], expires_at),
             )
 
-    def learned_knowledge(self, limit: int = 20) -> list[dict[str, str | float]]:
+    def learned_knowledge(self, limit: int = 20, include_expired: bool = False) -> list[dict[str, str | float]]:
         limit = max(1, min(int(limit), 100))
         with self._connection() as db:
             rows = db.execute(
-                "SELECT category, encrypted_content, confidence, source, updated_at FROM knowledge ORDER BY id DESC LIMIT ?",
+                "SELECT category, encrypted_content, confidence, source, updated_at, expires_at FROM knowledge "
+                + ("" if include_expired else "WHERE expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP ")
+                + "ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [
@@ -186,7 +202,7 @@ class EncryptedMemory:
 
     def remember_belief(self, domain: str, subject: str, relation: str, value: str,
                         confidence: float, evidence: str, source: str,
-                        status: str = "hypothesis") -> None:
+                        status: str = "hypothesis", expires_in_days: int | None = None) -> None:
         """Store a revisable belief while retaining its encrypted revision history."""
         parts = [str(x).strip() for x in (domain, subject, relation, value, evidence)]
         if not all(parts) or status not in {"hypothesis", "observed", "verified", "rejected"}:
@@ -198,7 +214,7 @@ class EncryptedMemory:
         history = []
         with self._connection() as db:
             previous = db.execute(
-                "SELECT encrypted_content, confidence, status, source, updated_at FROM beliefs WHERE fingerprint=?",
+                "SELECT encrypted_content, confidence, status, source, updated_at, expires_at FROM beliefs WHERE fingerprint=?",
                 (fingerprint,),
             ).fetchone()
             if previous:
@@ -220,6 +236,7 @@ class EncryptedMemory:
                         "source": previous[3],
                         "evidence": previous_payload.get("evidence", ""),
                         "updated_at": previous[4],
+                        "expires_at": previous[5],
                     })
                     history = history[-20:]
             payload = json.dumps({
@@ -228,12 +245,12 @@ class EncryptedMemory:
             }, ensure_ascii=False)
             encrypted = self.cipher.encrypt(payload.encode("utf-8"))
             db.execute(
-                """INSERT INTO beliefs(fingerprint, domain, encrypted_content, confidence, status, source)
-                   VALUES (?, ?, ?, ?, ?, ?)
+                """INSERT INTO beliefs(fingerprint, domain, encrypted_content, confidence, status, source, expires_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(fingerprint) DO UPDATE SET encrypted_content=excluded.encrypted_content,
                    confidence=excluded.confidence, status=excluded.status, source=excluded.source,
-                   updated_at=CURRENT_TIMESTAMP""",
-                (fingerprint, domain[:80], encrypted, confidence, status, source[:80]),
+                   updated_at=CURRENT_TIMESTAMP, expires_at=excluded.expires_at""",
+                (fingerprint, domain[:80], encrypted, confidence, status, source[:80], expires_at),
             )
 
     @staticmethod
@@ -293,7 +310,7 @@ class EncryptedMemory:
         ranked.sort(key=lambda pair: (pair[0], str(pair[1]["updated_at"])), reverse=True)
         return [item for _, item in ranked[:max(1, min(int(limit), 50))]]
 
-    def learned_beliefs(self, domain: str | None = None, limit: int = 40) -> list[dict[str, str | float]]:
+    def learned_beliefs(self, domain: str | None = None, limit: int = 40, include_expired: bool = False) -> list[dict[str, str | float]]:
         limit = max(1, min(int(limit), 200))
         with self._connection() as db:
             query = ("SELECT domain, encrypted_content, confidence, status, source, updated_at "
