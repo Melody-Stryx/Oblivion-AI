@@ -61,7 +61,7 @@ class SelfMaintenanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root, data, manager = self.make_manager(folder)
             target = root / "src/oblivion/obsolete.py"
-            target.write_text("OLD_IMPLEMENTATION = True\\n", encoding="utf-8")
+            target.write_text("OLD_IMPLEMENTATION = True\n", encoding="utf-8")
             def reviewer(paths):
                 return [{
                     "path": paths[0], "action": "delete", "confidence": 0.99,
@@ -78,7 +78,7 @@ class SelfMaintenanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root, _data, manager = self.make_manager(folder)
             target = root / "src/oblivion/optional_feature.py"
-            target.write_text("FEATURE_FLAG = False\\n", encoding="utf-8")
+            target.write_text("FEATURE_FLAG = False\n", encoding="utf-8")
             def reviewer(paths):
                 return [{
                     "path": paths[0], "action": "delete", "confidence": 0.99,
