@@ -202,15 +202,15 @@ class EncryptedMemory:
         limit = max(1, min(int(limit), 100))
         with self._connection() as db:
             rows = db.execute(
-                "SELECT category, encrypted_content, confidence, source, updated_at, expires_at FROM knowledge "
+                "SELECT id, category, encrypted_content, confidence, source, updated_at, expires_at FROM knowledge "
                 + ("" if include_expired else "WHERE expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP ")
                 + "ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [
-            {"category": category, "content": self._decrypt(encrypted), "confidence": confidence,
+            {"id": item_id, "category": category, "content": self._decrypt(encrypted), "confidence": confidence,
              "source": source, "updated_at": updated_at, "expires_at": expires_at}
-            for category, encrypted, confidence, source, updated_at, expires_at in rows
+            for item_id, category, encrypted, confidence, source, updated_at, expires_at in rows
         ]
 
 
@@ -357,6 +357,36 @@ class EncryptedMemory:
                 "updated_at": updated_at, "expires_at": expires_at,
             })
         return result
+
+    def update_knowledge(self, item_id: int, content: str, category: str | None = None,
+                         confidence: float | None = None, source: str | None = None) -> bool:
+        content = content.strip()
+        if not content:
+            return False
+        with self._connection() as db:
+            row = db.execute("SELECT category, confidence, source FROM knowledge WHERE id=?", (int(item_id),)).fetchone()
+            if not row:
+                return False
+            encrypted = self.cipher.encrypt(content.encode("utf-8"))
+            db.execute(
+                "UPDATE knowledge SET encrypted_content=?, category=?, confidence=?, source=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (encrypted, (category or row[0])[:40],
+                 max(0.0, min(float(confidence if confidence is not None else row[1]), 1.0)),
+                 (source or row[2])[:80], int(item_id)),
+            )
+        return True
+
+    def delete_knowledge(self, item_id: int) -> bool:
+        with self._connection() as db:
+            cursor = db.execute("DELETE FROM knowledge WHERE id=?", (int(item_id),))
+            return cursor.rowcount > 0
+
+    def delete_belief(self, domain: str, subject: str, relation: str) -> bool:
+        identity = "\x1f".join((domain.casefold(), subject.casefold(), relation.casefold()))
+        fingerprint = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        with self._connection() as db:
+            cursor = db.execute("DELETE FROM beliefs WHERE fingerprint=?", (fingerprint,))
+            return cursor.rowcount > 0
 
     def get_identity(self, default_identity: str) -> str:
         """Load Oblivion's persistent identity, seeding it once from the bundled baseline."""
