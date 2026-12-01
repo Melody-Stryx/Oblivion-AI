@@ -43,6 +43,23 @@ def migrate_builtin_model_defaults(env_path: Path) -> bool:
         cleaned.append(f"OBLIVION_MODEL_ID={DEFAULT_CHAT_MODEL}")
         os.environ["OBLIVION_MODEL_ID"] = DEFAULT_CHAT_MODEL
         changed = True
+    # Qwen3.5's multimodal M-RoPE backend cannot shift context.
+    # Migrate legacy 4K allocations to 8K while preserving larger overrides.
+    file_context = None
+    for index, line in enumerate(cleaned):
+        key, separator, value = line.partition("=")
+        if separator and key.strip() == "OBLIVION_CHAT_CONTEXT":
+            file_context = value.strip()
+            if file_context.isdigit() and int(file_context) < 8192:
+                cleaned[index] = "OBLIVION_CHAT_CONTEXT=8192"
+                changed = True
+            break
+    configured_context = os.getenv("OBLIVION_CHAT_CONTEXT", "").strip()
+    if not configured_context or (configured_context.isdigit() and int(configured_context) < 8192):
+        os.environ["OBLIVION_CHAT_CONTEXT"] = "8192"
+    if file_context is None:
+        cleaned.append("OBLIVION_CHAT_CONTEXT=8192")
+        changed = True
     if changed:
         env_path.write_text("\n".join(cleaned).rstrip() + "\n", encoding="utf-8")
     return changed
