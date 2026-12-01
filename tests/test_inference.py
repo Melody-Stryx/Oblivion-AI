@@ -69,7 +69,7 @@ def test_complete_uses_non_streaming_local_completion_and_filters_reasoning():
             self.kwargs = kwargs
             return {
                 "choices": [{
-                    "message": {"content": "<think>private</think>{\\"memories\\":[]}"}
+                    "message": {"content": '<think>private</think>{"memories":[]}'}
                 }]
             }
 
