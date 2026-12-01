@@ -87,6 +87,22 @@ class DamageFormulaTests(unittest.TestCase):
         result = analyse_sourced_profile(profile, [Source()])
         self.assertEqual(result["status"], "unverified")
 
+    def test_formula_quote_must_connect_named_variables(self):
+        class Source:
+            excerpt = "Weapon damage and fire rate are important weapon statistics."
+        profile = {
+            "formula": "weapon_damage * fire_rate",
+            "fixed_variables": {"weapon_damage": 100, "fire_rate": 2},
+            "variable_options": {},
+            "formula_evidence": [{
+                "source_index": 1,
+                "quote": "Weapon damage and fire rate are important weapon statistics.",
+            }],
+        }
+        result = analyse_sourced_profile(profile, [Source()])
+        self.assertEqual(result["status"], "unverified")
+        self.assertIn("calculation relationship", result["reason"])
+
     def test_missing_inputs_cannot_replace_an_unverified_formula(self):
         result = analyse_sourced_profile(
             {"formula": "", "missing_inputs": ["Weapon stats"]}, []
