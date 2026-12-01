@@ -50,7 +50,7 @@ def is_code_change_request(text: str) -> bool:
         r"task execution|web research|internet access|browser)\b",
         text, re.IGNORECASE,
     )
-    mod_target = re.search(r"\\b(mod|mods|override|overrides)\\b", text, re.IGNORECASE)
+    mod_target = re.search(r"\b(mod|mods|override|overrides)\b", text, re.IGNORECASE)
     return bool(action and (target or mod_target))
 
 
