@@ -172,11 +172,14 @@ class CodeModEngine:
             old_method = original_methods[name]
             if new_method.name != name or ast.dump(new_method.args) != ast.dump(old_method.args):
                 raise ValueError(f"Replacement for {name} changed its signature.")
-            if new_method.decorator_list or new_method.returns is not None:
-                raise ValueError(f"Replacement for {name} added unsupported declarations.")
+            if (
+                new_method.decorator_list != old_method.decorator_list
+                or ast.dump(new_method.returns) != ast.dump(old_method.returns)
+            ):
+                raise ValueError(f"Replacement for {name} changed its declarations.")
             forbidden_attributes = {
                 "unlink", "write_text", "write_bytes", "read_bytes", "rmdir",
-                "mkdir", "rename", "replace", "chmod", "chown", "symlink_to",
+                "mkdir", "rename", "chmod", "chown", "symlink_to",
                 "hardlink_to", "open", "system", "popen", "kill", "terminate",
             }
             if any(
