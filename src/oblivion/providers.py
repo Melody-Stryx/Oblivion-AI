@@ -2,10 +2,35 @@ from __future__ import annotations
 
 import base64
 import os
+import urllib.parse
 from dataclasses import dataclass
 
 import requests
 import keyring
+
+
+def normalize_local_ollama_url(value: str) -> str:
+    """Return a loopback-only Ollama endpoint; remote/LAN hosts are never accepted."""
+    fallback = "http://127.0.0.1:11434"
+    candidate = (value or "").strip().strip('"').strip("'")
+    try:
+        parsed = urllib.parse.urlsplit(candidate)
+        port = parsed.port
+        if (
+            parsed.scheme != "http"
+            or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+            or parsed.path not in {"", "/"}
+            or (port is not None and not 1 <= port <= 65535)
+            or any(character in candidate for character in "\\r\\n\\t")
+        ):
+            return fallback
+        return f"http://127.0.0.1:{port or 11434}"
+    except (TypeError, ValueError):
+        return fallback
 
 
 def get_cloud_api_key() -> str:
@@ -26,7 +51,7 @@ class ProviderConfig:
     @classmethod
     def from_environment(cls) -> "ProviderConfig":
         return cls(
-            ollama_url=os.getenv("OBLIVION_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/"),
+            ollama_url=normalize_local_ollama_url(os.getenv("OBLIVION_OLLAMA_URL", "http://127.0.0.1:11434")),
             ollama_model=os.getenv("OBLIVION_OLLAMA_MODEL", "").strip(),
             cloud_base_url=os.getenv("OBLIVION_CLOUD_BASE_URL", "").rstrip("/"),
             cloud_model=os.getenv("OBLIVION_CLOUD_MODEL", "").strip(),
