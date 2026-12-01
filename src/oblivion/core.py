@@ -671,13 +671,24 @@ class OblivionCore:
         return [dict(zip(keys, row)) for row in rows]
 
     def update_development_proposal(self, proposal_id: str, status: str) -> bool:
-        allowed = {"accepted", "rejected", "implemented", "verified", "reverted"}
-        if status not in allowed:
+        """Apply only human-review transitions; experiment results set verified/reverted."""
+        if status not in {"accepted", "rejected", "implemented"}:
             return False
+        transitions = {
+            "proposed": {"accepted", "rejected"},
+            "accepted": {"implemented", "rejected"},
+        }
         with self._connect() as db:
+            row = db.execute(
+                "SELECT status FROM core_development_proposals WHERE id=?",
+                (proposal_id,),
+            ).fetchone()
+            if row is None or status not in transitions.get(row[0], set()):
+                return False
             cursor = db.execute(
-                "UPDATE core_development_proposals SET status=?,updated_at=? WHERE id=?",
-                (status, self._now(), proposal_id),
+                "UPDATE core_development_proposals SET status=?,updated_at=? "
+                "WHERE id=? AND status=?",
+                (status, self._now(), proposal_id, row[0]),
             )
         return cursor.rowcount == 1
 
@@ -820,6 +831,7 @@ class OblivionCore:
         experiences = self.recent_experiences()
         reflections = self.recent_reflections()
         proposals = self.development_proposals(limit=5)
+        experiments = self.development_experiments(limit=5)
         return (
             "PERSISTENT OBLIVION CORE (model-independent state)\n"
             + json.dumps(
@@ -830,6 +842,7 @@ class OblivionCore:
                     "recent_learning_experiences": experiences,
                     "recent_response_reflections": reflections,
                     "self_development_proposals": proposals,
+                    "recent_development_experiments": experiments,
                 },
                 ensure_ascii=False, indent=2,
             )
