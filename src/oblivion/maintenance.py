@@ -23,6 +23,9 @@ class MaintenanceReport:
     stale_items_removed: tuple[str, ...]
     redundant_files_removed: tuple[str, ...]
     orphan_candidates: tuple[str, ...]
+    model_reviewed_files: tuple[str, ...]
+    model_deleted_files: tuple[str, ...]
+    model_retained_files: tuple[str, ...]
     warnings: tuple[str, ...]
 
 
@@ -181,7 +184,7 @@ class SelfMaintenanceManager:
                 continue
         return removed
 
-    def run(self) -> MaintenanceReport:
+    def run(self, decision_callback=None) -> MaintenanceReport:
         started = time.time()
         warnings: list[str] = []
         stale_removed = self._remove_stale_temporary_items(started)
@@ -202,13 +205,67 @@ class SelfMaintenanceManager:
             except Exception as exc:
                 warnings.append(f"Could not safely retire {relative}: {type(exc).__name__}: {exc}")
 
+        remaining_candidates = [
+            item for item in orphaned
+            if item not in redundant_removed and (self.root / item).is_file()
+        ]
+        reviewed: list[str] = []
+        model_deleted: list[str] = []
+        model_retained: list[str] = []
+        if decision_callback and remaining_candidates:
+            # Limit model review cost per maintenance cycle; the rest remain queued for the next pass.
+            batch = remaining_candidates[:8]
+            try:
+                decisions = decision_callback(batch)
+                by_path = {
+                    str(item.get("path", "")): item
+                    for item in decisions if isinstance(item, dict)
+                } if isinstance(decisions, list) else {}
+                for relative in batch:
+                    decision = by_path.get(relative)
+                    if not decision:
+                        continue
+                    reviewed.append(relative)
+                    action = str(decision.get("action", "retain")).casefold()
+                    confidence = float(decision.get("confidence", 0.0))
+                    future_use = str(decision.get("future_use", "uncertain")).casefold()
+                    reason = str(decision.get("reason", "")).strip()
+                    evidence = str(decision.get("evidence", "")).strip()
+                    if (action != "delete" or confidence < 0.95 or future_use != "none"
+                            or len(reason) < 40 or len(evidence) < 30):
+                        model_retained.append(relative)
+                        continue
+                    try:
+                        inspected = self.self_modification.inspect(relative)
+                        result = self.self_modification.retire_redundant_file(
+                            relative,
+                            reason=f"Model-reviewed retirement (confidence {confidence:.2f}): {reason} Evidence: {evidence}",
+                            expected_sha256=inspected.sha256,
+                        )
+                        if result.applied and result.validated:
+                            model_deleted.append(relative)
+                        else:
+                            model_retained.append(relative)
+                            warnings.append(f"Model-proposed deletion was rolled back for {relative}: {result.validation_output[:300]}")
+                    except Exception as exc:
+                        model_retained.append(relative)
+                        warnings.append(f"Model-proposed deletion was not applied for {relative}: {type(exc).__name__}: {exc}")
+            except Exception as exc:
+                warnings.append(f"Model review unavailable; no orphan candidates were deleted: {type(exc).__name__}: {exc}")
+
         report = MaintenanceReport(
             started_at=started,
             completed_at=time.time(),
             files_scanned=scanned,
             stale_items_removed=tuple(stale_removed),
             redundant_files_removed=tuple(redundant_removed),
-            orphan_candidates=tuple(item for item in orphaned if item not in redundant_removed),
+            orphan_candidates=tuple(
+                item for item in remaining_candidates
+                if item not in model_deleted
+            ),
+            model_reviewed_files=tuple(reviewed),
+            model_deleted_files=tuple(model_deleted),
+            model_retained_files=tuple(model_retained),
             warnings=tuple(warnings),
         )
         self._write_report(report)
