@@ -348,6 +348,7 @@ class OblivionWindow(QMainWindow):
         self.voice_followup_until = 0.0
         self.chat_busy = False
         self.pending_message = None
+        self.chat_queue = []
         self.analysis_retry_after = 0.0
         self.analysis_failure_count = 0
         self.last_analysis_error = ""
@@ -862,7 +863,7 @@ class OblivionWindow(QMainWindow):
     def _start_next_learning(self):
         if self.learning_thread and self.learning_thread.isRunning():
             return
-        if self.chat_busy or self.pending_message is not None or (self.analysis_thread and self.analysis_thread.isRunning()) or (self.research_thread and self.research_thread.isRunning()):
+        if (self.analysis_thread and self.analysis_thread.isRunning()) or (self.research_thread and self.research_thread.isRunning()):
             return
         if not self.learning_queue or not self.companion:
             return
@@ -948,7 +949,7 @@ class OblivionWindow(QMainWindow):
                 self.status.setText("Live voice is off.")
 
     def on_voice_transcript(self, message):
-        if not self.voice_enabled or self.chat_busy or self.pending_message is not None:
+        if not self.voice_enabled:
             return
         import re
         spoken = message.strip()
@@ -1037,7 +1038,7 @@ class OblivionWindow(QMainWindow):
 
     def send_message(self):
         message = self.chat_input.text().strip()
-        if not message or self.chat_busy or self.pending_message is not None:
+        if not message:
             return
         if not self.companion:
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(self.memory_error)}")
@@ -1045,15 +1046,13 @@ class OblivionWindow(QMainWindow):
         self.chat_input.clear()
         speaker_name = self.chat_config.user_name or "You"
         self.chat_output.append(f"<b>{self._html(speaker_name)}:</b> {self._html(message)}")
-        # Queue chat behind an in-flight model request without stopping capture.
-        # The sampler keeps collecting; analysis pauses while chat is busy.
-        if ((self.analysis_thread and self.analysis_thread.isRunning())
-                or (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())
-                or (self.research_thread and self.research_thread.isRunning())):
-            self.pending_message = message
-            self.send_button.setEnabled(False)
-            self.status.setText("Message queued. Screen capture continues while I finish the current request.")
+        self.chat_queue.append(message)
+        self._start_next_chat()
+
+    def _start_next_chat(self):
+        if self.chat_busy or not self.chat_queue or self._close_pending:
             return
+        message = self.chat_queue.pop(0)
         self._start_chat(message)
 
     def _start_chat(self, message):
@@ -1074,10 +1073,8 @@ class OblivionWindow(QMainWindow):
                 "local" if self.chat_config.local_ready else ("cloud" if self.chat_config.cloud_ready else "local")
             )
         self.chat_busy = True
-        if self.voice_listener and self.voice_listener.isRunning():
-            self.voice_listener.pause()
-        self.send_button.setEnabled(False)
-        self.chat_input.setEnabled(False)
+        self.send_button.setEnabled(True)
+        self.chat_input.setEnabled(True)
         self.status.setText(f"Thinking ({route.upper()})…")
         self.chat_thread = ChatThread(self.companion, message, route)
         self.chat_thread.completed.connect(self.on_chat_response)
@@ -1136,6 +1133,8 @@ class OblivionWindow(QMainWindow):
         if self._close_pending:
             self.close()
             return
+        if self.chat_queue:
+            self._start_next_chat()
         self._start_next_learning()
 
     def on_observation_permission_changed(self, enabled):
@@ -1241,7 +1240,7 @@ class OblivionWindow(QMainWindow):
             self._start_chat(message)
             if self.pending_message is not None or self.chat_busy:
                 return
-        if (not self.observing or self.chat_busy or self.pending_message is not None
+        if (not self.observing
                 or (self.analysis_thread and self.analysis_thread.isRunning())
                 or (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())
                 or (self.research_thread and self.research_thread.isRunning())):
@@ -1392,11 +1391,6 @@ class OblivionWindow(QMainWindow):
         if self.analysis_thread:
             self.analysis_thread.deleteLater()
             self.analysis_thread = None
-        if (self.pending_message is not None and not self._close_pending
-                and not (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())):
-            message, self.pending_message = self.pending_message, None
-            self._start_chat(message)
-            return
         if self._close_pending:
             self.close()
             return
