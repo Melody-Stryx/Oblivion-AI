@@ -166,11 +166,15 @@ class ChatWindow(QMainWindow):
                         QMessageBox.warning(self, "Model not found", f"The configured model does not exist:\\n{model_path}")
                         self._choose_model()
                     if self.settings.model_path and Path(self.settings.model_path).is_file():
-                        self.model.load(
-                            self.settings.model_path,
-                            context_size=self.settings.context_size,
-                            threads=self.settings.threads,
-                        )
+                        try:
+                            self.model.load(
+                                self.settings.model_path,
+                                context_size=self.settings.context_size,
+                                threads=self.settings.threads,
+                            )
+                        except Exception as exc:
+                            QMessageBox.critical(self, "Model loading failed", str(exc))
+                            return
                 if not self.model.loaded:
                     return
             self.store.add_message(self.conversation_id, "user", prompt)
