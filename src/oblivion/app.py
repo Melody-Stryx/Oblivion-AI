@@ -1819,13 +1819,13 @@ def _install_crash_logging() -> Path:
 def apply_legacy_runtime_defaults() -> None:
     """Upgrade only known built-in defaults while preserving explicit user tuning."""
     legacy_defaults = {
-        "OBLIVION_NORMAL_INTERVAL_SECONDS": ("2.5", "4.0"),
-        "OBLIVION_GAME_INTERVAL_SECONDS": ("6", "2.5"),
-        "OBLIVION_ANALYSIS_COOLDOWN_SECONDS": ("3.5", "2.5"),
-        "OBLIVION_MAX_IMAGE_WIDTH": ("1024", "896"),
+        "OBLIVION_NORMAL_INTERVAL_SECONDS": (("2.5",), "4.0"),
+        "OBLIVION_GAME_INTERVAL_SECONDS": (("6", "8.0"), "2.5"),
+        "OBLIVION_ANALYSIS_COOLDOWN_SECONDS": (("3.5", "5.0"), "2.5"),
+        "OBLIVION_MAX_IMAGE_WIDTH": (("1024",), "896"),
     }
-    for key, (legacy, optimized) in legacy_defaults.items():
-        if os.getenv(key) in {None, legacy}:
+    for key, (legacy_values, optimized) in legacy_defaults.items():
+        if os.getenv(key) is None or os.getenv(key) in legacy_values:
             os.environ[key] = optimized
 
 
