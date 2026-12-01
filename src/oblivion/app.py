@@ -360,9 +360,9 @@ class OblivionWindow(QMainWindow):
         self.resize(800, 900)
         self.resources = ResourceManager()
         self.config = ProviderConfig.from_environment()
-        self.local_runtime = LocalModelRuntime()
-        self.router = ModelRouter(self.config, self.local_runtime)
         self.chat_config = ChatConfig.from_environment()
+        self.local_runtime = LocalModelRuntime(model_id=self.chat_config.model_id)
+        self.router = ModelRouter(self.config, self.local_runtime)
         self.chat_thread = None
         self.analysis_thread = None
         self.frame_sampler = None
