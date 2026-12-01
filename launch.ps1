@@ -469,15 +469,25 @@ if ($LASTEXITCODE -ne 0) {
         Copy-Item -LiteralPath $HealthBase -Destination $HealthScript -Force
         $FailedMod = "src/oblivion/mod_health.py"
         $SettingsPath = Join-Path $env:LOCALAPPDATA "Oblivion\settings.json"
-        $SavedSettings = @{}
+        $SavedSettings = [pscustomobject]@{}
         if (Test-Path -LiteralPath $SettingsPath) {
-            try { $SavedSettings = Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json -AsHashtable } catch { $SavedSettings = @{} }
+            try { $SavedSettings = Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json } catch { $SavedSettings = [pscustomobject]@{} }
         }
-        if (-not $SavedSettings.ContainsKey("disabled_mods")) { $SavedSettings.disabled_mods = @() }
-        $SavedSettings.disabled_mods = @($SavedSettings.disabled_mods) + $FailedMod | Select-Object -Unique
+        $DisabledMods = @()
+        if ($null -ne $SavedSettings.disabled_mods) { $DisabledMods = @($SavedSettings.disabled_mods) }
+        $DisabledMods = @($DisabledMods + $FailedMod | Select-Object -Unique)
+        $SavedSettings | Add-Member -NotePropertyName disabled_mods -NotePropertyValue $DisabledMods -Force
         $SettingsDirectory = Split-Path -Parent $SettingsPath
         New-Item -ItemType Directory -Force -Path $SettingsDirectory | Out-Null
         $SavedSettings | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $SettingsPath -Encoding utf8
+
+        $FailureReportPath = Join-Path $env:LOCALAPPDATA "Oblivion\mod_failures.json"
+        $FailureReport = @{ failures = @{ $FailedMod = @{
+            status = "fallback_active"
+            reason = "The mod recovery bootstrap failed Python syntax validation."
+            recorded_at = (Get-Date).ToString("o")
+        } } }
+        $FailureReport | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $FailureReportPath -Encoding utf8
         Write-Host "FELL BACK TO ORIGINAL FILE: $FailedMod" -ForegroundColor Yellow
     }
 }
