@@ -350,13 +350,14 @@ class MaintenanceThread(QThread):
     completed = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, manager):
+    def __init__(self, manager, decision_callback):
         super().__init__()
         self.manager = manager
+        self.decision_callback = decision_callback
 
     def run(self):
         try:
-            self.completed.emit(self.manager.run())
+            self.completed.emit(self.manager.run(self.decision_callback))
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -621,23 +622,40 @@ class OblivionWindow(QMainWindow):
         if (self._close_pending or not self.maintenance_manager
                 or (self.maintenance_thread and self.maintenance_thread.isRunning())):
             return
-        self.maintenance_thread = MaintenanceThread(self.maintenance_manager)
+        snapshot = self.resources.snapshot()
+        busy = (
+            self.chat_busy or self.voice_enabled or snapshot.game_like
+            or snapshot.cpu_percent >= 65 or snapshot.ram_percent >= 85
+            or (snapshot.gpu_util_percent is not None and snapshot.gpu_util_percent >= 75)
+            or (self.analysis_thread and self.analysis_thread.isRunning())
+            or (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())
+        )
+        if busy:
+            QTimer.singleShot(15 * 60 * 1000, self.check_self_maintenance)
+            return
+        self.maintenance_thread = MaintenanceThread(
+            self.maintenance_manager, self.companion.assess_maintenance_candidates,
+        )
         self.maintenance_thread.completed.connect(self.on_self_maintenance_completed)
         self.maintenance_thread.failed.connect(self.on_self_maintenance_failed)
         self.maintenance_thread.finished.connect(self.on_self_maintenance_finished)
         self.maintenance_thread.start()
 
     def on_self_maintenance_completed(self, report):
-        removed = len(report.stale_items_removed) + len(report.redundant_files_removed)
+        removed = (
+            len(report.stale_items_removed) + len(report.redundant_files_removed)
+            + len(report.model_deleted_files)
+        )
         logging.info(
             "Self-maintenance completed: scanned=%s stale_removed=%s redundant_removed=%s orphan_candidates=%s warnings=%s",
             report.files_scanned, list(report.stale_items_removed),
-            list(report.redundant_files_removed), list(report.orphan_candidates),
-            list(report.warnings),
+            list(report.redundant_files_removed), list(report.model_reviewed_files),
+            list(report.model_deleted_files), list(report.model_retained_files),
+            list(report.orphan_candidates), list(report.warnings),
         )
         if removed:
             self.status.setText(
-                f"Housekeeping complete. Removed {removed} obsolete temporary or proven duplicate files."
+                f"Housekeeping complete. Removed {removed} obsolete or redundant files."
             )
 
     def on_self_maintenance_failed(self, message):
