@@ -139,3 +139,105 @@ def test_inferred_memory_confidence_is_capped(tmp_path):
     )
     invalid = next(item for item in core.active_memories() if item["content"] == "Invalid confidence")
     assert invalid["confidence"] == 0.0
+
+
+
+def test_explicit_feedback_records_linked_response_reflection(tmp_path):
+    path = tmp_path / "oblivion.db"
+    store = ConversationStore(path)
+    core = OblivionCore(path)
+    conversation_id = store.create_conversation("Build advice")
+    assistant_id = store.add_message(
+        conversation_id, "assistant", "Use Hero A because its passive extends burns."
+    )
+    user_text = "That is incorrect. Hero A does not extend burns; Hero B does."
+    user_id = store.add_message(conversation_id, "user", user_text)
+    model = FakeExtractor(json.dumps({
+        "reflection": {
+            "outcome": "correction",
+            "lesson": "Verify the exact passive effect before recommending a hero.",
+            "feedback_quote": "Hero A does not extend burns; Hero B does.",
+            "confidence": 0.96,
+        }
+    }))
+
+    assert MemoryLearner().reflect_on_previous_exchange(
+        model=model, core=core, store=store,
+        conversation_id=conversation_id, message_id=user_id, user_text=user_text,
+    )
+    reflection = core.recent_reflections()[0]
+    assert reflection["outcome"] == "correction"
+    assert reflection["assistant_message_id"] == assistant_id
+    assert reflection["user_message_id"] == user_id
+    assert reflection["feedback_quote"] == "Hero A does not extend burns; Hero B does."
+    assert "Verify the exact passive effect" in reflection["lesson"]
+    assert core.recent_experiences()[0]["kind"] == "response_reflection"
+    assert not MemoryLearner().reflect_on_previous_exchange(
+        model=model, core=core, store=store,
+        conversation_id=conversation_id, message_id=user_id, user_text=user_text,
+    )
+
+
+def test_explicit_confirmation_is_recorded_but_ambiguous_thanks_is_not(tmp_path):
+    path = tmp_path / "oblivion.db"
+    store = ConversationStore(path)
+    core = OblivionCore(path)
+    conversation_id = store.create_conversation("Confirmation")
+    store.add_message(conversation_id, "assistant", "The calculation is 42.")
+    confirmed_text = "I checked it independently. 42 is correct."
+    confirmed_id = store.add_message(conversation_id, "user", confirmed_text)
+    confirmed_model = FakeExtractor(json.dumps({
+        "reflection": {
+            "outcome": "confirmed",
+            "lesson": "The calculation method produced the independently verified result.",
+            "feedback_quote": "42 is correct.",
+            "confidence": 0.94,
+        }
+    }))
+    assert MemoryLearner().reflect_on_previous_exchange(
+        model=confirmed_model, core=core, store=store,
+        conversation_id=conversation_id, message_id=confirmed_id,
+        user_text=confirmed_text,
+    )
+    assert core.recent_reflections()[0]["outcome"] == "confirmed"
+
+    store.add_message(conversation_id, "assistant", "Here is the revised explanation.")
+    thanks_text = "Thanks."
+    thanks_id = store.add_message(conversation_id, "user", thanks_text)
+    ambiguous_model = FakeExtractor(json.dumps({
+        "reflection": {
+            "outcome": "confirmed",
+            "lesson": "The answer was useful.",
+            "feedback_quote": "Thanks.",
+            "confidence": 0.99,
+        }
+    }))
+    assert not MemoryLearner().reflect_on_previous_exchange(
+        model=ambiguous_model, core=core, store=store,
+        conversation_id=conversation_id, message_id=thanks_id, user_text=thanks_text,
+    )
+    assert len(core.recent_reflections()) == 1
+
+
+def test_reflection_rejects_non_verbatim_feedback_and_keeps_old_history(tmp_path):
+    path = tmp_path / "oblivion.db"
+    store = ConversationStore(path)
+    core = OblivionCore(path)
+    conversation_id = store.create_conversation("Evidence")
+    assistant_id = store.add_message(conversation_id, "assistant", "An answer.")
+    user_text = "No, that source says the opposite."
+    user_id = store.add_message(conversation_id, "user", user_text)
+    model = FakeExtractor(json.dumps({
+        "reflection": {
+            "outcome": "correction",
+            "lesson": "Check the cited source.",
+            "feedback_quote": "The source disagrees with that.",
+            "confidence": 0.9,
+        }
+    }))
+    assert not MemoryLearner().reflect_on_previous_exchange(
+        model=model, core=core, store=store,
+        conversation_id=conversation_id, message_id=user_id, user_text=user_text,
+    )
+    assert core.recent_reflections() == []
+    assert store.message_by_id(assistant_id)["content"] == "An answer."
