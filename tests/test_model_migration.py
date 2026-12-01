@@ -34,7 +34,7 @@ class ModelMigrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             env_path = Path(folder) / ".env"
             env_path.write_text(
-                "OBLIVION_MODEL_ID=custom/local-model\nCUSTOM_SETTING=keep-me\n",
+                "OBLIVION_MODEL_ID=custom/local-model\nOBLIVION_CHAT_CONTEXT=8192\nCUSTOM_SETTING=keep-me\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"OBLIVION_MODEL_ID": "custom/local-model"}, clear=True):
