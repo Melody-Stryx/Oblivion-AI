@@ -125,7 +125,7 @@ class ConversationStore:
             ).fetchone()
         return row[0] if row else None
 
-    def add_message(self, conversation_id: str, role: str, content: str) -> None:
+    def add_message(self, conversation_id: str, role: str, content: str) -> int:
         if role not in {"system", "user", "assistant"}:
             raise ValueError(f"Unsupported message role: {role}")
         now = self._now()
@@ -138,6 +138,38 @@ class ConversationStore:
                 "UPDATE conversations SET updated_at=? WHERE id=?",
                 (now, conversation_id),
             )
+            message_id = int(db.execute("SELECT last_insert_rowid()").fetchone()[0])
+        return message_id
+
+    def message_by_id(self, message_id: int) -> dict[str, str] | None:
+        with self._connect() as db:
+            row = db.execute(
+                """
+                SELECT conversation_id,role,content,created_at
+                FROM messages WHERE id=?
+                """,
+                (int(message_id),),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "conversation_id": row[0], "role": row[1],
+            "content": row[2], "created_at": row[3],
+        }
+
+    def messages_with_ids(self, conversation_id: str) -> list[dict[str, str | int]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT id,role,content,created_at FROM messages
+                WHERE conversation_id=? ORDER BY id
+                """,
+                (conversation_id,),
+            ).fetchall()
+        return [
+            {"id": message_id, "role": role, "content": content, "created_at": created_at}
+            for message_id, role, content, created_at in rows
+        ]
 
     def messages(self, conversation_id: str) -> list[dict[str, str]]:
         with self._connect() as db:
