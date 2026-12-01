@@ -204,9 +204,10 @@ class EmbeddedInferenceTests(unittest.TestCase):
             with mock.patch.dict(sys.modules, {
                 "llama_cpp": llama_module,
                 "llama_cpp.llama_multimodal": multimodal,
-            }), mock.patch.dict("os.environ", {"OBLIVION_GPU_LAYERS": "auto"}):
+            }), mock.patch.dict("os.environ", {"OBLIVION_GPU_LAYERS": "auto", "OBLIVION_CPU_THREADS": "128"}):
                 runtime._load()
             self.assertEqual(calls[0]["n_gpu_layers"], -1)
+            self.assertEqual(calls[0]["n_threads"], 64)
             self.assertTrue(runtime.loaded)
             runtime.close()
 
