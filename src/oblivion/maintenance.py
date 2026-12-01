@@ -179,7 +179,11 @@ class SelfMaintenanceManager:
                     shutil.rmtree(path)
                 else:
                     path.unlink()
-                removed.append(path.relative_to(self.root).as_posix())
+                try:
+                    relative = path.relative_to(self.root).as_posix()
+                except ValueError:
+                    relative = path.relative_to(self.install_root).as_posix()
+                removed.append(relative)
             except OSError:
                 continue
         return removed
