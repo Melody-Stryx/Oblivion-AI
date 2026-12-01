@@ -472,12 +472,22 @@ class CodeModEngine:
 
             env = os.environ.copy()
             env["PYTHONPATH"] = str(workspace / "src") + os.pathsep + env.get("PYTHONPATH", "")
+            isolated_home = Path(temporary) / "home"
+            isolated_temp = Path(temporary) / "temp"
             env["LOCALAPPDATA"] = str(Path(temporary) / "localappdata")
             env["APPDATA"] = str(Path(temporary) / "appdata")
-            env["HOME"] = str(Path(temporary) / "home")
-            Path(env["LOCALAPPDATA"]).mkdir(parents=True, exist_ok=True)
-            Path(env["APPDATA"]).mkdir(parents=True, exist_ok=True)
-            Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
+            env["HOME"] = str(isolated_home)
+            env["USERPROFILE"] = str(isolated_home)
+            env["TEMP"] = str(isolated_temp)
+            env["TMP"] = str(isolated_temp)
+            env["XDG_DATA_HOME"] = str(Path(temporary) / "xdg-data")
+            env["XDG_CONFIG_HOME"] = str(Path(temporary) / "xdg-config")
+            env["XDG_CACHE_HOME"] = str(Path(temporary) / "xdg-cache")
+            for key in (
+                "LOCALAPPDATA", "APPDATA", "HOME", "TEMP", "XDG_DATA_HOME",
+                "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
+            ):
+                Path(env[key]).mkdir(parents=True, exist_ok=True)
 
             try:
                 result = subprocess.run(
