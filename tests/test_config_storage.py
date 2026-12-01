@@ -23,8 +23,10 @@ def test_conversation_persistence_and_order(tmp_path):
     conversation_id = store.create_conversation()
     store.add_message(conversation_id, "user", "Hello")
     store.add_message(conversation_id, "assistant", "Hi")
-    assert store.messages(conversation_id) == [
-        {"role": "user", "content": "Hello"},
-        {"role": "assistant", "content": "Hi"},
+    messages = store.messages(conversation_id)
+    assert [(message["role"], message["content"]) for message in messages] == [
+        ("user", "Hello"),
+        ("assistant", "Hi"),
     ]
+    assert all(message["created_at"] for message in messages)
     assert store.list_conversations()[0][0] == conversation_id
