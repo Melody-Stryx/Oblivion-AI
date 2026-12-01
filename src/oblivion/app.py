@@ -386,10 +386,10 @@ class ChatWindow(QMainWindow):
             body = body_match.group(1) if body_match else html.escape(str(message["content"]))
             header = html.escape(f"[{timestamp}] {who}:")
             blocks.append(
-                '<div style="margin-bottom: 22px;">'
-                f'<p style="margin: 0 0 10px 0;"><b>{header}</b></p>'
+                '<div style="margin-bottom: 0px;">'
+                f'<p style="margin: 0 0 4px 0;"><b>{header}</b></p>'
                 f'{body}'
-                '</div><br><br>'
+                '</div><br>'
             )
         self.transcript.setHtml(
             '<html><body style="white-space: normal;">'
