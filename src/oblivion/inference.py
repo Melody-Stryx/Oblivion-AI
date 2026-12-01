@@ -116,6 +116,34 @@ class LocalModel:
 
             yield from _filter_reasoning_chunks(text_chunks())
 
+    def complete(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        max_tokens: int = 512,
+        temperature: float = 0.1,
+    ) -> str:
+        """Run a bounded, non-streaming local completion for internal tasks."""
+        if self._model is None:
+            raise ModelNotConfiguredError("No model is loaded.")
+        with self._lock:
+            response = self._model.create_chat_completion(
+                messages=[dict(message) for message in messages],
+                max_tokens=max(64, min(2048, int(max_tokens))),
+                temperature=max(0.0, min(1.0, float(temperature))),
+                stream=False,
+            )
+        choices = response.get("choices", [])
+        if not choices:
+            return ""
+        content = choices[0].get("message", {}).get("content", "")
+        if isinstance(content, list):
+            content = "".join(
+                part.get("text", "") if isinstance(part, dict) else str(part)
+                for part in content
+            )
+        return "".join(_filter_reasoning_chunks(iter([str(content or "")]))).strip()
+
     def close(self) -> None:
         with self._lock:
             model, self._model = self._model, None
