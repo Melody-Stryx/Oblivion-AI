@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from oblivion.config import Settings
+from oblivion.code_mods import CodeModEngine, is_ui_change_request
 from oblivion.core import OblivionCore
 from oblivion.inference import LocalModel, ModelNotConfiguredError
 from oblivion.learning import MemoryLearner
@@ -54,6 +55,32 @@ class GenerationWorker(QObject):
 
     def run(self) -> None:
         try:
+            latest_user = next(
+                (str(item.get("content", "")) for item in reversed(self.messages)
+                 if item.get("role") == "user"),
+                "",
+            )
+            if is_ui_change_request(latest_user):
+                try:
+                    result = CodeModEngine().apply_ui_request(latest_user, self.model)
+                    self.messages.append({
+                        "role": "system",
+                        "content": (
+                            "A UI code modification was successfully written and syntax-validated. "
+                            "Do not claim it is active until restart. Exact result: "
+                            + str({"file": result["file"], "methods": result["methods"],
+                                   "mod_path": str(result["mod_path"])})
+                        ),
+                    })
+                except Exception as exc:
+                    self.messages.append({
+                        "role": "system",
+                        "content": (
+                            "The requested UI code modification FAILED and no new mod was applied. "
+                            "Be transparent and report this exact failure: "
+                            + f"{type(exc).__name__}: {exc}"
+                        ),
+                    })
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
                 temperature=self.settings.temperature, cancel=self.cancel,
