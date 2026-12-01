@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 
-_FENCE = re.compile(r"^\\s*(`{3,}|~{3,})(.*)$")
+_FENCE = re.compile(r"^\s*(\`{3,}|~{3,})(.*)$")
 
 
 class OutputSanitizer:
@@ -21,12 +21,12 @@ class OutputSanitizer:
     def feed(self, chunk: str) -> str:
         self._pending += chunk
         output: list[str] = []
-        while "\\n" in self._pending:
-            line, self._pending = self._pending.split("\\n", 1)
-            output.append(self._process_line(line + "\\n", complete=True))
+        while "\n" in self._pending:
+            line, self._pending = self._pending.split("\n", 1)
+            output.append(self._process_line(line + "\n", complete=True))
 
         if self._pending:
-            possible_ticks = re.fullmatch(r"[ \\t]*(`{1,2}|~{1,2})", self._pending)
+            possible_ticks = re.fullmatch(r"[ \t]*(\`{1,2}|~{1,2})", self._pending)
             possible_closer = (
                 self._fence_char
                 and self._line_start
@@ -53,7 +53,7 @@ class OutputSanitizer:
                 if not self._fence_char:
                     self._fence_char, self._fence_length = char, length
                     self._inline_ticks = 0
-                    self._line_start = line.endswith("\\n") or line.endswith("\\r")
+                    self._line_start = line.endswith("\n") or line.endswith("\r")
                     return line
                 if (
                     char == self._fence_char
@@ -62,7 +62,7 @@ class OutputSanitizer:
                 ):
                     self._fence_char, self._fence_length = "", 0
                     self._inline_ticks = 0
-                    self._line_start = line.endswith("\\n") or line.endswith("\\r")
+                    self._line_start = line.endswith("\n") or line.endswith("\r")
                     return line
 
         if self._fence_char:
@@ -72,9 +72,9 @@ class OutputSanitizer:
             index = 0
             while index < len(line):
                 char = line[index]
-                if char == "`":
+                if char == "\`":
                     end = index
-                    while end < len(line) and line[end] == "`":
+                    while end < len(line) and line[end] == "\`":
                         end += 1
                     run = end - index
                     if self._inline_ticks == 0:
@@ -84,11 +84,11 @@ class OutputSanitizer:
                     output.append(line[index:end])
                     index = end
                     continue
-                output.append("-" if char == "\\u2014" and self._inline_ticks == 0 else char)
+                output.append("-" if char == "\u2014" and self._inline_ticks == 0 else char)
                 index += 1
             result = "".join(output)
 
-        self._line_start = line.endswith("\\n") or line.endswith("\\r")
+        self._line_start = line.endswith("\n") or line.endswith("\r")
         return result
 
 
