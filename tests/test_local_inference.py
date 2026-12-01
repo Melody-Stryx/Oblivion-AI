@@ -211,7 +211,7 @@ class EmbeddedInferenceTests(unittest.TestCase):
             self.assertTrue(runtime.loaded)
             runtime.close()
 
-    def test_gpu_handler_initialization_failure_falls_back_to_cpu(self):
+    def test_gpu_handler_failure_falls_back_to_cpu_after_partial_attempts(self):
         with tempfile.TemporaryDirectory() as folder:
             runtime = LocalModelRuntime(model_directory=folder)
             model_file = Path(folder) / "model.gguf"
@@ -235,6 +235,8 @@ class EmbeddedInferenceTests(unittest.TestCase):
             class Llama:
                 def __init__(self, **kwargs):
                     calls.append(kwargs)
+                    if kwargs["n_gpu_layers"] > 0:
+                        raise RuntimeError("Insufficient GPU memory")
                 def close(self):
                     pass
 
@@ -247,8 +249,48 @@ class EmbeddedInferenceTests(unittest.TestCase):
                 "llama_cpp.llama_multimodal": multimodal,
             }), mock.patch.dict("os.environ", {"OBLIVION_GPU_LAYERS": "auto"}):
                 runtime._load()
+            self.assertEqual(handlers, [True, False, False, False, False])
+            self.assertEqual([call["n_gpu_layers"] for call in calls], [24, 16, 8, 0])
+            runtime.close()
+
+    def test_auto_gpu_offload_reduces_layers_when_full_offload_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = LocalModelRuntime(model_directory=folder)
+            model_file = Path(folder) / "model.gguf"
+            vision_file = Path(folder) / "vision.gguf"
+            model_file.write_bytes(b"model")
+            vision_file.write_bytes(b"vision")
+            runtime.model_path = model_file
+            runtime.vision_path = vision_file
+            runtime._download_model_files = lambda: None
+            calls = []
+            handlers = []
+
+            class Handler:
+                def __init__(self, **kwargs):
+                    handlers.append(kwargs["use_gpu"])
+                def close(self):
+                    pass
+
+            class Llama:
+                def __init__(self, **kwargs):
+                    calls.append(kwargs["n_gpu_layers"])
+                    if kwargs["n_gpu_layers"] == -1:
+                        raise RuntimeError("Full model does not fit in VRAM")
+                def close(self):
+                    pass
+
+            llama_module = types.ModuleType("llama_cpp")
+            llama_module.Llama = Llama
+            multimodal = types.ModuleType("llama_cpp.llama_multimodal")
+            multimodal.Qwen35ChatHandler = Handler
+            with mock.patch.dict(sys.modules, {
+                "llama_cpp": llama_module,
+                "llama_cpp.llama_multimodal": multimodal,
+            }), mock.patch.dict("os.environ", {"OBLIVION_GPU_LAYERS": "auto"}):
+                runtime._load()
+            self.assertEqual(calls, [-1, 24])
             self.assertEqual(handlers, [True, False])
-            self.assertEqual(calls[0]["n_gpu_layers"], 0)
             runtime.close()
 
     def test_bundled_engine_exposes_qwen35_multimodal_handler(self):
