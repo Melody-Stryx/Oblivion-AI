@@ -33,7 +33,7 @@ _PROTECTED_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".sqlite", ".db", ".gguf"
 def is_code_change_request(text: str) -> bool:
     """Recognise explicit requests to change Oblivion or its project."""
     action = re.search(
-        r"\b(change|modify|update|redesign|add|remove|move|resize|make|"
+        r"\b(change|modify|update|redesign|add|remove|delete|drop|move|resize|make|"
         r"put|place|replace|rework|simplify|implement|build|create|fix|"
         r"rewrite|refactor|extend|improve|integrate|support|enable|expand|"
         r"enhance|upgrade|teach|equip|give|allow)\b",
@@ -41,7 +41,8 @@ def is_code_change_request(text: str) -> bool:
     )
     target = re.search(
         r"\b(oblivion|yourself|your own|self[- ]?edit|code editor|codebase|"
-        r"project|application|app|module|system|architecture|inference|"
+        r"project|application|app|module|file|source|script|class|function|method|"
+        r"package|dependency|config|configuration|system|architecture|inference|"
         r"memory|storage|database|settings|launcher|updater|worker|"
         r"capability|feature|functionality|test suite|tests|ui|interface|"
         r"window|button|panel|toolbar|sidebar|transcript|composer|layout|"
