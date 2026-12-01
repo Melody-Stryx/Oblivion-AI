@@ -463,7 +463,7 @@ New-Item -ItemType Directory -Force -Path $ModelsPath | Out-Null
 # overrides are disabled and their clean upstream files are restored. The mod
 # sources remain available for Oblivion to inspect and repair.
 Write-Host "Checking local mods..."
-& $VenvPython (Join-Path $PSScriptRoot "src\\oblivion\\mod_health.py")
+& $VenvPython (Join-Path $PSScriptRoot "src\oblivion\mod_health.py")
 if ($LASTEXITCODE -ne 0) {
     Write-Host "The mod health check could not complete. Continuing with the current installation." -ForegroundColor Yellow
 }
