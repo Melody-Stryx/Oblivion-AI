@@ -14,6 +14,7 @@ def test_core_identity_and_self_model_persist(tmp_path):
     assert reopened.get_state("identity")["purpose"] == "A continuing partnership."
     capabilities = reopened.get_state("self_model")["implemented_capabilities"]
     assert "Local language-model inference" in capabilities
+    assert "Constrained local generation and syntax validation of reversible UI code mods" in capabilities
     assert "Automatic source-grounded memory extraction using the active local model" in capabilities
     assert "Evidence-grounded reflection on explicit user feedback about prior responses" in capabilities
     assert "Human-reviewed baseline, observation, and evidence-backed evaluation of self-development experiments" in capabilities
