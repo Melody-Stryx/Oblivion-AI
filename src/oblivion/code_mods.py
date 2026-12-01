@@ -400,6 +400,29 @@ class CodeModEngine:
             elif relative.suffix.lower() == ".toml":
                 tomllib.loads(content)
 
+        powershell_files = [path for path in changes if path.suffix.lower() == ".ps1"]
+        powershell = shutil.which("pwsh") or shutil.which("powershell")
+        if powershell_files and powershell:
+            for relative in powershell_files:
+                candidate = (self.project_root / relative)
+                escaped = str(candidate).replace("'", "''")
+                command = (
+                    "$tokens=$null; $errors=$null; "
+                    f"[System.Management.Automation.Language.Parser]::ParseFile('{escaped}',"
+                    "[ref]$tokens,[ref]$errors) | Out-Null; "
+                    "if ($errors.Count -gt 0) { "
+                    "$errors | ForEach-Object { Write-Output $_.Message }; exit 1 }"
+                )
+                parsed = subprocess.run(
+                    [powershell, "-NoProfile", "-NonInteractive", "-Command", command],
+                    capture_output=True, text=True, timeout=30, check=False,
+                )
+                if parsed.returncode != 0:
+                    raise SyntaxError(
+                        f"PowerShell syntax validation failed for {relative}: "
+                        + (parsed.stdout + parsed.stderr)[-4000:]
+                    )
+
         with tempfile.TemporaryDirectory(prefix="oblivion-code-check-") as temporary:
             workspace = Path(temporary) / "project"
             ignored = shutil.ignore_patterns(
