@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import json
+import re
 import difflib
 import os
 import sys
@@ -500,7 +501,7 @@ class OblivionWindow(QMainWindow):
         voice_tab = QWidget()
         voice_layout = QVBoxLayout(voice_tab)
         voice_layout.setContentsMargins(12, 14, 12, 12)
-        self.voice_toggle = QCheckBox("Live voice conversation")
+        self.voice_toggle = QCheckBox("Live voice conversation (your enrolled voice only)")
         voice_default = os.getenv("OBLIVION_VOICE_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
         self.voice_toggle.setChecked(voice_default)
         self.voice_toggle.toggled.connect(self.toggle_voice)
@@ -1103,6 +1104,11 @@ class OblivionWindow(QMainWindow):
             # A different recognised voice utterance is a barge-in: stop playback immediately.
             self.speech_queue.clear()
             self.speech_thread.stop()
+        if self.chat_busy and self.chat_thread and self.chat_thread.isRunning():
+            self.chat_queue.clear()
+            if self.chat_stream_started:
+                self.chat_output.insertPlainText(" [interrupted]")
+            self.chat_thread.cancel()
         draft = self.chat_input.text()
         self.chat_input.setText(spoken)
         self.send_message()
