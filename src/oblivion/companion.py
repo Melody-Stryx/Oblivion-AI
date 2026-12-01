@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import threading
 from pathlib import Path
 from dataclasses import dataclass
+from typing import Callable
 
 import requests
 from langdetect import detect_langs, LangDetectException
@@ -305,7 +308,12 @@ class Companion:
             ))
         return "\n\n".join(sections) if sections else "No long-term memory is sufficiently relevant to the active context. Do not fill the gap with unrelated memories."
 
-    def respond(self, user_text: str, route: str = "local", *, screen_observation: str | None = None) -> tuple[str, str]:
+    def respond(
+        self, user_text: str, route: str = "local", *,
+        screen_observation: str | None = None,
+        on_delta: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> tuple[str, str]:
         text = user_text.strip()
         if not text:
             raise ValueError("Message is empty.")
@@ -483,7 +491,7 @@ class Companion:
                 local_payload = {
                     "model": self.config.ollama_model,
                     "messages": messages,
-                    "stream": False,
+                    "stream": bool(on_delta),
                     "keep_alive": os.getenv("OBLIVION_MODEL_KEEP_ALIVE", "15m"),
                     "options": {
                         "num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
@@ -495,17 +503,39 @@ class Companion:
                 response = requests.post(
                     f"{self.config.ollama_url}/api/chat",
                     json=local_payload,
+                    stream=bool(on_delta),
                     timeout=(4, max(30.0, float(os.getenv("OBLIVION_CHAT_TIMEOUT_SECONDS", "120")))),
                 )
                 response.raise_for_status()
-                data = response.json()
-                answer = data.get("message", {}).get("content", "").strip()
+                if on_delta:
+                    parts = []
+                    for line in response.iter_lines(decode_unicode=True):
+                        if cancel_event and cancel_event.is_set():
+                            response.close()
+                            raise InterruptedError("Voice turn interrupted by the user.")
+                        if not line:
+                            continue
+                        try:
+                            event = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        token = event.get("message", {}).get("content", "")
+                        if token:
+                            parts.append(token)
+                            on_delta(token)
+                        if event.get("done"):
+                            break
+                    answer = "".join(parts).strip()
+                else:
+                    data = response.json()
+                    answer = data.get("message", {}).get("content", "").strip()
                 if not answer:
                     # Some thinking-capable models can spend the whole generation
                     # budget reasoning without producing a user-facing message.
                     # Retry once with thinking disabled before treating it as failure.
                     retry_payload = dict(local_payload)
                     retry_payload["think"] = False
+                    retry_payload["stream"] = False
                     retry_payload["options"] = dict(local_payload["options"])
                     retry_payload["options"]["num_predict"] = max(
                         256, int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "512"))
@@ -526,6 +556,8 @@ class Companion:
                         raise requests.RequestException("Ollama returned an empty response after retry.")
                 actual_route = "local"
             except requests.RequestException:
+                if on_delta and "parts" in locals() and parts:
+                    raise
                 if not self.config.cloud_ready:
                     raise
                 endpoint = self.config.cloud_url
@@ -556,6 +588,8 @@ class Companion:
         else:
             raise ValueError(f"Unknown chat route: {route}")
 
+        if cancel_event and cancel_event.is_set():
+            raise InterruptedError("Voice turn interrupted by the user.")
         if not answer:
             raise RuntimeError("The model returned an empty response.")
         answer = repair_conversational_response(text, answer)
