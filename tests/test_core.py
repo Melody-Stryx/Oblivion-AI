@@ -1,0 +1,52 @@
+from oblivion.core import OblivionCore
+from oblivion.storage import ConversationStore
+
+
+def test_core_identity_and_self_model_persist(tmp_path):
+    path = tmp_path / "oblivion.db"
+    core = OblivionCore(path)
+    identity = core.get_state("identity")
+    assert identity["name"] == "Oblivion"
+    identity["purpose"] = "A continuing partnership."
+    core.set_state("identity", identity)
+
+    reopened = OblivionCore(path)
+    assert reopened.get_state("identity")["purpose"] == "A continuing partnership."
+    assert "Local language-model inference" in reopened.get_state("self_model")[
+        "implemented_capabilities"
+    ]
+
+
+def test_core_goals_and_experiences(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    goal_id = core.add_goal("Build continuity", "Establish persistent identity and memory.")
+    assert core.active_goals()[0]["id"] == goal_id
+    core.update_goal(goal_id, status="completed")
+    assert core.active_goals() == []
+
+    experience_id = core.record_experience(
+        "lesson", "A test experience", source="unit test", confidence=0.8
+    )
+    assert experience_id
+
+
+def test_conversation_rename_does_not_change_last_message_time(tmp_path):
+    store = ConversationStore(tmp_path / "chat.db")
+    conversation_id = store.create_conversation("New conversation")
+    store.add_message(conversation_id, "user", "First message")
+    before = store.list_conversations()[0][2]
+    store.rename_conversation(conversation_id, "A named conversation")
+    after_id, title, after = store.list_conversations()[0]
+    assert after_id == conversation_id
+    assert title == "A named conversation"
+    assert after == before
+
+
+def test_conversation_list_timestamp_tracks_latest_message(tmp_path):
+    store = ConversationStore(tmp_path / "chat.db")
+    first = store.create_conversation("First")
+    second = store.create_conversation("Second")
+    store.add_message(first, "user", "A message")
+    rows = store.list_conversations()
+    assert rows[0][0] == first
+    assert rows[0][2] == store.messages(first)[0]["created_at"]
