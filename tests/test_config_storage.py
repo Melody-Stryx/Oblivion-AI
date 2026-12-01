@@ -18,6 +18,17 @@ def test_settings_round_trip_and_bounds(tmp_path):
     assert loaded.threads == 1
 
 
+def test_disabled_mods_round_trip_and_normalise(tmp_path):
+    path = tmp_path / "settings.json"
+    settings = Settings(disabled_mods=["src\\\\oblivion\\\\app.py", "mods/../escape.py", "src/oblivion/app.py"])
+    settings.save(path)
+    loaded = Settings.load(path)
+    assert loaded.disabled_mods == ["src/oblivion/app.py"]
+
+    path.write_text(json.dumps({"disabled_mods": "not-a-list"}), encoding="utf-8")
+    assert Settings.load(path).disabled_mods == []
+
+
 def test_conversation_persistence_and_order(tmp_path):
     store = ConversationStore(tmp_path / "chat.db")
     conversation_id = store.create_conversation()
