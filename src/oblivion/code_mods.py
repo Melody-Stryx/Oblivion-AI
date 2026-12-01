@@ -267,7 +267,7 @@ class CodeModEngine:
             "explicit request. You may edit any application module, tests, configuration, "
             "documentation, or launcher file when technically necessary. Do not confine "
             "yourself to UI code. Prefer the smallest coherent set, but do not omit required "
-            "cross-module changes or tests. You may add new project files. Do not delete files. "
+            "cross-module changes or tests. You may add or remove project files when required. "
             "Return JSON only: {\"files\":[{\"path\":\"src/oblivion/example.py\","
             "\"action\":\"update\",\"focus\":[\"Class.method\"],"
             "\"reason\":\"...\"}]}. For Python updates, focus must name the exact "
@@ -299,12 +299,12 @@ class CodeModEngine:
             path = self._safe_relative_path(item.get("path"))
             key = path.as_posix()
             action = item.get("action")
-            if action not in {"create", "update"}:
+            if action not in {"create", "update", "delete"}:
                 raise ValueError(f"Unsupported file operation for {key}: {action}")
             target = self.project_root / path
             exists = target.is_file() or (self.project_root / "mods" / path).is_file()
-            if action == "update" and not exists:
-                raise ValueError(f"Cannot update a file that does not exist: {key}")
+            if action in {"update", "delete"} and not exists:
+                raise ValueError(f"Cannot {action} a file that does not exist: {key}")
             if action == "create" and exists:
                 raise ValueError(f"Cannot create a file that already exists: {key}")
             if key in seen:
@@ -401,18 +401,26 @@ class CodeModEngine:
             updated = updated.replace(old, new, 1)
         return updated
 
-    def _validate_and_test(self, changes: dict[Path, str]) -> dict[str, Any]:
-        python_files = [path for path in changes if path.suffix == ".py"]
+    def _validate_and_test(self, changes: dict[Path, str | None]) -> dict[str, Any]:
+        python_files = [
+            path for path, content in changes.items()
+            if content is not None and path.suffix == ".py"
+        ]
         for relative in python_files:
             source = changes[relative]
             compile(source, str(relative), "exec")
         for relative, content in changes.items():
+            if content is None:
+                continue
             if relative.suffix.lower() == ".json":
                 json.loads(content)
             elif relative.suffix.lower() == ".toml":
                 tomllib.loads(content)
 
-        powershell_files = [path for path in changes if path.suffix.lower() == ".ps1"]
+        powershell_files = [
+            path for path, content in changes.items()
+            if content is not None and path.suffix.lower() == ".ps1"
+        ]
         powershell = shutil.which("pwsh") or shutil.which("powershell")
         if powershell_files and powershell:
             for relative in powershell_files:
@@ -451,8 +459,11 @@ class CodeModEngine:
             shutil.copytree(self.project_root, workspace, ignore=ignored)
             for relative, content in changes.items():
                 target = workspace / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(content, encoding="utf-8")
+                if content is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content, encoding="utf-8")
 
             for relative in python_files:
                 py_compile.compile(str(workspace / relative), doraise=True)
