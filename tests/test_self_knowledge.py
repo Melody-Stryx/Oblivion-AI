@@ -59,3 +59,13 @@ def test_capability_context_distinguishes_partial_and_missing_features(tmp_path)
     assert "Reversible self-editing: partial" in context
     assert "Independent web research: not_implemented" in context
     assert "not a prohibition on edits" in context
+
+
+def test_impact_includes_dependencies_of_the_changed_module(tmp_path):
+    architecture = ArchitectureMap(_project(tmp_path))
+    architecture.refresh()
+
+    impact = architecture.impact(["app"])
+
+    assert impact["required_modules"] == ["config", "inference"]
+    assert impact["critical_modules_affected"] == ["app", "config", "inference"]
