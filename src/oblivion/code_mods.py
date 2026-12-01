@@ -27,6 +27,7 @@ _RESERVED_DIRS = {
     ".oblivion-mod-bases",
 }
 _MAX_SOURCE_BYTES = 400_000
+_PROTECTED_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".sqlite", ".db", ".gguf", ".exe", ".dll"}
 
 
 def is_code_change_request(text: str) -> bool:
@@ -87,8 +88,11 @@ class CodeModEngine:
             raise ValueError(f"Refusing unsafe project path: {value!r}")
         if any(part.lower() in _RESERVED_DIRS for part in pure.parts):
             raise ValueError(f"Refusing to edit a protected runtime directory: {value}")
-        if pure.parts[0].startswith(".oblivion-") or pure.parts[0] == ".env":
-            raise ValueError(f"Refusing to edit local runtime state: {value}")
+        if pure.parts[0].startswith(".oblivion-") or pure.parts[0].lower() in {
+            ".env", ".env.local", ".env.production", ".env.development",
+            "secrets", "credentials", "id_rsa", "id_ed25519",
+        } or Path(pure.parts[0]).suffix.lower() in _PROTECTED_SUFFIXES:
+            raise ValueError(f"Refusing to edit local runtime or secret material: {value}")
         relative = Path(*pure.parts)
         destination = self.project_root / relative
         mod_destination = self.project_root / "mods" / relative
@@ -114,6 +118,11 @@ class CodeModEngine:
             if any(part.lower() in _RESERVED_DIRS for part in relative.parts):
                 continue
             if relative.parts[0].startswith(".oblivion-"):
+                continue
+            if relative.parts[0].lower() in {
+                ".env", ".env.local", ".env.production", ".env.development",
+                "secrets", "credentials", "id_rsa", "id_ed25519",
+            } or path.suffix.lower() in _PROTECTED_SUFFIXES:
                 continue
             if path.stat().st_size > _MAX_SOURCE_BYTES:
                 continue
