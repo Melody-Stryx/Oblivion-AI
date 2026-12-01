@@ -27,6 +27,11 @@ def _has_explicit_feedback_signal(outcome: str, quote: str) -> bool:
             text,
         ) or re.match(r"^no\b", text))
     if outcome == "confirmed":
+        if re.search(
+            r"\\b(not|never|isn't|aren't|wasn't|weren't|doesn't|don't|didn't)\\b",
+            text,
+        ):
+            return False
         return bool(re.search(
             r"\b(correct|accurate|right|verified|confirmed|works|worked|solved|"
             r"fixed|resolved|exactly|true|valid|successful|success)\b",
@@ -86,8 +91,13 @@ class MemoryLearner:
         )
         if source_index is None or source_index == 0:
             return False
+        current = messages[source_index]
         previous = messages[source_index - 1]
-        if previous["role"] != "assistant":
+        if (
+            current["role"] != "user"
+            or _normalise(str(current["content"])) != _normalise(user_text)
+            or previous["role"] != "assistant"
+        ):
             return False
 
         prompt = (
