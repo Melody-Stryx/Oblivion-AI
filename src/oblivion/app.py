@@ -163,7 +163,7 @@ class ChatWindow(QMainWindow):
                 if not self.model.loaded and self.settings.model_path:
                     model_path = Path(self.settings.model_path)
                     if not model_path.is_file():
-                        QMessageBox.warning(self, "Model not found", f"The configured model does not exist:\\n{model_path}")
+                        QMessageBox.warning(self, "Model not found", f"The configured model does not exist:\n{model_path}")
                         self._choose_model()
                     if self.settings.model_path and Path(self.settings.model_path).is_file():
                         try:
