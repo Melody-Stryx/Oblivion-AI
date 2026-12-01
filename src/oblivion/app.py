@@ -55,6 +55,26 @@ class GenerationWorker(QObject):
 
     def run(self) -> None:
         try:
+            learner = MemoryLearner()
+            try:
+                reflected = learner.reflect_on_previous_exchange(
+                    model=self.model,
+                    core=self.core,
+                    store=self.store,
+                    conversation_id=self.conversation_id,
+                    message_id=self.source_message_id,
+                    user_text=self.user_text,
+                )
+                if reflected:
+                    # Make the newly learned lesson available to this very response.
+                    self.messages.append({
+                        "role": "system",
+                        "content": self.core.system_context(),
+                    })
+            except Exception:
+                # Feedback analysis is optional and cannot prevent a response.
+                pass
+
             reply_parts = []
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
@@ -64,7 +84,7 @@ class GenerationWorker(QObject):
                 self.chunk.emit(part)
             if reply_parts and not self.cancel.is_set():
                 try:
-                    MemoryLearner().learn_from_message(
+                    learner.learn_from_message(
                         model=self.model,
                         core=self.core,
                         store=self.store,
