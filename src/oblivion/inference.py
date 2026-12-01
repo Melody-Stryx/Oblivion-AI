@@ -35,8 +35,8 @@ class LocalModelRuntime:
                 f"Available profiles: {', '.join(sorted(MODEL_PROFILES))}."
             )
         self.model_repository = profile["repository"]
-        model_filename = profile["model_filename"]
-        vision_filename = profile["vision_filename"]
+        self.model_filename = profile["model_filename"]
+        self.vision_filename = profile["vision_filename"]
         root = Path(model_directory or os.getenv(
             "OBLIVION_MODEL_DIRECTORY",
             Path(os.getenv("LOCALAPPDATA") or Path.home()) / "Oblivion" / "models" / "qwen3.5-9b",
@@ -44,10 +44,10 @@ class LocalModelRuntime:
         self.model_directory = root.resolve()
         self.model_path = Path(model_path or os.getenv("OBLIVION_MODEL_PATH", "")).expanduser() if (
             model_path or os.getenv("OBLIVION_MODEL_PATH")
-        ) else self.model_directory / model_filename
+        ) else self.model_directory / self.model_filename
         self.vision_path = Path(vision_path or os.getenv("OBLIVION_MMPROJ_PATH", "")).expanduser() if (
             vision_path or os.getenv("OBLIVION_MMPROJ_PATH")
-        ) else self.model_directory / vision_filename
+        ) else self.model_directory / self.vision_filename
         self._model = None
         self._vision_handler = None
         self._lock = threading.RLock()
@@ -84,13 +84,13 @@ class LocalModelRuntime:
         if not self.model_path.is_file():
             self.model_path = Path(hf_hub_download(
                 repo_id=self.model_repository,
-                filename=MODEL_FILENAME,
+                filename=self.model_filename,
                 local_dir=str(self.model_directory),
             ))
         if not self.vision_path.is_file():
             self.vision_path = Path(hf_hub_download(
-                repo_id=MODEL_REPOSITORY,
-                filename=VISION_FILENAME,
+                repo_id=self.model_repository,
+                filename=self.vision_filename,
                 local_dir=str(self.model_directory),
             ))
 
