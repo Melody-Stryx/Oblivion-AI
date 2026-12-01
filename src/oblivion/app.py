@@ -506,7 +506,7 @@ class OblivionWindow(QMainWindow):
         voice_layout = QVBoxLayout(voice_tab)
         voice_layout.setContentsMargins(12, 14, 12, 12)
         self.voice_toggle = QCheckBox("Live voice conversation (your enrolled voice only)")
-        voice_default = os.getenv("OBLIVION_VOICE_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+        voice_default = False  # Microphone access must be started explicitly by the user.
         self.voice_toggle.setChecked(voice_default)
         self.voice_toggle.toggled.connect(self.toggle_voice)
         voice_layout.addWidget(self.voice_toggle)
@@ -564,8 +564,7 @@ class OblivionWindow(QMainWindow):
         self.tabs.addTab(voice_tab, "Voice")
 
         self._build_settings_dialog()
-        if voice_default:
-            self.toggle_voice(True)
+        # Never open the microphone automatically on application startup.
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
