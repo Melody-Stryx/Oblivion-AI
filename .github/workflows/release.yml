@@ -49,7 +49,7 @@ jobs:
           pip install .
           pip install pyinstaller
       - name: Build Oblivion runtime
-        run: pyinstaller --noconfirm --clean --windowed --onedir --name OblivionRuntime --paths src --collect-all PySide6 --collect-all mss --collect-all PIL --collect-all psutil --collect-all pynvml --collect-all dotenv --collect-all requests --collect-all keyring --collect-all cryptography --collect-all langdetect --collect-all numpy --collect-all sounddevice --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all tokenizers --collect-all huggingface_hub --collect-all kokoro_onnx --collect-all onnxruntime --collect-all espeakng_loader --collect-all phonemizer --collect-all ddgs --collect-all bs4 --collect-all primp src/oblivion/__main__.py
+        run: pyinstaller --noconfirm --clean --windowed --onedir --name OblivionRuntime --paths src --collect-all PySide6 --collect-all mss --collect-all PIL --collect-all psutil --collect-all pynvml --collect-all dotenv --collect-all requests --collect-all keyring --collect-all cryptography --collect-all langdetect --collect-all numpy --collect-all sounddevice --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all tokenizers --collect-all huggingface_hub --collect-all llama_cpp --collect-all kokoro_onnx --collect-all onnxruntime --collect-all espeakng_loader --collect-all phonemizer --collect-all ddgs --collect-all bs4 --collect-all primp src/oblivion/__main__.py
       - name: Package runtime files
         shell: pwsh
         run: Compress-Archive -Path "dist/OblivionRuntime/*" -DestinationPath "Oblivion-runtime.zip" -CompressionLevel Optimal
