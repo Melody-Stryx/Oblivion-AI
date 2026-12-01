@@ -32,6 +32,49 @@ class ConversationStore:
                 CREATE INDEX IF NOT EXISTS idx_messages_conversation
                     ON messages(conversation_id, id);
             """)
+            try:
+                db.executescript("""
+                    CREATE VIRTUAL TABLE IF NOT EXISTS message_search USING fts5(
+                        conversation_id UNINDEXED, title, role UNINDEXED,
+                        content, created_at UNINDEXED,
+                        tokenize='unicode61 remove_diacritics 2'
+                    );
+                    CREATE TRIGGER IF NOT EXISTS messages_search_insert
+                    AFTER INSERT ON messages BEGIN
+                        INSERT INTO message_search(
+                            rowid, conversation_id, title, role, content, created_at
+                        )
+                        SELECT NEW.id, NEW.conversation_id, c.title, NEW.role,
+                               NEW.content, NEW.created_at
+                        FROM conversations AS c WHERE c.id=NEW.conversation_id;
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS messages_search_delete
+                    AFTER DELETE ON messages BEGIN
+                        DELETE FROM message_search WHERE rowid=OLD.id;
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS messages_search_update
+                    AFTER UPDATE ON messages BEGIN
+                        DELETE FROM message_search WHERE rowid=OLD.id;
+                        INSERT INTO message_search(
+                            rowid, conversation_id, title, role, content, created_at
+                        )
+                        SELECT NEW.id, NEW.conversation_id, c.title, NEW.role,
+                               NEW.content, NEW.created_at
+                        FROM conversations AS c WHERE c.id=NEW.conversation_id;
+                    END;
+                    INSERT INTO message_search(
+                        rowid, conversation_id, title, role, content, created_at
+                    )
+                    SELECT m.id, m.conversation_id, c.title, m.role, m.content, m.created_at
+                    FROM messages AS m
+                    JOIN conversations AS c ON c.id=m.conversation_id
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM message_search AS f WHERE f.rowid=m.id
+                    );
+                """)
+            except sqlite3.OperationalError:
+                # LIKE-based retrieval remains available if this SQLite lacks FTS5.
+                pass
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=15)
@@ -95,59 +138,97 @@ class ConversationStore:
     def search_messages(
         self, query: str, exclude_conversation_id: str | None = None, limit: int = 5
     ) -> list[dict[str, str]]:
-        """Find relevant messages from older conversations using local lexical search."""
+        """Rank historical messages with local SQLite full-text search."""
         import re
 
+        stop_words = {
+            "the", "and", "for", "that", "this", "with", "you", "your",
+            "are", "was", "were", "have", "has", "had", "but", "not",
+            "what", "when", "where", "which", "who", "how", "why",
+            "can", "could", "would", "should", "will", "from", "about",
+            "into", "then", "than", "them", "they", "their", "there",
+            "just", "also", "does", "did", "its", "it's",
+        }
         terms = list(dict.fromkeys(
-            token.lower() for token in re.findall(r"[\\w']{3,}", query)
-            if token.lower() not in {
-                "the", "and", "for", "that", "this", "with", "you", "your",
-                "are", "was", "were", "have", "has", "had", "but", "not",
-                "what", "when", "where", "which", "who", "how", "why",
-                "can", "could", "would", "should", "will", "from", "about",
-                "into", "then", "than", "them", "they", "their", "there",
-                "just", "also", "does", "did", "its", "it's",
-            }
+            token.lower() for token in re.findall(r"[\w']{3,}", query)
+            if token.lower() not in stop_words
         ))
         if not terms:
             return []
 
-        clauses = " OR ".join("m.content LIKE ?" for _ in terms)
-        params: list[object] = [f"%{term}%" for term in terms]
-        exclusion = ""
+        safe_query = " OR ".join('"{}"'.format(term.replace('"', '""')) for term in terms)
+        exclusion = " AND conversation_id != ?" if exclude_conversation_id else ""
+        params: list[object] = [safe_query]
         if exclude_conversation_id:
-            exclusion = " AND m.conversation_id != ?"
             params.append(exclude_conversation_id)
-        params.append(max(1, min(int(limit) * 12, 100)))
+        params.append(max(20, min(int(limit) * 20, 200)))
 
         with self._connect() as db:
-            rows = db.execute(
-                f"""
-                SELECT m.conversation_id, c.title, m.role, m.content, m.created_at
-                FROM messages AS m
-                JOIN conversations AS c ON c.id = m.conversation_id
-                WHERE m.role IN ('user', 'assistant')
-                  AND ({clauses}) {exclusion}
-                ORDER BY m.id DESC
-                LIMIT ?
-                """,
-                params,
-            ).fetchall()
+            try:
+                rows = db.execute(
+                    f"""
+                    SELECT rowid, conversation_id, title, role, content, created_at,
+                           bm25(message_search, 0.0, 2.0, 0.0, 1.0, 0.0) AS rank
+                    FROM message_search
+                    WHERE message_search MATCH ? {exclusion}
+                    ORDER BY rank
+                    LIMIT ?
+                    """,
+                    params,
+                ).fetchall()
+                use_fts = True
+            except sqlite3.OperationalError:
+                # Some custom SQLite builds omit FTS5. Keep memory functional there.
+                use_fts = False
+                clauses = " OR ".join("m.content LIKE ?" for _ in terms)
+                fallback_params: list[object] = [f"%{term}%" for term in terms]
+                fallback_exclusion = ""
+                if exclude_conversation_id:
+                    fallback_exclusion = " AND m.conversation_id != ?"
+                    fallback_params.append(exclude_conversation_id)
+                fallback_params.append(max(20, min(int(limit) * 20, 200)))
+                rows = db.execute(
+                    f"""
+                    SELECT m.id, m.conversation_id, c.title, m.role, m.content,
+                           m.created_at, 0.0
+                    FROM messages AS m
+                    JOIN conversations AS c ON c.id = m.conversation_id
+                    WHERE m.role IN ('user','assistant')
+                      AND ({clauses}) {fallback_exclusion}
+                    ORDER BY m.id DESC LIMIT ?
+                    """,
+                    fallback_params,
+                ).fetchall()
 
         results = []
-        for conversation_id, title, role, content, created_at in rows:
-            lowered = content.lower()
-            score = sum(1 for term in terms if term in lowered)
-            if score:
-                results.append({
-                    "conversation_id": conversation_id,
-                    "title": title,
-                    "role": role,
-                    "content": content,
-                    "created_at": created_at,
-                    "score": str(score),
-                })
-        results.sort(key=lambda item: (int(item["score"]), item["created_at"]), reverse=True)
+        for message_id, conversation_id, title, role, text, created_at, rank in rows:
+            if role not in {"user", "assistant"}:
+                continue
+            lowered = text.casefold()
+            title_lowered = title.casefold()
+            content_terms = set(re.findall(r"[\w']{3,}", lowered))
+            title_terms = set(re.findall(r"[\w']{3,}", title_lowered))
+            matched = sum(1 for term in terms if term in content_terms)
+            title_matches = sum(1 for term in terms if term in title_terms)
+            phrase_bonus = 2 if len(terms) > 1 and " ".join(terms) in lowered else 0
+            coverage = (matched + title_matches * 1.5) / len(terms)
+            # FTS5 BM25 is negative for good matches; coverage makes ranking
+            # stable and interpretable across message lengths.
+            score = coverage + phrase_bonus + (max(0.0, -float(rank)) * 0.05)
+            if score <= 0:
+                continue
+            results.append({
+                "conversation_id": conversation_id,
+                "title": title,
+                "role": role,
+                "content": text,
+                "created_at": created_at,
+                "score": f"{score:.4f}",
+            })
+
+        results.sort(
+            key=lambda item: (float(item["score"]), item["created_at"]), reverse=True
+        )
         return results[:max(1, min(int(limit), 10))]
 
     def delete_conversation(self, conversation_id: str) -> None:
