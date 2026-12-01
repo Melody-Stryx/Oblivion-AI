@@ -14,10 +14,10 @@ def test_core_identity_and_self_model_persist(tmp_path):
     assert reopened.get_state("identity")["purpose"] == "A continuing partnership."
     capabilities = reopened.get_state("self_model")["implemented_capabilities"]
     assert "Local language-model inference" in capabilities
-    assert "Constrained local generation and syntax validation of reversible UI code mods" in capabilities
+    assert "Project-wide reversible self-editing with source inspection, dependency analysis, staged validation, and regression testing" in capabilities
     assert "Automatic source-grounded memory extraction using the active local model" in capabilities
     assert "Evidence-grounded reflection on explicit user feedback about prior responses" in capabilities
-    assert "Human-reviewed baseline, observation, and evidence-backed evaluation of self-development experiments" in capabilities
+    assert "Human-reviewed baseline, observation, and evidence-backed evaluation of self-development experiments" not in capabilities
 
 
 def test_core_goals_and_experiences(tmp_path):
@@ -93,118 +93,3 @@ def test_reflection_requires_the_linked_immediately_preceding_exchange(tmp_path)
 
 
 
-def test_self_development_proposal_requires_real_reflection_and_persists(tmp_path):
-    path = tmp_path / "oblivion.db"
-    store = ConversationStore(path)
-    core = OblivionCore(path)
-    conversation_id = store.create_conversation("Development proposal")
-    assistant_id = store.add_message(conversation_id, "assistant", "An answer.")
-    user_id = store.add_message(conversation_id, "user", "That was incorrect.")
-    reflection_id = core.record_reflection(
-        outcome="correction",
-        lesson="Verify the cited source before making the claim.",
-        feedback_quote="That was incorrect.",
-        conversation_id=conversation_id,
-        user_message_id=user_id,
-        assistant_message_id=assistant_id,
-    )
-    assert reflection_id
-    proposal_id = core.record_development_proposal(
-        source_reflection_id=reflection_id,
-        title="Verify source claims",
-        rationale="A user correction exposed an unsupported claim.",
-        experiment="For the next five factual answers, require a source check.",
-        success_criteria="No unsupported source claims in the reviewed sample.",
-    )
-    assert proposal_id
-    assert core.record_development_proposal(
-        source_reflection_id=reflection_id,
-        title="Duplicate",
-        rationale="Duplicate proposal",
-        experiment="Repeat",
-        success_criteria="Same",
-    ) is None
-    reopened = OblivionCore(path)
-    proposal = reopened.development_proposals()[0]
-    assert proposal["id"] == proposal_id
-    assert proposal["status"] == "proposed"
-    assert "Verify source claims" in reopened.system_context()
-    assert reopened.update_development_proposal(proposal_id, "accepted")
-    assert reopened.development_proposals()[0]["status"] == "accepted"
-    assert not reopened.update_development_proposal(proposal_id, "self_modified")
-    assert not reopened.update_development_proposal(proposal_id, "verified")
-
-
-
-def test_development_experiment_requires_implementation_and_records_evidence(tmp_path):
-    path = tmp_path / "oblivion.db"
-    store = ConversationStore(path)
-    core = OblivionCore(path)
-    conversation_id = store.create_conversation("Experiment")
-    assistant_id = store.add_message(conversation_id, "assistant", "An answer.")
-    user_id = store.add_message(conversation_id, "user", "That was incorrect.")
-    reflection_id = core.record_reflection(
-        outcome="correction", lesson="Verify source claims.",
-        feedback_quote="That was incorrect.", conversation_id=conversation_id,
-        user_message_id=user_id, assistant_message_id=assistant_id,
-    )
-    proposal_id = core.record_development_proposal(
-        source_reflection_id=reflection_id, title="Verify source claims",
-        rationale="A correction exposed an unsupported claim.",
-        experiment="Check five factual answers against primary sources.",
-        success_criteria="All five claims are supported by the cited sources.",
-    )
-
-    assert core.start_development_experiment(proposal_id, "Baseline: no source-check step.") is None
-    assert core.update_development_proposal(proposal_id, "accepted")
-    assert core.update_development_proposal(proposal_id, "implemented")
-    experiment_id = core.start_development_experiment(
-        proposal_id, "Baseline: 2 of 5 claims had primary-source support."
-    )
-    assert experiment_id
-    assert core.start_development_experiment(proposal_id, "Duplicate run") is None
-    assert core.record_experiment_observation(experiment_id, "Answer 1: source supports claim.")
-    assert not core.record_experiment_observation(experiment_id, "   ")
-    assert core.evaluate_development_experiment(
-        experiment_id, outcome="success",
-        evaluation="All five sampled claims were supported.",
-        evidence="Reviewed five answer/source pairs; 5/5 matched.",
-    )
-    assert not core.record_experiment_observation(experiment_id, "Too late.")
-    experiment = core.development_experiments(proposal_id)[0]
-    assert experiment["status"] == "evaluated"
-    assert experiment["outcome"] == "success"
-    assert len(experiment["observations"]) == 1
-    assert core.development_proposals()[0]["status"] == "verified"
-    assert not core.evaluate_development_experiment(
-        experiment_id, outcome="success", evaluation="Again", evidence="Again"
-    )
-
-
-def test_failed_development_experiment_marks_proposal_reverted(tmp_path):
-    path = tmp_path / "oblivion.db"
-    store = ConversationStore(path)
-    core = OblivionCore(path)
-    conversation_id = store.create_conversation("Failed experiment")
-    assistant_id = store.add_message(conversation_id, "assistant", "An answer.")
-    user_id = store.add_message(conversation_id, "user", "That was incorrect.")
-    reflection_id = core.record_reflection(
-        outcome="correction", lesson="Check facts.",
-        feedback_quote="That was incorrect.", conversation_id=conversation_id,
-        user_message_id=user_id, assistant_message_id=assistant_id,
-    )
-    proposal_id = core.record_development_proposal(
-        source_reflection_id=reflection_id, title="Check facts",
-        rationale="A correction exposed a factual error.", experiment="Test it.",
-        success_criteria="No errors in sample.",
-    )
-    core.update_development_proposal(proposal_id, "accepted")
-    core.update_development_proposal(proposal_id, "implemented")
-    experiment_id = core.start_development_experiment(proposal_id, "Initial error rate: 20%.")
-    assert experiment_id
-    assert core.evaluate_development_experiment(
-        experiment_id, outcome="failure",
-        evaluation="The change did not improve accuracy.",
-        evidence="The follow-up sample still contained two unsupported claims.",
-    )
-    assert core.development_proposals()[0]["status"] == "reverted"
