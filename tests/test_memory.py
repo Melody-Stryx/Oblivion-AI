@@ -10,7 +10,7 @@ def test_retrieves_relevant_messages_from_other_conversations(tmp_path):
     store.add_message(old_id, "assistant", "SQLite can store searchable conversation history.")
     store.add_message(current_id, "user", "What did we decide?")
 
-    memory = ConversationMemory(store)
+    memory = ConversationMemory(store, enable_semantic=False)
     context = memory.context_for("What did we decide about SQLite memory?", current_id)
 
     assert "Project planning" in context
@@ -24,7 +24,7 @@ def test_no_memory_for_unrelated_or_too_short_query(tmp_path):
     old_id = store.create_conversation("Old topic")
     store.add_message(old_id, "user", "We discussed astronomy and distant galaxies.")
 
-    memory = ConversationMemory(store)
+    memory = ConversationMemory(store, enable_semantic=False)
     assert memory.context_for("hi there") == ""
     assert memory.context_for("quantum gardening") == ""
 
