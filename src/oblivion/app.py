@@ -28,6 +28,7 @@ from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
 from oblivion.self_knowledge import ArchitectureMap
 from oblivion.text_policy import OutputSanitizer
+from oblivion.mod_health import ModHealth
 
 
 class MessageComposer(QTextEdit):
@@ -618,6 +619,22 @@ class ChatWindow(QMainWindow):
             )}]
             messages.append({"role": "system", "content": self.core.system_context()})
             messages.append({"role": "system", "content": self.architecture.context()})
+            mod_failures = ModHealth().pending_failures()
+            if mod_failures:
+                messages.append({
+                    "role": "system",
+                    "content": (
+                        "AUTOMATIC MOD FALLBACK REPORT. The following mods failed startup or "
+                        "regression checks and are currently disabled. Their original project "
+                        "files have been restored, but the failed mod files remain in mods/. "
+                        "You can inspect and repair them through the project-wide code editor. "
+                        "When the user asks to fix a failed or broken mod, inspect its preserved "
+                        "mod source and this failure report, correct the cause, validate the "
+                        "change, and re-enable it only through a successful code-mod update. "
+                        "Do not claim the mod is fixed until validation succeeds.\\n"
+                        + str(mod_failures)
+                    ),
+                })
             memory_context = self.memory.context_for(prompt, self.conversation_id)
             if memory_context:
                 messages.append({"role": "system", "content": memory_context})
