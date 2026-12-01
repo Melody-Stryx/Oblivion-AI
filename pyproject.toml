@@ -24,7 +24,8 @@ dependencies = [
   "numpy==2.2.6",
   "sounddevice>=0.5.0",
   "faster-whisper>=1.1.0",
-  "kokoro-onnx>=0.6.1"
+  "kokoro-onnx>=0.6.1",
+  "onnxruntime>=1.18"
 ]
 
 [project.optional-dependencies]
