@@ -1093,7 +1093,7 @@ class OblivionWindow(QMainWindow):
             return
         import re
         spoken = message.strip()
-        wake = re.match(r"^(?:hey\\s+)?oblivion[,.!?;:]?\\s*", spoken, flags=re.IGNORECASE)
+        wake = re.match(r"^(?:hey\s+)?oblivion[,.!?;:]?\s*", spoken, flags=re.IGNORECASE)
         if wake:
             spoken = spoken[wake.end():].strip()
         if not spoken:
@@ -1139,6 +1139,10 @@ class OblivionWindow(QMainWindow):
         if self.voice_enabled:
             self.voice_enabled = False
             self.voice_toggle.setChecked(False)
+        if self.voice_enrollment_active:
+            self.voice_enrollment_active = False
+            if len(self.voice_enrollment_samples) < 5:
+                self.voice_profile_status.setText("Voice enrolment stopped before five samples were captured.")
         if self._close_pending:
             self.close()
 
@@ -1284,7 +1288,7 @@ class OblivionWindow(QMainWindow):
         if self.speech_enabled:
             self.stream_speech_buffer += token
             while True:
-                match = re.search(r"(?<=[.!?])(?:\\s+|$)", self.stream_speech_buffer)
+                match = re.search(r"(?<=[.!?])(?:\s+|$)", self.stream_speech_buffer)
                 if not match:
                     break
                 sentence = self.stream_speech_buffer[:match.end()].strip()
