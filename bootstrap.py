@@ -280,9 +280,14 @@ class Launcher:
             cleaned_lines = []
             for line in config_file.read_text(encoding="utf-8").splitlines():
                 key, separator, _value = line.partition("=")
-                if separator and key.strip().startswith("OBLIVION_OLLAMA_"):
-                    continue
-                if separator and key.strip() == "OBLIVION_CHAT_MODEL":
+                if separator and (
+                    key.strip().startswith("OBLIVION_OLLAMA_")
+                    or key.strip() in {
+                        "OBLIVION_CHAT_MODEL", "OBLIVION_MODEL_KEEP_ALIVE",
+                        "OBLIVION_VISION_CONTEXT", "OBLIVION_CHAT_TIMEOUT_SECONDS",
+                        "OBLIVION_VISION_TIMEOUT_SECONDS",
+                    }
+                ):
                     continue
                 cleaned_lines.append(line)
             config_file.write_text("\n".join(cleaned_lines).rstrip() + "\n", encoding="utf-8")
