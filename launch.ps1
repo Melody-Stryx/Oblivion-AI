@@ -148,7 +148,6 @@ if ($NeedsInstall) {
 $ModelsPath = Join-Path $PSScriptRoot "models"
 New-Item -ItemType Directory -Force -Path $ModelsPath | Out-Null
 # Model discovery and downloads are handled inside the Local Model Library.
-New-Item -ItemType Directory -Force -Path $ModelsPath | Out-Null
 
 Write-Host "Starting Oblivion..."
 & $VenvPython -m oblivion
