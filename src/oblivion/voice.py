@@ -247,14 +247,16 @@ class VoiceListener(QThread):
                 self.status.emit(f"Loading local speech recognition ({self.model_name})…")
                 model = WhisperModel(
                     self.model_name, device="cpu", compute_type="int8",
-                    cpu_threads=1, num_workers=1,
+                    cpu_threads=2, num_workers=1,
                 )
             self.status.emit("Microphone active. Listening locally.")
             silence_frames = speech_frames = 0
             recording = []
             max_frames = int(12 * self.sample_rate / self.frame_samples)
             silence_limit = int(0.38 * self.sample_rate / self.frame_samples)
-            minimum_speech_frames = int(1.5 * self.sample_rate / self.frame_samples)
+            minimum_speech_frames = int(
+                (1.5 if self.enrollment_mode else 0.75) * self.sample_rate / self.frame_samples
+            )
 
             with sd.InputStream(
                 samplerate=self.sample_rate, channels=1, dtype="int16",
@@ -291,7 +293,13 @@ class VoiceListener(QThread):
                                         recording.clear()
                                         speech_frames = silence_frames = 0
                                         continue
-                                    accepted, score = verifier.verify_embedding(embedding, self.speaker_profile)
+                                    profile = self.speaker_profile
+                                    if len(audio) < self.sample_rate:
+                                        profile = dict(profile)
+                                        profile["threshold"] = min(
+                                            0.85, float(profile.get("threshold", 0.35)) + 0.08
+                                        )
+                                    accepted, score = verifier.verify_embedding(embedding, profile)
                                     if not accepted:
                                         self.speaker_rejected.emit(score)
                                         recording.clear()
