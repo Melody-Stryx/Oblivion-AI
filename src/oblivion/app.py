@@ -113,6 +113,8 @@ class ChatWindow(QMainWindow):
         self.worker: GenerationWorker | None = None
         self.learning_thread: QThread | None = None
         self.learning_worker: MemoryWorker | None = None
+        self._active_assistant_message_id: int | None = None
+        self._active_generation_conversation_id: str | None = None
         self._build_ui()
         self._refresh_conversations()
         conversations = self.store.list_conversations()
@@ -373,30 +375,24 @@ class ChatWindow(QMainWindow):
         header_format.setFontWeight(700)
         body_format = QTextCharFormat()
 
-        def append_message(timestamp: str, who: str, content: str) -> None:
-            cursor.insertText(f"[{timestamp}] {who}:", header_format)
-            cursor.insertText("\n", body_format)
-            cursor.insertText(content.strip(), body_format)
-            cursor.insertText("\n\n", body_format)
-
-        for message in self.store.messages(self.conversation_id):
+        for message in self.store.messages_with_ids(self.conversation_id):
             if message["role"] == "system":
                 continue
             who = self.settings.username if message["role"] == "user" else "Oblivion"
-            timestamp = self._format_timestamp(message.get("created_at"))
-            append_message(timestamp, who, message["content"])
-
-        if getattr(self, "_stream_active", False):
-            append_message(
-                self._stream_timestamp,
-                "Oblivion",
-                getattr(self, "_current_reply", ""),
+            timestamp = self._format_timestamp(str(message.get("created_at")))
+            cursor.insertText(f"[{timestamp}] {who}:", header_format)
+            cursor.insertText("\n", body_format)
+            cursor.insertText(str(message["content"]).strip(), body_format)
+            is_streaming_message = (
+                self._stream_active
+                and message["id"] == self._active_assistant_message_id
             )
+            if not is_streaming_message:
+                cursor.insertText("\n\n", body_format)
 
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.transcript.setTextCursor(cursor)
         self.transcript.ensureCursorVisible()
-
     def _manage_models(self) -> None:
         if self.thread is not None:
             QMessageBox.information(self, "Generation active", "Stop the current response before switching models.")
@@ -523,6 +519,8 @@ class ChatWindow(QMainWindow):
                 messages.append({"role": "system", "content": learned_context})
             messages.extend(self.store.messages(self.conversation_id))
             assistant_message_id = self.store.add_message(self.conversation_id, "assistant", "")
+            self._active_assistant_message_id = assistant_message_id
+            self._active_generation_conversation_id = self.conversation_id
             self._current_reply = ""
             self._stream_timestamp = self._format_timestamp()
             self._stream_active = True
@@ -549,7 +547,8 @@ class ChatWindow(QMainWindow):
 
     def _append_chunk(self, text: str) -> None:
         self._current_reply += text
-        # Append only new text; rebuilding the full transcript per fragment is costly.
+        if self.conversation_id != self._active_generation_conversation_id:
+            return
         cursor = QTextCursor(self.transcript.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
         cursor.insertText(text)
@@ -560,8 +559,16 @@ class ChatWindow(QMainWindow):
         self._set_status(f"Generation failed: {error}")
 
     def _generation_finished(self) -> None:
+        generation_conversation_id = self._active_generation_conversation_id
+        assistant_message_id = self._active_assistant_message_id
+        if assistant_message_id is not None:
+            saved = self.store.message_by_id(assistant_message_id)
+            if saved is not None and not saved["content"]:
+                self.store.delete_empty_message(assistant_message_id)
         self._current_reply = ""
         self._stream_active = False
+        self._active_assistant_message_id = None
+        self._active_generation_conversation_id = None
         self._refresh_conversations()
         self._render_history()
         self.thread = None
@@ -571,10 +578,9 @@ class ChatWindow(QMainWindow):
         self.stop_button.setEnabled(False)
         self._set_status("Ready" if self.model.loaded else "Model not loaded")
 
-        # Learning is deliberately detached from the response lifecycle.
-        # It can never leave Send disabled after the visible reply is complete.
-        if self.model.loaded and self.learning_thread is None:
-            messages = self.store.messages_with_ids(self.conversation_id)
+        # Learning is detached from the response lifecycle.
+        if self.model.loaded and self.learning_thread is None and generation_conversation_id:
+            messages = self.store.messages_with_ids(generation_conversation_id)
             if len(messages) >= 2 and messages[-1]["role"] == "assistant":
                 previous_user = next(
                     (item for item in reversed(messages[:-1]) if item["role"] == "user"),
@@ -583,7 +589,7 @@ class ChatWindow(QMainWindow):
                 if previous_user is not None:
                     self.learning_thread = QThread()
                     self.learning_worker = MemoryWorker(
-                        self.model, self.core, self.store, self.conversation_id,
+                        self.model, self.core, self.store, generation_conversation_id,
                         int(previous_user["id"]), str(previous_user["content"]),
                     )
                     self.learning_worker.moveToThread(self.learning_thread)
@@ -593,7 +599,6 @@ class ChatWindow(QMainWindow):
                     self.learning_thread.finished.connect(self.learning_thread.deleteLater)
                     self.learning_thread.finished.connect(self._memory_processing_finished)
                     self.learning_thread.start()
-
     def _memory_processing_finished(self) -> None:
         self.learning_thread = None
         self.learning_worker = None
