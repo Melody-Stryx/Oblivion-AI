@@ -20,8 +20,8 @@ def _normalise(value: str) -> str:
 def _parse_payload(raw: str) -> list[dict[str, Any]]:
     text = raw.strip()
     if text.startswith("```"):
-        text = re.sub(r"^\```(?:json)?\s*", "", text, flags=re.IGNORECASE)
-        text = re.sub(r"\s*\```$", "", text)
+        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```$", "", text)
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         return []
