@@ -23,7 +23,7 @@ This clean foundation includes a desktop chat window, a llama.cpp adapter, local
 
 ## Setup
 
-On Windows, double-click `Launch Oblivion.bat`. The launcher installs Python 3.11, creates the virtual environment, installs the application and CUDA inference engine, then starts Oblivion. It creates the root-level `models/` directory but does not download a model automatically.
+On Windows, double-click `Launch Oblivion.bat`. At startup, the launcher checks the GitHub `main` branch and downloads the latest application source when a newer commit is available. Updates preserve the local virtual environment, model weights, and user data. If GitHub is unavailable, the launcher continues with the installed version. It then installs Python 3.11 if needed, creates the virtual environment, installs the application and CUDA inference engine, and starts Oblivion. It creates the root-level `models/` directory but does not download a model automatically.
 
 Open **Models** in the application to:
 - See installed local GGUF models.
