@@ -174,9 +174,9 @@ class ChatWindow(QMainWindow):
             who = self.settings.username if message["role"] == "user" else "Oblivion"
             timestamp = escape(self._format_timestamp(message.get("created_at")))
             safe_name = escape(who)
-            safe = escape(message["content"].lstrip()).replace("\n", "<br>")
+            safe = escape(message["content"].strip()).replace("\n", "<br>")
             blocks.append(
-                f"<div style='margin:0 0 10px 0'><b>[{timestamp}] {safe_name}</b><br>{safe}</div>"
+                f"<div style='margin:0 0 1em 0'><b>[{timestamp}] {safe_name}:</b><br>{safe}</div>"
             )
         self.transcript.setHtml("".join(blocks))
 
@@ -252,7 +252,7 @@ class ChatWindow(QMainWindow):
             cursor.movePosition(cursor.MoveOperation.End)
             self.transcript.setTextCursor(cursor)
             self.transcript.insertHtml(
-                f"<div style='margin:0 0 10px 0'><b>[{timestamp}] Oblivion</b><br>"
+                f"<div style='margin:1em 0 1em 0'><b>[{timestamp}] Oblivion:</b><br>"
             )
             self._current_reply = ""
             self._reply_started = False
@@ -281,7 +281,7 @@ class ChatWindow(QMainWindow):
             self._reply_started = True
         cursor = self.transcript.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
-        cursor.insertText(text)
+        cursor.insertHtml(escape(text).replace("\\n", "<br>"))
         self.transcript.setTextCursor(cursor)
         self.transcript.ensureCursorVisible()
         if not hasattr(self, "_current_reply"):
@@ -295,6 +295,10 @@ class ChatWindow(QMainWindow):
         reply = getattr(self, "_current_reply", "").strip()
         self._current_reply = ""
         self._reply_started = False
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertHtml("</div>")
+        self.transcript.setTextCursor(cursor)
         if reply:
             self.store.add_message(self.conversation_id, "assistant", reply)
         self.thread = None
