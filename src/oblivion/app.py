@@ -72,7 +72,7 @@ class GenerationWorker(QObject):
                             "results below. Do not claim the changes are active until restart. "
                             "Do not describe tests as passed unless the recorded test status is passed. "
                             "Exact result: "
-                            + str({"files": result["files"], "mod_paths": result["mod_paths"],
+                            + str({"operations": result["operations"], "mod_paths": result["mod_paths"],
                                    "dependency_impact": result["impact"],
                                    "checks": {key: value for key, value in result["checks"].items()
                                               if key != "test_output"},
