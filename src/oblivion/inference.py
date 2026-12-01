@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from pathlib import Path
-from threading import Event, Lock
+from threading import Event, RLock
 from typing import Any
 
 
@@ -18,7 +18,7 @@ class LocalModel:
     def __init__(self) -> None:
         self._model: Any | None = None
         self._loaded_path: str | None = None
-        self._lock = Lock()
+        self._lock = RLock()
 
     @property
     def loaded(self) -> bool:
