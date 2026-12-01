@@ -149,6 +149,7 @@ class MemoryLearner:
                 source_conversation_id=conversation_id,
                 source_message_id=message_id,
                 source_created_at=source["created_at"],
+                source_conversation_title=store.conversation_title(conversation_id) or "",
                 supersedes=supersedes,
             )
             if memory_id:
