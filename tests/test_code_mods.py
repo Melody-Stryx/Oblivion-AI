@@ -49,10 +49,14 @@ def test_editor_can_change_any_module_and_create_new_modules(tmp_path, monkeypat
     model = FakeModel([
         json.dumps({"files": [
             {"path": "src/oblivion/inference.py", "action": "create", "reason": "new module"},
-            {"path": "src/oblivion/app.py", "action": "update", "reason": "wire module"},
+            {"path": "src/oblivion/app.py", "action": "update",
+             "focus": ["ChatWindow.send"], "reason": "wire module"},
         ]}),
         json.dumps({"content": '"""New inference component."""\n\ndef infer():\n    return "new"\n'}),
-        json.dumps({"content": '"""Updated UI."""\nclass ChatWindow:\n    def send(self):\n        return "updated"\n'}),
+        json.dumps({"edits": [{
+            "old": "    def send(self):\n        return 'original'\n",
+            "new": "    def send(self):\n        return 'updated'\n",
+        }]}),
     ])
 
     result = engine.apply_request("Add a new inference component to Oblivion", model)
@@ -76,9 +80,13 @@ def test_editor_writes_only_after_successful_validation(tmp_path, monkeypatch):
     )
     model = FakeModel([
         json.dumps({"files": [
-            {"path": "src/oblivion/app.py", "action": "update", "reason": "change"},
+            {"path": "src/oblivion/app.py", "action": "update",
+             "focus": ["ChatWindow.send"], "reason": "change"},
         ]}),
-        json.dumps({"content": 'class ChatWindow:\n    def send(self):\n        return "changed"\n'}),
+        json.dumps({"edits": [{
+            "old": "    def send(self):\n        return 'original'\n",
+            "new": "    def send(self):\n        return 'changed'\n",
+        }]}),
     ])
 
     with pytest.raises(RuntimeError, match="failed the project test suite"):
