@@ -111,17 +111,17 @@ if ($NeedsInstall) {
     & $VenvPython -m pip install -e ".[dev]"
     if ($LASTEXITCODE -ne 0) { Stop-WithMessage "Oblivion application dependency installation failed." }
 
-    Write-Host "Finding the prebuilt CUDA 12.8 wheel for llama.cpp..."
+    Write-Host "Finding the prebuilt CUDA 12.6 wheel for llama.cpp..."
     try {
         $Headers = @{ "User-Agent" = "Oblivion-AI-Installer" }
-        $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/JamePeng/llama-cpp-python/releases/tags/v0.4.9" -Headers $Headers
+        $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/JamePeng/llama-cpp-python/releases/tags/v0.4.9-cu126-win-20261201" -Headers $Headers
         $Wheel = $Release.assets | Where-Object {
-            $_.name -match "0\.4\.9.*cu128" -and
+            $_.name -match "0\.4\.9.*cu126" -and
             $_.name -match "cp311-cp311-win_amd64\.whl$"
         } | Select-Object -First 1
 
         if (-not $Wheel) {
-            throw "The v0.4.9 CUDA 12.8 CPython 3.11 Windows wheel was not found in the release."
+            throw "The v0.4.9 CUDA 12.6 CPython 3.11 Windows wheel was not found in the release."
         }
 
         $WheelPath = Join-Path $VenvPath $Wheel.name
