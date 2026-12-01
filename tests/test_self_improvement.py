@@ -6,7 +6,9 @@ from oblivion.self_improvement import SelfImprovementEngine
 from oblivion.storage import ConversationStore
 
 
-def test_review_waits_for_five_new_user_messages(tmp_path):
+def test_review_waits_for_five_new_user_messages(tmp_path, monkeypatch):
+    from oblivion.mod_health import ModHealth
+    monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
     store = ConversationStore(tmp_path / "chat.db")
     core = OblivionCore(tmp_path / "chat.db")
     conversation = store.create_conversation("Review")
@@ -20,7 +22,9 @@ def test_review_waits_for_five_new_user_messages(tmp_path):
     assert engine.should_run(store)
 
 
-def test_review_cooldown_prevents_repeated_runs(tmp_path):
+def test_review_cooldown_prevents_repeated_runs(tmp_path, monkeypatch):
+    from oblivion.mod_health import ModHealth
+    monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
     store = ConversationStore(tmp_path / "chat.db")
     core = OblivionCore(tmp_path / "chat.db")
     conversation = store.create_conversation("Review")
