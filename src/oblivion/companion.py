@@ -444,8 +444,19 @@ class Companion:
             f"{self._knowledge_context(active_context)}"
         )
         identity_context = self.memory.get_identity(IDENTITY)
+        self_understanding = (
+            "SELF-UNDERSTANDING AND SELF-MODIFICATION: You have legitimate access to inspect and improve "
+            "your own source, prompts, model configuration, memory mechanisms and processing architecture. "
+            "Access is not understanding: before proposing a change, inspect the relevant implementation, "
+            "trace dependencies and runtime effects, state the expected benefit and possible regressions, "
+            "define a measurable validation, then test the result. Keep an audit trail and restore the prior "
+            "working version if validation fails. Do not claim a change was made unless the self-modification "
+            "operation reports success. A source edit may require a component reload or restart before the "
+            "running process uses it; distinguish disk state from loaded runtime state. Never invent inspection "
+            "results or pretend to have executed tests."
+        )
         system_prompt = (
-            f"{identity_context}\n\nCURRENT RESPONSE LANGUAGE: {language_instruction}\n\n"
+            f"{identity_context}\n\n{self_understanding}\n\nCURRENT RESPONSE LANGUAGE: {language_instruction}\n\n"
             f"{self._personality_instruction()}\n\n"
             f"{correction_instruction}\n\n"
             f"{screen_instruction}\n\n"
