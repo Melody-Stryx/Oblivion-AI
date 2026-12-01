@@ -53,3 +53,8 @@ pytest
 ```
 
 The project is being rebuilt in verified stages. The acceptance criterion for the first stage is a repeatable local chat session: load a selected model, send a message, receive streamed text, stop generation, close and reopen the app, and retain the conversation.
+
+
+## Conversational UI code mods
+
+Oblivion can recognise explicit UI-change requests in chat and use the active local model to generate a reversible override for `src/oblivion/app.py`. The first version edits only an allowlist of existing `ChatWindow` UI methods. It preserves method signatures and class structure, rejects selected dangerous operations, and compiles the complete candidate file before writing it under `mods/`. The upstream source remains unchanged in Git. The launcher applies the mod on the next start, and Settings → Manage mods can disable it. This is a constrained first step, not unrestricted self-modification: it does not yet edit inference, memory, storage, launcher, or other application modules, and syntax validation does not guarantee correct runtime behaviour.
