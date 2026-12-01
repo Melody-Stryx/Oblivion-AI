@@ -46,22 +46,19 @@ function Update-Oblivion {
         }
 
         $ExcludedDirectories = @(".git", ".venv", "venv", "models", "__pycache__", ".pytest_cache", "build", "dist")
-        $CopyDirectory = {
-            param([string]$Source, [string]$Destination)
-            New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-            foreach ($File in Get-ChildItem -LiteralPath $Source -File -Force) {
-                if ($File.Name -eq ".oblivion-version" -or $File.Name -eq ".env" -or
-                    $File.Name -like "*.sqlite3" -or $File.Name -like "*.db") {
-                    continue
-                }
-                Copy-Item -LiteralPath $File.FullName -Destination (Join-Path $Destination $File.Name) -Force
+        foreach ($File in Get-ChildItem -LiteralPath $SourceRoot.FullName -File -Recurse -Force) {
+            $RelativePath = $File.FullName.Substring($SourceRoot.FullName.Length).TrimStart([char[]]"\/")
+            $Segments = $RelativePath -split "[\\/]"
+            if ($Segments | Where-Object { $ExcludedDirectories -contains $_ }) { continue }
+            if ($File.Name -eq ".oblivion-version" -or $File.Name -eq ".env" -or
+                $File.Name -like "*.sqlite3" -or $File.Name -like "*.db") {
+                continue
             }
-            foreach ($Directory in Get-ChildItem -LiteralPath $Source -Directory -Force) {
-                if ($ExcludedDirectories -contains $Directory.Name) { continue }
-                & $CopyDirectory $Directory.FullName (Join-Path $Destination $Directory.Name)
-            }
+            $DestinationPath = Join-Path $PSScriptRoot $RelativePath
+            $DestinationDirectory = Split-Path -Parent $DestinationPath
+            New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
+            Copy-Item -LiteralPath $File.FullName -Destination $DestinationPath -Force
         }
-        & $CopyDirectory $SourceRoot.FullName $PSScriptRoot
 
         Set-Content -LiteralPath $VersionFile -Value $LatestCommit -NoNewline
         Write-Host "Oblivion updated successfully."
