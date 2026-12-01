@@ -13,12 +13,13 @@ from langdetect import detect_langs, LangDetectException
 from oblivion.memory import EncryptedMemory
 from oblivion.research import research_sources, verification_query
 from oblivion.dps import is_dps_request
-from oblivion.providers import get_cloud_api_key, normalize_local_ollama_url
+from oblivion.providers import get_cloud_api_key
+from oblivion.inference import LocalModelRuntime
 from oblivion.self_tuning import SelfTuner
 from oblivion.self_modification import SelfModificationManager
 from oblivion.maintenance import SelfMaintenanceManager
 
-DEFAULT_CHAT_MODEL = "qwen3.5:9b"
+DEFAULT_CHAT_MODEL = "qwen3.5-9b-q4"
 LEGACY_DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
 
 IDENTITY = """You are Oblivion.
@@ -112,8 +113,7 @@ Be useful without taking over. Keep your self-description consistent with Oblivi
 
 @dataclass(frozen=True)
 class ChatConfig:
-    ollama_url: str
-    ollama_model: str
+    model_id: str
     cloud_url: str
     cloud_model: str
     cloud_api_key: str
@@ -122,8 +122,9 @@ class ChatConfig:
     @classmethod
     def from_environment(cls) -> "ChatConfig":
         return cls(
-            ollama_url=normalize_local_ollama_url(os.getenv("OBLIVION_OLLAMA_URL", "http://127.0.0.1:11434")),
-            ollama_model=(os.getenv("OBLIVION_CHAT_MODEL", "").strip() or os.getenv("OBLIVION_OLLAMA_MODEL", "").strip() or DEFAULT_CHAT_MODEL),
+            model_id=(os.getenv("OBLIVION_MODEL_ID", "").strip()
+                      or os.getenv("OBLIVION_CHAT_MODEL", "").strip()
+                      or DEFAULT_CHAT_MODEL),
             cloud_url=os.getenv("OBLIVION_CLOUD_BASE_URL", "").rstrip("/"),
             cloud_model=os.getenv("OBLIVION_CHAT_CLOUD_MODEL", os.getenv("OBLIVION_CLOUD_MODEL", "")).strip(),
             cloud_api_key=get_cloud_api_key(),
@@ -132,7 +133,7 @@ class ChatConfig:
 
     @property
     def local_ready(self) -> bool:
-        return bool(self.ollama_model)
+        return True
 
     @property
     def cloud_ready(self) -> bool:
@@ -230,9 +231,11 @@ def is_invalid_screen_commentary(answer: str) -> bool:
 
 
 class Companion:
-    def __init__(self, config: ChatConfig, memory: EncryptedMemory) -> None:
+    def __init__(self, config: ChatConfig, memory: EncryptedMemory,
+                 local_runtime: LocalModelRuntime | None = None) -> None:
         self.config = config
         self.memory = memory
+        self.local_runtime = local_runtime or LocalModelRuntime()
         self.self_tuner = SelfTuner(memory)
         module_path = Path(__file__).resolve()
         source_root = module_path.parents[2]
@@ -290,28 +293,13 @@ class Companion:
             f"CURRENT FILE INVENTORY:\n{json.dumps(inventory)}\n\n"
             f"CANDIDATES:\n{json.dumps(candidates, ensure_ascii=False)}"
         )
-        response = requests.post(
-            f"{self.config.ollama_url}/api/chat",
-            json={
-                "model": self.config.ollama_model,
-                "stream": False,
-                "format": "json",
-                "think": False,
-                "messages": [
-                    {"role": "system", "content": "You are Oblivion's cautious software architecture reviewer. Return valid JSON only."},
-                    {"role": "user", "content": prompt},
-                ],
-                "options": {
-                    "temperature": 0,
-                    "num_ctx": int(os.getenv("OBLIVION_MAINTENANCE_CONTEXT", "8192")),
-                    "num_predict": 1600,
-                    "num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
-                },
-            },
-            timeout=(4, max(60.0, float(os.getenv("OBLIVION_MAINTENANCE_TIMEOUT_SECONDS", "180")))),
+        message = self.local_runtime.complete(
+            [
+                {"role": "system", "content": "You are Oblivion's cautious software architecture reviewer. Return valid JSON only."},
+                {"role": "user", "content": prompt},
+            ],
+            max_tokens=1600, temperature=0.0, json_mode=True,
         )
-        response.raise_for_status()
-        message = response.json().get("message", {}).get("content", "")
         result = json.loads(message)
         decisions = result.get("decisions", [])
         allowed = {item["path"] for item in candidates}
@@ -565,80 +553,34 @@ class Companion:
 
         if route == "local":
             if not self.config.local_ready:
-                raise RuntimeError("No chat model is configured. Set OBLIVION_CHAT_MODEL to a local Ollama chat model.")
-            try:
-                local_payload = {
-                    "model": self.config.ollama_model,
-                    "messages": messages,
-                    "stream": bool(on_delta),
-                    "keep_alive": os.getenv("OBLIVION_MODEL_KEEP_ALIVE", "15m"),
-                    "options": {
-                        "num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
-                        "num_ctx": int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096")),
-                        "num_batch": int(os.getenv("OBLIVION_GPU_BATCH", "128")),
-                        "num_predict": int(self.self_tuner.current("reasoning_tokens")),
-                    },
-                }
-                response = requests.post(
-                    f"{self.config.ollama_url}/api/chat",
-                    json=local_payload,
-                    stream=bool(on_delta),
-                    timeout=(4, max(30.0, float(os.getenv("OBLIVION_CHAT_TIMEOUT_SECONDS", "120")))),
-                )
-                response.raise_for_status()
+                raise RuntimeError("The embedded local inference engine is unavailable.")
+            streamed_parts: list[str] = []
+            def emit_delta(token: str) -> None:
+                streamed_parts.append(token)
                 if on_delta:
-                    parts = []
-                    for line in response.iter_lines(decode_unicode=True):
-                        if cancel_event and cancel_event.is_set():
-                            response.close()
-                            raise InterruptedError("Voice turn interrupted by the user.")
-                        if not line:
-                            continue
-                        try:
-                            event = json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
-                        token = event.get("message", {}).get("content", "")
-                        if token:
-                            parts.append(token)
-                            on_delta(token)
-                        if event.get("done"):
-                            break
-                    response.close()
-                    answer = "".join(parts).strip()
-                else:
-                    data = response.json()
-                    answer = data.get("message", {}).get("content", "").strip()
+                    on_delta(token)
+            try:
+                answer = self.local_runtime.complete(
+                    messages,
+                    max_tokens=int(self.self_tuner.current("reasoning_tokens")),
+                    temperature=0.7,
+                    on_delta=emit_delta if on_delta else None,
+                    cancel_event=cancel_event,
+                )
+                if not answer and not streamed_parts:
+                    answer = self.local_runtime.complete(
+                        messages,
+                        max_tokens=max(256, int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "512"))),
+                        temperature=0.2,
+                        cancel_event=cancel_event,
+                    )
                 if not answer:
-                    # Some thinking-capable models can spend the whole generation
-                    # budget reasoning without producing a user-facing message.
-                    # Retry once with thinking disabled before treating it as failure.
-                    retry_payload = dict(local_payload)
-                    retry_payload["think"] = False
-                    retry_payload["stream"] = False
-                    retry_payload["options"] = dict(local_payload["options"])
-                    retry_payload["options"]["num_predict"] = max(
-                        256, int(os.getenv("OBLIVION_CHAT_MAX_TOKENS", "512"))
-                    )
-                    response = requests.post(
-                        f"{self.config.ollama_url}/api/chat",
-                        json=retry_payload,
-                        timeout=(4, max(30.0, float(os.getenv("OBLIVION_CHAT_TIMEOUT_SECONDS", "120")))),
-                    )
-                    response.raise_for_status()
-                    data = response.json()
-                    answer = data.get("message", {}).get("content", "").strip()
-                    if not answer and not self.config.cloud_ready:
-                        raise RuntimeError(
-                            "Ollama completed without a user-facing message, even after a non-thinking retry."
-                        )
-                    if not answer:
-                        raise requests.RequestException("Ollama returned an empty response after retry.")
+                    raise RuntimeError("The embedded model returned an empty response.")
                 actual_route = "local"
-            except requests.RequestException:
-                if on_delta and "parts" in locals() and parts:
-                    raise
-                if not self.config.cloud_ready:
+            except InterruptedError:
+                raise
+            except Exception:
+                if streamed_parts or not self.config.cloud_ready:
                     raise
                 endpoint = self.config.cloud_url
                 if not endpoint.endswith("/chat/completions"):
@@ -759,17 +701,10 @@ class Companion:
                     {"role": "user", "content": prompt}]
         if route == "local":
             try:
-                response = requests.post(
-                    f"{self.config.ollama_url}/api/chat",
-                    json={"model": self.config.ollama_model, "messages": messages,
-                          "stream": False, "format": "json", "keep_alive": os.getenv("OBLIVION_MODEL_KEEP_ALIVE", "5m"),
-                          "options": {"num_ctx": 2048, "num_batch": 64,
-                                      "num_predict": 220, "temperature": 0.1}},
-                    timeout=(4, 60),
+                raw = self.local_runtime.complete(
+                    messages, max_tokens=220, temperature=0.1, json_mode=True,
                 )
-                response.raise_for_status()
-                raw = response.json().get("message", {}).get("content", "")
-            except requests.RequestException:
+            except Exception:
                 if not self.config.cloud_ready:
                     raise
                 route = "cloud"
@@ -861,17 +796,12 @@ class Companion:
         ]
         if route == "local":
             if not self.config.local_ready:
-                raise RuntimeError("No local model is configured for research.")
+                raise RuntimeError("The embedded local inference engine is unavailable.")
             try:
-                response = requests.post(
-                    f"{self.config.ollama_url}/api/chat",
-                    json={"model": self.config.ollama_model, "messages": messages, "stream": False,
-                          "keep_alive": "5m", "options": {"num_predict": 900, "temperature": 0.2}},
-                    timeout=(4, 150),
+                answer = self.local_runtime.complete(
+                    messages, max_tokens=900, temperature=0.2,
                 )
-                response.raise_for_status()
-                answer = response.json().get("message", {}).get("content", "").strip()
-            except requests.RequestException:
+            except Exception:
                 if not self.config.cloud_ready:
                     raise
                 route = "cloud"
