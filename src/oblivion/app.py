@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime
+from html import escape
 from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import QObject, QThread, Signal, Qt
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QDialog, QMainWindow, QMessageBox, QPushButton, QSplitter, QTextBrowser,
+    QDialog, QInputDialog, QMainWindow, QMessageBox, QPushButton, QSplitter, QTextBrowser,
     QTextEdit, QVBoxLayout, QWidget,
 )
 
@@ -86,12 +88,15 @@ class ChatWindow(QMainWindow):
         panel_layout = QVBoxLayout(panel)
         toolbar = QHBoxLayout()
         self.status = QLabel("Not connected")
-        settings_button = QPushButton("Models")
-        settings_button.clicked.connect(self._manage_models)
+        settings_button = QPushButton("Settings")
+        settings_button.clicked.connect(self._edit_settings)
+        models_button = QPushButton("Models")
+        models_button.clicked.connect(self._manage_models)
         new_button = QPushButton("New chat")
         new_button.clicked.connect(self._new_conversation)
         toolbar.addWidget(self.status, 1)
         toolbar.addWidget(settings_button)
+        toolbar.addWidget(models_button)
         toolbar.addWidget(new_button)
         panel_layout.addLayout(toolbar)
         self.transcript = QTextBrowser()
@@ -120,6 +125,15 @@ class ChatWindow(QMainWindow):
     def _set_status(self, text: str) -> None:
         self.status.setText(text)
 
+    def _edit_settings(self) -> None:
+        username, accepted = QInputDialog.getText(
+            self, "Display settings", "Your chat name:", text=self.settings.username
+        )
+        if accepted:
+            self.settings.username = username.strip() or "You"
+            self.settings.save()
+            self._render_history()
+
     def _refresh_conversations(self) -> None:
         self.conversation_list.blockSignals(True)
         self.conversation_list.clear()
@@ -144,14 +158,27 @@ class ChatWindow(QMainWindow):
         self.conversation_id = conversation_id
         self._render_history()
 
+    @staticmethod
+    def _format_timestamp(value: str | None = None) -> str:
+        try:
+            moment = datetime.fromisoformat(value) if value else datetime.now().astimezone()
+            return moment.astimezone().strftime("%Y-%m-%d %I:%M %p")
+        except (TypeError, ValueError):
+            return datetime.now().astimezone().strftime("%Y-%m-%d %I:%M %p")
+
     def _render_history(self) -> None:
-        self.transcript.clear()
+        blocks = []
         for message in self.store.messages(self.conversation_id):
             if message["role"] == "system":
                 continue
-            who = "You" if message["role"] == "user" else "Oblivion"
-            safe = message["content"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
-            self.transcript.append(f"<b>{who}</b><br>{safe}<br>")
+            who = self.settings.username if message["role"] == "user" else "Oblivion"
+            timestamp = escape(self._format_timestamp(message.get("created_at")))
+            safe_name = escape(who)
+            safe = escape(message["content"]).replace("\n", "<br>")
+            blocks.append(
+                f"<div style='margin:0 0 10px 0'><b>[{timestamp}] {safe_name}</b><br>{safe}</div>"
+            )
+        self.transcript.setHtml("".join(blocks))
 
     def _manage_models(self) -> None:
         if self.thread is not None:
@@ -220,7 +247,13 @@ class ChatWindow(QMainWindow):
             self._refresh_conversations()
             messages = [{"role": "system", "content": "You are Oblivion, an intelligent, independent local AI companion. Speak naturally, as a conversational partner, not a customer-support agent. Be direct, thoughtful, technically capable, and concise without omitting information the user needs. Do not use emojis. Do not use scripted service language, generic offers of assistance, or phrases such as 'How can I assist you today?'. Respond to the actual conversational context; a simple greeting needs only a simple greeting. Do not reveal or print private reasoning, internal deliberation, or analysis. Never output <think> tags or their contents. Provide only the response intended for the user. Be accurate, distinguish facts from uncertainty, and never invent information. Do not merely agree with the user: correct errors plainly and explain why when useful."}]
             messages.extend(self.store.messages(self.conversation_id))
-            self.transcript.append("<b>Oblivion</b><br>")
+            timestamp = escape(self._format_timestamp())
+            cursor = self.transcript.textCursor()
+            cursor.movePosition(cursor.MoveOperation.End)
+            self.transcript.setTextCursor(cursor)
+            self.transcript.insertHtml(
+                f"<div style='margin:0 0 10px 0'><b>[{timestamp}] Oblivion</b><br>"
+            )
             self.cancel_event = Event()
             self.thread = QThread()
             self.worker = GenerationWorker(self.model, messages, self.settings, self.cancel_event)
