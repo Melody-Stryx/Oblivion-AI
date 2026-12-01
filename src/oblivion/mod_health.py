@@ -121,7 +121,9 @@ class ModHealth:
             settings.save()
         self._record_failure(key, reason)
 
-    def _isolated_env(self, temporary: str) -> dict[str, str]:
+    def _isolated_env(
+        self, temporary: str, source_root: Path | None = None
+    ) -> dict[str, str]:
         env = os.environ.copy()
         home = Path(temporary) / "home"
         for name, folder in {
@@ -138,7 +140,7 @@ class ModHealth:
             path = Path(temporary) / folder
             path.mkdir(parents=True, exist_ok=True)
             env[name] = str(path)
-        env["PYTHONPATH"] = str(self.project_root / "src") + os.pathsep + env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(source_root or (self.project_root / "src")) + os.pathsep + env.get("PYTHONPATH", "")
         env["QT_QPA_PLATFORM"] = "offscreen"
         return env
 
@@ -166,11 +168,19 @@ class ModHealth:
 
     def _run_tests(self) -> tuple[str, str]:
         with tempfile.TemporaryDirectory(prefix="oblivion-mod-tests-") as temporary:
+            workspace = Path(temporary) / "project"
+            ignored = shutil.ignore_patterns(
+                ".git", ".venv", "venv", "__pycache__", "models", "mods",
+                "dist", "build", ".pytest_cache", ".oblivion-*", ".env", ".env.*",
+                "secrets", "credentials", "*.pem", "*.key", "*.p12", "*.pfx",
+                "*.sqlite", "*.db", "*.gguf",
+            )
+            shutil.copytree(self.project_root, workspace, ignore=ignored)
             try:
                 result = subprocess.run(
                     [sys.executable, "-m", "pytest", "-q"],
-                    cwd=self.project_root,
-                    env=self._isolated_env(temporary),
+                    cwd=workspace,
+                    env=self._isolated_env(temporary, workspace / "src"),
                     capture_output=True,
                     text=True,
                     timeout=150,
