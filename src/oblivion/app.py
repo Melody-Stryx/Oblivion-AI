@@ -1090,6 +1090,8 @@ class OblivionWindow(QMainWindow):
         ))
         self.status.setText(f"Here. Last response used {route.upper()} inference.")
         if self.speech_enabled:
+            if self.voice_listener and self.voice_listener.isRunning():
+                self.voice_listener.pause()
             self.speech_thread = SpeechOutputThread(
                 answer,
                 self.voice_choice.currentData() or "",
@@ -1316,8 +1318,6 @@ class OblivionWindow(QMainWindow):
         normalized = " ".join(f"{marker} {visual}".lower().split())
         if (visual and marker in {"[URGENT]", "[DISCOVERY]", "[CHAT]"}
                 and normalized != self.last_screen_commentary_text
-                and self.pending_message is None
-                and not self.chat_busy
                 and not (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())):
             self.last_screen_commentary_text = normalized
             self.screen_commentary_thread = ScreenCommentaryThread(self.companion, observation, mode)
