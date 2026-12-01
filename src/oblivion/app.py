@@ -1083,6 +1083,7 @@ class OblivionWindow(QMainWindow):
         speaker_name = self.chat_config.user_name or "You"
         self.chat_output.append(f"<b>{self._html(speaker_name)}:</b> {self._html(message)}")
         self.chat_queue.append(message)
+        # Screen capture continues while I finish the current request; chat is queued independently.
         self._start_next_chat()
 
     def _start_next_chat(self):
@@ -1266,8 +1267,6 @@ class OblivionWindow(QMainWindow):
                 and not (self.research_thread and self.research_thread.isRunning())):
             message, self.pending_message = self.pending_message, None
             self._start_chat(message)
-            if self.pending_message is not None or self.chat_busy:
-                return
         if (not self.observing
                 or (self.analysis_thread and self.analysis_thread.isRunning())
                 or (self.screen_commentary_thread and self.screen_commentary_thread.isRunning())
