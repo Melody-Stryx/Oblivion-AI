@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import itertools
 import math
+import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
@@ -161,3 +162,117 @@ def is_dps_request(user_text: str) -> bool:
         "optimize damage", "optimise damage", "maximize damage", "maximise damage",
     )
     return any(term in text for term in intent)
+
+
+def analyse_sourced_profile(profile: Mapping[str, Any], sources: Sequence[Any]) -> dict[str, Any]:
+    """Validate a researched damage profile and calculate it only with source-backed formula evidence."""
+    if not isinstance(profile, Mapping):
+        return {"status": "invalid", "reason": "The calculation profile is not an object."}
+    formula = str(profile.get("formula", "")).strip()
+    if not formula:
+        missing = profile.get("missing_inputs", [])
+        return {
+            "status": "missing_inputs" if isinstance(missing, list) and missing else "unverified",
+            "missing_inputs": [str(item)[:200] for item in missing[:12]] if isinstance(missing, list) else [],
+            "reason": "No explicit damage formula was established.",
+        }
+    evidence = profile.get("formula_evidence", [])
+    if not isinstance(evidence, list) or not evidence:
+        return {"status": "unverified", "reason": "The formula has no directly quoted source evidence."}
+
+    def normalize(value: str) -> str:
+        return " ".join(value.casefold().split())
+
+    verified_quotes = []
+    for item in evidence[:8]:
+        if not isinstance(item, Mapping):
+            continue
+        try:
+            source_index = int(item.get("source_index", 0))
+        except (TypeError, ValueError):
+            continue
+        quote = str(item.get("quote", "")).strip()
+        if source_index < 1 or source_index > len(sources) or len(quote) < 12:
+            continue
+        excerpt = str(getattr(sources[source_index - 1], "excerpt", ""))
+        if normalize(quote) not in normalize(excerpt):
+            continue
+        verified_quotes.append({"source_index": source_index, "quote": quote[:500]})
+    if not verified_quotes:
+        return {"status": "unverified", "reason": "The quoted formula evidence could not be matched to retrieved source text."}
+
+    fixed_raw = profile.get("fixed_variables", {})
+    options_raw = profile.get("variable_options", {})
+    if not isinstance(fixed_raw, Mapping) or not isinstance(options_raw, Mapping):
+        return {"status": "invalid", "reason": "Formula variables must be supplied as objects."}
+    try:
+        fixed = {str(key): float(value) for key, value in fixed_raw.items()}
+        options = {
+            str(key): [float(value) for value in values]
+            for key, values in options_raw.items()
+            if isinstance(values, list)
+        }
+        if any(not values for values in options.values()):
+            return {"status": "invalid", "reason": "An optimisable variable has no candidate values."}
+        if len(options) != len(options_raw):
+            return {"status": "invalid", "reason": "Every optimisable variable must have a numeric candidate list."}
+        if any(not math.isfinite(value) for value in fixed.values()):
+            raise ValueError("Fixed variables must be finite.")
+        if any(not math.isfinite(value) for values in options.values() for value in values):
+            raise ValueError("Candidate values must be finite.")
+    except (TypeError, ValueError) as exc:
+        return {"status": "invalid", "reason": str(exc)}
+
+    missing = profile.get("missing_inputs", [])
+    if isinstance(missing, list) and missing:
+        return {
+            "status": "missing_inputs",
+            "missing_inputs": [str(item)[:200] for item in missing[:12]],
+            "formula": formula,
+            "formula_evidence": verified_quotes,
+        }
+    if not fixed and not options:
+        return {"status": "missing_inputs", "missing_inputs": ["Required character, weapon, target or build stats."],
+                "formula": formula, "formula_evidence": verified_quotes}
+
+    try:
+        variable_names = {
+            node.id for node in ast.walk(ast.parse(formula, mode="eval"))
+            if isinstance(node, ast.Name) and node.id not in _ALLOWED_FUNCTIONS
+        }
+        available = set(fixed) | set(options)
+        absent = sorted(variable_names - available)
+        if absent:
+            return {"status": "missing_inputs", "missing_inputs": absent,
+                    "formula": formula, "formula_evidence": verified_quotes}
+        constraints = profile.get("constraints", [])
+        if not isinstance(constraints, list) or any(not isinstance(rule, str) for rule in constraints):
+            return {"status": "invalid", "reason": "Constraints must be a list of expressions."}
+        if options:
+            result = optimize_dps(
+                formula, options, fixed_variables=fixed, constraints=constraints,
+                max_combinations=100_000,
+            )
+            calculation = {
+                "dps": result.dps,
+                "variables": result.variables,
+                "combinations_checked": result.combinations_checked,
+            }
+        else:
+            calculation = {"dps": evaluate_formula(formula, fixed), "variables": fixed,
+                           "combinations_checked": 1}
+    except (FormulaError, ValueError, TypeError, OverflowError) as exc:
+        return {"status": "invalid", "reason": str(exc), "formula": formula}
+
+    return {
+        "status": "calculated",
+        "game": str(profile.get("game", "Unknown game"))[:100],
+        "target": str(profile.get("target", "Unspecified target"))[:200],
+        "version": str(profile.get("version", "Unspecified version"))[:100],
+        "formula": formula,
+        "units": str(profile.get("units", "DPS; confirm game-specific unit"))[:120],
+        "assumptions": [str(item)[:300] for item in profile.get("assumptions", [])[:12]]
+            if isinstance(profile.get("assumptions", []), list) else [],
+        "formula_evidence": verified_quotes,
+        **calculation,
+    }
