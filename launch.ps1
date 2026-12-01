@@ -219,9 +219,13 @@ function Apply-OblivionMods {
 
     $Applied = 0
     $Disabled = 0
+    $Deleted = 0
     foreach ($ModFile in Get-ChildItem -LiteralPath $ModRoot -File -Recurse -Force) {
         $RelativePath = $ModFile.FullName.Substring($ModRoot.Length).TrimStart([char[]]"\\/")
         $RelativeKey = $RelativePath.Replace("\", "/")
+        if ($RelativeKey.StartsWith(".delete/", [System.StringComparison]::OrdinalIgnoreCase)) {
+            continue
+        }
         $DestinationPath = Join-Path $PSScriptRoot $RelativePath
         $DestinationDirectory = Split-Path -Parent $DestinationPath
         New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
@@ -256,7 +260,36 @@ function Apply-OblivionMods {
         Copy-Item -LiteralPath $ModFile.FullName -Destination $DestinationPath -Force
         $Applied++
     }
-    Write-Host "Applied $Applied local mod(s); $Disabled disabled."
+
+    # Deletion markers are applied after normal overrides so a tombstone wins
+    # regardless of whether the same path also has a file mod. Disabling the
+    # marker restores the upstream or normal-mod file on the next launch.
+    $DeleteRoot = Join-Path $ModRoot ".delete"
+    if (Test-Path -LiteralPath $DeleteRoot) {
+        foreach ($DeleteMarker in Get-ChildItem -LiteralPath $DeleteRoot -File -Recurse -Force) {
+            $RelativePath = $DeleteMarker.FullName.Substring($DeleteRoot.Length).TrimStart([char[]]"\\/")
+            $RelativeKey = (".delete/" + $RelativePath.Replace("\", "/"))
+            if ($DisabledMods -contains $RelativeKey) {
+                $Disabled++
+                continue
+            }
+
+            $DestinationPath = Join-Path $PSScriptRoot $RelativePath
+            if (Test-Path -LiteralPath $DestinationPath -PathType Leaf) {
+                $NormalModPath = Join-Path $ModRoot $RelativePath
+                if (-not (Test-Path -LiteralPath $NormalModPath -PathType Leaf)) {
+                    $BasePath = Join-Path $BaseRoot $RelativePath
+                    $BaseDirectory = Split-Path -Parent $BasePath
+                    New-Item -ItemType Directory -Force -Path $BaseDirectory | Out-Null
+                    Copy-Item -LiteralPath $DestinationPath -Destination $BasePath -Force
+                }
+                Remove-Item -LiteralPath $DestinationPath -Force
+                $Deleted++
+            }
+        }
+    }
+
+    Write-Host "Applied $Applied local mod(s); $Deleted file(s) deleted; $Disabled disabled."
 }
 
 # Restore clean upstream files before updating, preventing previously applied
