@@ -930,9 +930,12 @@ class OblivionWindow(QMainWindow):
             os.environ["OBLIVION_SPEECH_ENABLED"] = "true" if enabled else "false"
         except Exception as exc:
             self.status.setText(f"Couldn't save voice preference: {type(exc).__name__}: {exc}")
-        if not enabled and self.speech_thread and self.speech_thread.isRunning():
-            self.speech_thread.stop()
-        elif enabled:
+        if not enabled:
+            self.speech_queue.clear()
+            if self.speech_thread and self.speech_thread.isRunning():
+                self.speech_thread.stop()
+        else:
+            self._start_next_speech()
             self.status.setText("Oblivion's spoken replies are on.")
 
     def toggle_voice(self, enabled):
