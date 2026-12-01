@@ -34,7 +34,9 @@ class SelfMaintenanceManager:
 
     PROTECTED_SOURCE_NAMES = {
         "__init__.py", "__main__.py", "app.py", "bootstrap.py",
-        "main.py", "conftest.py",
+        "main.py", "conftest.py", "memory.py", "identity.py", "security.py",
+        "privacy.py", "updater.py", "self_modification.py", "maintenance.py",
+        "companion.py", "providers.py", "resource_manager.py",
     }
     SOURCE_SUFFIXES = {".py"}
     TEXT_SUFFIXES = {".py", ".toml", ".md", ".json", ".yaml", ".yml", ".ini", ".cfg"}
@@ -235,7 +237,7 @@ class SelfMaintenanceManager:
                     future_use = str(decision.get("future_use", "uncertain")).casefold()
                     reason = str(decision.get("reason", "")).strip()
                     evidence = str(decision.get("evidence", "")).strip()
-                    if (action != "delete" or confidence < 0.95 or future_use != "none"
+                    if (action != "delete" or not 0.95 <= confidence <= 1.0 or future_use != "none"
                             or len(reason) < 40 or len(evidence) < 30):
                         model_retained.append(relative)
                         continue
