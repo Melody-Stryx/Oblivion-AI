@@ -35,7 +35,7 @@ class ConversationMemory:
                 query, exclude_conversation_id=exclude_conversation_id,
                 limit=self.max_items,
             )
-            self.last_retrieval_mode = "hybrid"
+            self.last_retrieval_mode = "hybrid" if self.semantic is not None else "lexical"
             merged = {}
             for item in semantic + lexical:
                 key = (item["conversation_id"], item["content"])
