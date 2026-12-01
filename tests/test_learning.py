@@ -60,6 +60,12 @@ def test_learning_requires_verbatim_source_evidence_and_keeps_provenance(tmp_pat
     assert memories[0]["evidence_type"] == "explicit"
     assert "concise technical answers" in core.memory_context("How should answers be written?")
     assert "Amsterdam" not in core.memory_context("Where does the user live?")
+    assert MemoryLearner().learn_from_message(
+        model=model, core=core, store=store,
+        conversation_id=conversation_id, message_id=message_id, user_text=source_text,
+    ) == 0
+    with core._connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM core_experiences").fetchone()[0] == 1
 
 
 def test_explicit_correction_supersedes_but_preserves_old_memory(tmp_path):
