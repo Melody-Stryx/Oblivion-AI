@@ -181,16 +181,6 @@ class MemoryLearner:
         ):
             return 0
 
-        try:
-            self.reflect_on_previous_exchange(
-                model=model, core=core, store=store,
-                conversation_id=conversation_id, message_id=message_id,
-                user_text=user_text,
-            )
-        except Exception:
-            # Reflection is independent of memory formation and must remain non-fatal.
-            pass
-
         prior = core.active_memories(limit=40)
         prior_context = [
             {"id": item["id"], "category": item["category"], "content": item["content"]}
