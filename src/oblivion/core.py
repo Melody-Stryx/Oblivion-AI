@@ -145,6 +145,21 @@ class OblivionCore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_core_development_status
                     ON core_development_proposals(status, created_at DESC);
+                CREATE TABLE IF NOT EXISTS core_development_experiments (
+                    id TEXT PRIMARY KEY,
+                    proposal_id TEXT NOT NULL,
+                    baseline TEXT NOT NULL,
+                    observations TEXT NOT NULL DEFAULT '[]',
+                    status TEXT NOT NULL DEFAULT 'active'
+                        CHECK(status IN ('active','evaluated')),
+                    outcome TEXT NOT NULL DEFAULT '',
+                    evaluation TEXT NOT NULL DEFAULT '',
+                    evidence TEXT NOT NULL DEFAULT '',
+                    started_at TEXT NOT NULL,
+                    completed_at TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_core_experiments_proposal
+                    ON core_development_experiments(proposal_id, started_at DESC);
                 """
             )
             memory_columns = {
@@ -659,6 +674,137 @@ class OblivionCore:
                 (status, self._now(), proposal_id),
             )
         return cursor.rowcount == 1
+
+    def start_development_experiment(self, proposal_id: str, baseline: str) -> str | None:
+        """Start a measured run only after a proposal has been implemented."""
+        baseline = baseline.strip()
+        if not baseline:
+            return None
+        experiment_id = str(uuid.uuid4())
+        now = self._now()
+        with self._connect() as db:
+            proposal = db.execute(
+                "SELECT status FROM core_development_proposals WHERE id=?",
+                (proposal_id,),
+            ).fetchone()
+            if proposal is None or proposal[0] != "implemented":
+                return None
+            active = db.execute(
+                "SELECT 1 FROM core_development_experiments "
+                "WHERE proposal_id=? AND status='active' LIMIT 1",
+                (proposal_id,),
+            ).fetchone()
+            if active:
+                return None
+            db.execute(
+                """
+                INSERT INTO core_development_experiments(
+                    id,proposal_id,baseline,observations,status,started_at
+                ) VALUES(?,?,?,'[]','active',?)
+                """,
+                (experiment_id, proposal_id, baseline[:2000], now),
+            )
+        self.record_experience(
+            "development_experiment_started",
+            "Started a measured self-development experiment.",
+            details=f"Proposal: {proposal_id}\nBaseline: {baseline[:500]}",
+            source=f"development_experiment:{experiment_id}",
+        )
+        return experiment_id
+
+    def record_experiment_observation(self, experiment_id: str, observation: str) -> bool:
+        """Append a timestamped observation to an active experiment."""
+        observation = observation.strip()
+        if not observation:
+            return False
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT observations FROM core_development_experiments "
+                "WHERE id=? AND status='active'",
+                (experiment_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            observations = json.loads(row[0])
+            observations.append({"at": self._now(), "text": observation[:2000]})
+            db.execute(
+                "UPDATE core_development_experiments SET observations=? WHERE id=?",
+                (json.dumps(observations, ensure_ascii=False), experiment_id),
+            )
+        return True
+
+    def development_experiments(self, proposal_id: str | None = None,
+                                limit: int = 20) -> list[dict[str, Any]]:
+        query = (
+            "SELECT id,proposal_id,baseline,observations,status,outcome,evaluation,"
+            "evidence,started_at,completed_at FROM core_development_experiments"
+        )
+        values: tuple[Any, ...] = ()
+        if proposal_id:
+            query += " WHERE proposal_id=?"
+            values = (proposal_id,)
+        query += " ORDER BY started_at DESC LIMIT ?"
+        values += (max(1, min(int(limit), 100)),)
+        with self._connect() as db:
+            rows = db.execute(query, values).fetchall()
+        keys = (
+            "id", "proposal_id", "baseline", "observations", "status", "outcome",
+            "evaluation", "evidence", "started_at", "completed_at",
+        )
+        result = []
+        for row in rows:
+            item = dict(zip(keys, row))
+            item["observations"] = json.loads(item["observations"])
+            result.append(item)
+        return result
+
+    def evaluate_development_experiment(
+        self, experiment_id: str, *, outcome: str, evaluation: str, evidence: str,
+    ) -> bool:
+        """Close a run with a human-reviewed outcome and supporting evidence."""
+        if outcome not in {"success", "failure", "inconclusive"}:
+            return False
+        evaluation, evidence = evaluation.strip(), evidence.strip()
+        if not evaluation or not evidence:
+            return False
+        now = self._now()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT proposal_id FROM core_development_experiments "
+                "WHERE id=? AND status='active'",
+                (experiment_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            proposal_id = row[0]
+            db.execute(
+                """
+                UPDATE core_development_experiments
+                SET status='evaluated',outcome=?,evaluation=?,evidence=?,completed_at=?
+                WHERE id=? AND status='active'
+                """,
+                (outcome, evaluation[:2000], evidence[:2000], now, experiment_id),
+            )
+            if outcome == "success":
+                db.execute(
+                    "UPDATE core_development_proposals SET status='verified',updated_at=? "
+                    "WHERE id=? AND status='implemented'",
+                    (now, proposal_id),
+                )
+            elif outcome == "failure":
+                db.execute(
+                    "UPDATE core_development_proposals SET status='reverted',updated_at=? "
+                    "WHERE id=? AND status='implemented'",
+                    (now, proposal_id),
+                )
+        self.record_experience(
+            "development_experiment_evaluated",
+            f"Self-development experiment evaluated: {outcome}.",
+            details=f"Evaluation: {evaluation}\nEvidence: {evidence}",
+            source=f"development_experiment:{experiment_id}",
+            confidence=1.0,
+        )
+        return True
 
     def system_context(self) -> str:
         """Render compact, factual core state for the local model's context."""
