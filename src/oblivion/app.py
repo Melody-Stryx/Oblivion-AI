@@ -647,7 +647,7 @@ class OblivionWindow(QMainWindow):
             + len(report.model_deleted_files)
         )
         logging.info(
-            "Self-maintenance completed: scanned=%s stale_removed=%s redundant_removed=%s orphan_candidates=%s warnings=%s",
+            "Self-maintenance completed: scanned=%s stale_removed=%s duplicate_removed=%s model_reviewed=%s model_deleted=%s model_retained=%s orphan_candidates=%s warnings=%s",
             report.files_scanned, list(report.stale_items_removed),
             list(report.redundant_files_removed), list(report.model_reviewed_files),
             list(report.model_deleted_files), list(report.model_retained_files),
