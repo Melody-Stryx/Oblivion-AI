@@ -153,29 +153,23 @@ class EncryptedMemoryTests(unittest.TestCase):
             self.assertEqual(len(memory.learned_beliefs(include_expired=True)), 1)
 
     def test_screen_learning_keeps_visual_beliefs_as_hypotheses(self):
-        class FakeResponse:
-            def raise_for_status(self):
-                return None
-
-            def json(self):
-                import json
-                return {"message": {"content": json.dumps({
-                    "memories": [],
-                    "beliefs": [{
-                        "domain": "game", "subject": "weapon", "relation": "damage",
-                        "value": "120", "confidence": 0.99, "status": "verified",
-                        "evidence": "A single visible damage number was 120."
-                    }]
-                })}}
-
+        import json
         with tempfile.TemporaryDirectory() as folder:
             memory = self.make_memory(folder)
-            config = ChatConfig("http://localhost:11434", "test-model", "", "", "", "")
-            companion = Companion(config, memory)
-            with patch("oblivion.companion.requests.post", return_value=FakeResponse()):
-                companion.learn_from_experience(
-                    "screen_observation", "Foreground game showed one hit for 120 damage.", "local"
-                )
+            config = ChatConfig("qwen3.5-9b-q4", "", "", "", "")
+            runtime = Mock()
+            runtime.complete.return_value = json.dumps({
+                "memories": [],
+                "beliefs": [{
+                    "domain": "game", "subject": "weapon", "relation": "damage",
+                    "value": "120", "confidence": 0.99, "status": "verified",
+                    "evidence": "A single visible damage number was 120."
+                }]
+            })
+            companion = Companion(config, memory, runtime)
+            companion.learn_from_experience(
+                "screen_observation", "Foreground game showed one hit for 120 damage.", "local"
+            )
             belief = memory.learned_beliefs("game")[0]
             self.assertEqual(belief["status"], "hypothesis")
             self.assertLessEqual(belief["confidence"], 0.70)
