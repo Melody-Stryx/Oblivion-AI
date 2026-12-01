@@ -7,8 +7,8 @@ class FakeEmbedder:
         vectors = {
             "My girlfriend is Cassandra and we share a call and response.": [1.0, 0.0, 0.0],
             "The application uses a local graphics card for inference.": [0.0, 1.0, 0.0],
-            "Who is my partner?": [0.9, 0.1, 0.0],
-            "How does local GPU inference work?": [0.0, 0.9, 0.1],
+            "Represent this sentence for searching relevant passages: Who is my partner?": [0.9, 0.1, 0.0],
+            "Represent this sentence for searching relevant passages: How does local GPU inference work?": [0.0, 0.9, 0.1],
         }
         for text in texts:
             yield vectors[text]
