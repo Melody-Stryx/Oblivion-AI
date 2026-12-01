@@ -116,6 +116,8 @@ class CodeModEngine:
                 try:
                     import ast
                     tree = ast.parse(sample)
+                    if any(isinstance(node, (ast.Import, ast.ImportFrom)) for node in tree.body):
+                        symbols.append("__imports__")
                     for node in tree.body:
                         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
                             symbols.append(node.name)
@@ -177,7 +179,9 @@ class CodeModEngine:
             selected.append("MODULE IMPORTS:\\n" + "".join(imports))
         matched: set[str] = set()
         for requested in focus:
-            found = False
+            found = requested == "__imports__" and bool(imports)
+            if requested == "__imports__" and found:
+                matched.add(requested)
             for node in tree.body:
                 if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
                     if node.name == requested:
@@ -234,7 +238,7 @@ class CodeModEngine:
         return architecture.context(), impact
 
     def _plan(self, request: str, model: Any, inventory: list[dict[str, str]],
-              architecture_context: str) -> list[dict[str, str]]:
+              architecture_context: str) -> list[dict[str, Any]]:
         prompt = (
             "Choose every project file that must be created or changed to fulfil the user's "
             "explicit request. You may edit any application module, tests, configuration, "
@@ -264,7 +268,7 @@ class CodeModEngine:
         files = _parse_json(raw).get("files")
         if not isinstance(files, list):
             raise ValueError("The model did not return a valid file plan.")
-        plan: list[dict[str, str]] = []
+        plan: list[dict[str, Any]] = []
         seen: set[str] = set()
         for item in files:
             if not isinstance(item, dict):
@@ -453,7 +457,7 @@ class CodeModEngine:
 
         changes = {Path(path): content for path, content in generated.items()}
         checks = self._validate_and_test(changes)
-        if checks["tests"] == "failed":
+        if checks["tests"] in {"failed", "timed_out"}:
             raise RuntimeError(
                 "The proposed changes failed the project test suite. No mods were written. "
                 + checks["test_output"]
@@ -498,8 +502,15 @@ class CodeModEngine:
             "result": "created",
         }
         history.append(record)
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        log_path.write_text(json.dumps(history[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            log_path.write_text(
+                json.dumps(history[-100:], ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            record["history_saved"] = True
+        except OSError:
+            record["history_saved"] = False
 
         return {
             "files": [path.as_posix() for path in changes],
