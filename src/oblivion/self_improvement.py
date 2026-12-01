@@ -135,7 +135,7 @@ class SelfImprovementEngine:
         context = {
             "architecture": architecture.context(),
             "files": [{"path": x["path"], "summary": x.get("summary", ""),
-                       "symbols": x.get("symbols", "")} for x in files[:160]],
+                       "symbols": x.get("symbols", "")} for x in files[:100]],
             "explicit_feedback": feedback, "experiences": experiences,
             "failed_mods": failures, "recent_changes": history,
         }
@@ -148,7 +148,7 @@ class SelfImprovementEngine:
             '{"decision":"no_change","confidence":0,"finding":"","evidence":[],"request":"","verification":""}. '
             "For improve, cite exact project paths, feedback:<id>, or mod_failure:<path>. "
             "Evidence entries are {source,observation}. Request is an implementation instruction.\\n\\n"
-            + json.dumps(context, ensure_ascii=False, indent=2)[:28000]
+            + json.dumps(context, ensure_ascii=False, indent=2)[:16000]
         )
         try:
             raw = model.complete([
