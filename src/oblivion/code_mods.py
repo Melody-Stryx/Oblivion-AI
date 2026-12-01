@@ -77,7 +77,9 @@ class CodeModEngine:
         if not isinstance(value, str) or not value.strip() or "\\" in value:
             raise ValueError("The proposed file path is invalid.")
         pure = PurePosixPath(value)
-        if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
+        if (pure.is_absolute() or not pure.parts
+                or any(part in {"", ".", ".."} for part in pure.parts)
+                or ":" in pure.parts[0]):
             raise ValueError(f"Refusing unsafe project path: {value!r}")
         if any(part.lower() in _RESERVED_DIRS for part in pure.parts):
             raise ValueError(f"Refusing to edit a protected runtime directory: {value}")
@@ -85,9 +87,14 @@ class CodeModEngine:
             raise ValueError(f"Refusing to edit local runtime state: {value}")
         relative = Path(*pure.parts)
         destination = self.project_root / relative
-        if destination.is_symlink() or any(parent.is_symlink() for parent in destination.parents
-                                           if parent != self.project_root.parent):
-            raise ValueError(f"Refusing to follow a symbolic link: {value}")
+        mod_destination = self.project_root / "mods" / relative
+        checked_paths = (destination, mod_destination)
+        for candidate in checked_paths:
+            if candidate.is_symlink() or any(
+                parent.is_symlink() for parent in candidate.parents
+                if parent != self.project_root.parent
+            ):
+                raise ValueError(f"Refusing to follow a symbolic link: {value}")
         try:
             destination.resolve().relative_to(self.project_root)
         except ValueError as exc:
