@@ -157,7 +157,7 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn('self.voice_mode_button = QPushButton("Start voice")', app_source)
         self.assertIn('self.voice_mode_button.toggled.connect(self.on_voice_mode_button_toggled)', app_source)
         self.assertIn('VoiceListener(speaker_profile=self.voice_profile)', app_source)
-        self.assertIn('self.memory.set_secure_setting("speaker_profile"', app_source)
+        self.assertIn('"speaker_profile", json.dumps(self.voice_profile', app_source)
         self.assertIn('self.memory.delete_secure_setting("speaker_profile")', app_source)
         self.assertIn('self.speaker_rejected.emit(score)', voice_source)
         self.assertIn('self.speaker_sample.emit(embedding.tolist())', voice_source)
