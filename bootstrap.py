@@ -30,6 +30,33 @@ MODEL_FILES = (
 )
 
 
+def stop_legacy_model_server() -> None:
+    """Stop only the Ollama serve process previously started by Oblivion's old launcher."""
+    local_root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    legacy_log = local_root / "Oblivion" / "logs" / "ollama-serve.log"
+    if not legacy_log.is_file():
+        return
+    script = (
+        "$targets = Get-CimInstance Win32_Process -Filter \"Name='ollama.exe'\" | "
+        "Where-Object { $_.CommandLine -match '(?i)\\sserve(?:\\s|$)' }; "
+        "foreach ($item in $targets) { "
+        "Stop-Process -Id $item.ProcessId -Force -ErrorAction SilentlyContinue }"
+    )
+    try:
+        subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+             "-Command", script],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def ensure_local_model_files(post) -> None:
     """Download model weights only; inference is performed in-process by Oblivion."""
     model_dir = (
@@ -177,6 +204,7 @@ class Launcher:
         app_path = runtime_dir / APP_EXE
         marker = runtime_dir / ".release-version"
         try:
+            stop_legacy_model_server()
             installed = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
             try:
                 self.post("status", "Checking GitHub for updates…")
