@@ -55,6 +55,7 @@ def test_learning_requires_verbatim_source_evidence_and_keeps_provenance(tmp_pat
     assert len(memories) == 1
     assert memories[0]["evidence"] == "I prefer concise technical answers."
     assert memories[0]["source_conversation_id"] == conversation_id
+    assert memories[0]["source_conversation_title"] == "Preferences"
     assert memories[0]["source_message_id"] == message_id
     assert memories[0]["evidence_type"] == "explicit"
     assert "concise technical answers" in core.memory_context("How should answers be written?")
