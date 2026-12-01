@@ -307,6 +307,8 @@ class ModHealth:
 
         fallbacks: list[str] = []
         for key, path in list(entries):
+            if key.startswith(".delete/"):
+                continue
             failure = self._syntax_failure(path)
             if failure:
                 self._fallback(key, f"File validation failed: {failure}")
