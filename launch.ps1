@@ -12,6 +12,7 @@ function Stop-WithMessage([string]$Message) {
 function Update-Oblivion {
     $Repository = "Melody-Stryx/Oblivion-AI"
     $VersionFile = Join-Path $PSScriptRoot ".oblivion-version"
+    $OverrideRoot = Join-Path $PSScriptRoot ".oblivion-local-overrides"
     $TempRoot = Join-Path $env:TEMP ("oblivion-update-" + [guid]::NewGuid().ToString("N"))
     $Headers = @{ "User-Agent" = "Oblivion-AI-Updater"; "Accept" = "application/vnd.github+json" }
 
@@ -45,7 +46,24 @@ function Update-Oblivion {
             throw "The downloaded update did not contain a valid Oblivion source tree."
         }
 
-        $ExcludedDirectories = @(".git", ".venv", "venv", "models", "__pycache__", ".pytest_cache", "build", "dist")
+        # Download the previous version as a baseline so local edits can be
+        # distinguished from ordinary upstream changes.
+        $PreviousRoot = $null
+        if ($InstalledCommit -match "^[0-9a-f]{40}$") {
+            try {
+                $PreviousArchive = Join-Path $TempRoot "previous.zip"
+                $PreviousExtract = Join-Path $TempRoot "previous"
+                Invoke-WebRequest -Uri "https://codeload.github.com/$Repository/zip/$InstalledCommit" -OutFile $PreviousArchive
+                Expand-Archive -LiteralPath $PreviousArchive -DestinationPath $PreviousExtract -Force
+                $PreviousRoot = Get-ChildItem -LiteralPath $PreviousExtract -Directory | Select-Object -First 1
+            }
+            catch {
+                throw "Could not retrieve the installed version baseline. No source files were changed, to protect local modifications. $($_.Exception.Message)"
+            }
+        }
+
+        $ExcludedDirectories = @(".git", ".venv", "venv", "models", "__pycache__", ".pytest_cache", "build", "dist", ".oblivion-local-overrides")
+        $PreservedCount = 0
         foreach ($File in Get-ChildItem -LiteralPath $SourceRoot.FullName -File -Recurse -Force) {
             $RelativePath = $File.FullName.Substring($SourceRoot.FullName.Length).TrimStart([char[]]"\/")
             $Segments = $RelativePath -split "[\\/]"
@@ -54,14 +72,71 @@ function Update-Oblivion {
                 $File.Name -like "*.sqlite3" -or $File.Name -like "*.db") {
                 continue
             }
+
             $DestinationPath = Join-Path $PSScriptRoot $RelativePath
+            $OverridePath = Join-Path $OverrideRoot $RelativePath
             $DestinationDirectory = Split-Path -Parent $DestinationPath
             New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
+
+            $PreserveLocal = $false
+            if (Test-Path -LiteralPath $OverridePath) {
+                if ((Get-FileHash -LiteralPath $OverridePath -Algorithm SHA256).Hash -eq
+                    (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash) {
+                    Remove-Item -LiteralPath $OverridePath -Force
+                }
+                else {
+                    $PreserveLocal = $true
+                }
+            }
+            elseif (Test-Path -LiteralPath $DestinationPath) {
+                $BaselinePath = $null
+                if ($PreviousRoot) {
+                    $BaselinePath = Join-Path $PreviousRoot.FullName $RelativePath
+                }
+
+                $HasLocalChanges = $false
+                if ($BaselinePath -and (Test-Path -LiteralPath $BaselinePath)) {
+                    $HasLocalChanges = (Get-FileHash -LiteralPath $DestinationPath -Algorithm SHA256).Hash -ne
+                        (Get-FileHash -LiteralPath $BaselinePath -Algorithm SHA256).Hash
+                }
+                elseif (-not $PreviousRoot) {
+                    # First update on an installation without a recorded baseline:
+                    # preserve differing files instead of assuming they are disposable.
+                    $HasLocalChanges = (Get-FileHash -LiteralPath $DestinationPath -Algorithm SHA256).Hash -ne
+                        (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash
+                }
+
+                if ($HasLocalChanges) {
+                    $OverrideDirectory = Split-Path -Parent $OverridePath
+                    New-Item -ItemType Directory -Force -Path $OverrideDirectory | Out-Null
+                    Copy-Item -LiteralPath $DestinationPath -Destination $OverridePath -Force
+                    $PreserveLocal = $true
+                }
+            }
+
+            if ($PreserveLocal) {
+                $PreservedCount++
+                continue
+            }
             Copy-Item -LiteralPath $File.FullName -Destination $DestinationPath -Force
+        }
+
+        # Reapply protected local files after upstream files have been updated.
+        if (Test-Path -LiteralPath $OverrideRoot) {
+            foreach ($Override in Get-ChildItem -LiteralPath $OverrideRoot -File -Recurse -Force) {
+                $RelativePath = $Override.FullName.Substring($OverrideRoot.Length).TrimStart([char[]]"\/")
+                $DestinationPath = Join-Path $PSScriptRoot $RelativePath
+                $DestinationDirectory = Split-Path -Parent $DestinationPath
+                New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
+                Copy-Item -LiteralPath $Override.FullName -Destination $DestinationPath -Force
+            }
         }
 
         Set-Content -LiteralPath $VersionFile -Value $LatestCommit -NoNewline
         Write-Host "Oblivion updated successfully."
+        if ($PreservedCount -gt 0) {
+            Write-Host "$PreservedCount locally modified source file(s) were protected in .oblivion-local-overrides." -ForegroundColor Yellow
+        }
     }
     catch {
         Write-Host ("Update check failed: " + $_.Exception.Message) -ForegroundColor Yellow
@@ -71,7 +146,6 @@ function Update-Oblivion {
         Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-
 Update-Oblivion
 
 # The pinned CUDA wheel is built for CPython 3.11 on Windows x64.
