@@ -128,8 +128,18 @@ class LocalModelRuntime:
                 selected_layers = min(256, max(0, int(configured_layers)))
             except ValueError:
                 selected_layers = -1
+        if configured_layers == "auto":
+            # Try full CUDA, then progressively smaller model offload with the
+            # multimodal projector on CPU, before falling back to CPU entirely.
+            load_attempts = [(-1, True), (24, False), (16, False), (8, False), (0, False)]
+        else:
+            load_attempts = [(selected_layers, selected_layers > 0), (0, False)]
         last_error = None
-        for gpu_layers, projector_gpu in ((selected_layers, True), (0, False)):
+        attempted = set()
+        for gpu_layers, projector_gpu in load_attempts:
+            if (gpu_layers, projector_gpu) in attempted:
+                continue
+            attempted.add((gpu_layers, projector_gpu))
             handler = None
             try:
                 handler = Qwen35ChatHandler(
