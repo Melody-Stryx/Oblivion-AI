@@ -205,9 +205,65 @@ class ChatWindow(QMainWindow):
         development_button = QPushButton("Self-development experiments")
         development_button.clicked.connect(self._manage_development)
         layout.addWidget(development_button)
+        mods_button = QPushButton("Manage mods")
+        mods_button.clicked.connect(self._manage_mods)
+        layout.addWidget(mods_button)
         close_button = QPushButton("Close")
         close_button.clicked.connect(dialog.accept)
         layout.addWidget(close_button)
+        dialog.exec()
+
+    def _manage_mods(self) -> None:
+        mod_root = Path(__file__).resolve().parents[2] / "mods"
+        mod_files = sorted(path for path in mod_root.rglob("*") if path.is_file()) if mod_root.exists() else []
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Local mods")
+        dialog.setMinimumSize(620, 440)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(
+            "Enable or disable each local source override. Changes take effect after restarting Oblivion."
+        ))
+        mod_list = QListWidget()
+        layout.addWidget(mod_list, 1)
+        if not mod_files:
+            mod_list.addItem("No files found in the root mods folder.")
+        for path in mod_files:
+            relative = path.relative_to(mod_root).as_posix()
+            item = QListWidgetItem(relative)
+            item.setFlags(
+                item.flags()
+                | Qt.ItemFlag.ItemIsUserCheckable
+                | Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+            )
+            state = (
+                Qt.CheckState.Unchecked
+                if relative in self.settings.disabled_mods
+                else Qt.CheckState.Checked
+            )
+            item.setCheckState(state)
+            mod_list.addItem(item)
+        actions = QHBoxLayout()
+        save_button = QPushButton("Save")
+        cancel_button = QPushButton("Cancel")
+        actions.addStretch(1)
+        actions.addWidget(cancel_button)
+        actions.addWidget(save_button)
+        layout.addLayout(actions)
+
+        def save_mods() -> None:
+            disabled = []
+            for index in range(mod_list.count()):
+                item = mod_list.item(index)
+                if item.flags() & Qt.ItemFlag.ItemIsUserCheckable:
+                    if item.checkState() != Qt.CheckState.Checked:
+                        disabled.append(item.text())
+            self.settings.disabled_mods = sorted(disabled)
+            self.settings.save()
+            dialog.accept()
+
+        save_button.clicked.connect(save_mods)
+        cancel_button.clicked.connect(dialog.reject)
         dialog.exec()
 
     def _manage_development(self) -> None:
