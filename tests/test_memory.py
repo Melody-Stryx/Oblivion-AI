@@ -67,6 +67,21 @@ class EncryptedMemoryTests(unittest.TestCase):
             self.assertEqual(items[0]["source"], "correction")
             self.assertTrue(items[0]["updated_at"])
 
+    def test_memory_editor_operations_update_and_delete_knowledge_and_beliefs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            memory.remember_knowledge("fact", "Old content", 0.7, "test")
+            item = memory.learned_knowledge()[0]
+            self.assertTrue(memory.update_knowledge(item["id"], "Edited content", confidence=0.95))
+            self.assertEqual(memory.learned_knowledge()[0]["content"], "Edited content")
+            self.assertTrue(memory.delete_knowledge(item["id"]))
+            self.assertEqual(memory.learned_knowledge(), [])
+
+            memory.remember_belief("game", "weapon", "damage", "100", 0.8,
+                                   "Test evidence", "test", "observed")
+            self.assertTrue(memory.delete_belief("game", "weapon", "damage"))
+            self.assertEqual(memory.learned_beliefs(), [])
+
     def test_structured_beliefs_are_encrypted_revisable_and_retrievable(self):
         with tempfile.TemporaryDirectory() as folder:
             memory = self.make_memory(folder)
