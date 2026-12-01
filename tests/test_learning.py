@@ -124,3 +124,11 @@ def test_inferred_memory_confidence_is_capped(tmp_path):
     )
     assert memory_id
     assert core.active_memories()[0]["confidence"] == 0.55
+    core.remember(
+        category="other", content="Invalid confidence", evidence="A source quote",
+        evidence_type="explicit", confidence=float("nan"),
+        source_conversation_id="conversation", source_message_id=2,
+        source_created_at=core._now(),
+    )
+    invalid = next(item for item in core.active_memories() if item["content"] == "Invalid confidence")
+    assert invalid["confidence"] == 0.0
