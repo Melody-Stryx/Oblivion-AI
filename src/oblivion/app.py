@@ -391,7 +391,6 @@ class OblivionWindow(QMainWindow):
         self.speech_button.setObjectName("secondaryButton")
         self.speech_button.toggled.connect(self.toggle_speech_output)
         self._update_speech_button()
-        title_row.addWidget(self.speech_button)
         self.settings_button = QPushButton("Settings")
         self.settings_button.setObjectName("secondaryButton")
         self.settings_button.clicked.connect(self.open_settings)
@@ -476,6 +475,7 @@ class OblivionWindow(QMainWindow):
         self.voice_toggle.setChecked(voice_default)
         self.voice_toggle.toggled.connect(self.toggle_voice)
         voice_layout.addWidget(self.voice_toggle)
+        voice_layout.addWidget(self.speech_button)
         voice_row = QHBoxLayout()
         voice_row.addWidget(QLabel("Oblivion's voice"))
         self.voice_choice = QComboBox()
@@ -913,7 +913,7 @@ class OblivionWindow(QMainWindow):
         QTimer.singleShot(5000, self._start_next_learning)
 
     def _update_speech_button(self):
-        self.speech_button.setText("Voice: On" if self.speech_enabled else "Voice: Off")
+        self.speech_button.setText("Spoken replies: On" if self.speech_enabled else "Spoken replies: Off")
         self.speech_button.setToolTip(
             "Disable Oblivion's spoken replies" if self.speech_enabled
             else "Enable Oblivion's spoken replies"
