@@ -21,10 +21,10 @@ class BootstrapSetupTests(unittest.TestCase):
         malformed = "http://127.0.0.1:X7b\nOBLIVION_CLOUD_BASE_URL=\nOBLIVION_CLOUD_MODEL="
         self.assertEqual(normalize_ollama_url(malformed), "http://127.0.0.1:11434")
 
-    def test_preserves_valid_custom_ollama_url(self):
+    def test_rejects_non_local_ollama_url(self):
         self.assertEqual(
             normalize_ollama_url("http://192.168.1.20:11434/"),
-            "http://192.168.1.20:11434",
+            "http://127.0.0.1:11434",
         )
 
     def test_persists_repaired_url_without_removing_other_settings(self):
