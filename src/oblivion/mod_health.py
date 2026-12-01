@@ -288,7 +288,7 @@ class ModHealth:
                     break
                 culprit = self._identify_failure(output, entries)
                 if culprit:
-                    self._fallback(culprit, "Project regression tests failed with this mod active.\\n" + output)
+                    self._fallback(culprit, "Project regression tests failed with this mod active.\n" + output)
                     fallbacks.append(culprit)
                     continue
                 status = "unattributed_failure" if test_status == "failed" else "test_timeout"
@@ -296,7 +296,7 @@ class ModHealth:
 
             culprit = self._identify_failure(output, entries)
             if culprit:
-                self._fallback(culprit, "Application startup smoke check failed with this mod active.\\n" + output)
+                self._fallback(culprit, "Application startup smoke check failed with this mod active.\n" + output)
                 fallbacks.append(culprit)
                 continue
             status = "unattributed_failure"
