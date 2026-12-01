@@ -361,6 +361,7 @@ class OblivionWindow(QMainWindow):
         self.voice_enabled = False
         self.voice_followup_until = 0.0
         self.voice_enrollment_active = False
+        self.pending_voice_enrollment = False
         self.voice_enrollment_samples = []
         self.voice_profile = None
         self.current_speech_text = ""
@@ -381,8 +382,11 @@ class OblivionWindow(QMainWindow):
             saved_profile = self.memory.get_secure_setting("speaker_profile")
             if saved_profile:
                 try:
-                    self.voice_profile = json.loads(saved_profile)
-                except (TypeError, json.JSONDecodeError):
+                    candidate_profile = json.loads(saved_profile)
+                    self.voice_profile = (
+                        candidate_profile if SpeakerVerifier.validate_profile(candidate_profile) else None
+                    )
+                except (TypeError, ValueError, json.JSONDecodeError):
                     self.voice_profile = None
         except Exception as exc:
             self.memory = self.companion = None
@@ -1032,6 +1036,7 @@ class OblivionWindow(QMainWindow):
             self.status.setText("Encrypted memory is unavailable; I can't securely store a voice profile.")
             return
         if self.voice_listener and self.voice_listener.isRunning():
+            self.pending_voice_enrollment = True
             self.voice_enabled = False
             self.voice_toggle.blockSignals(True)
             self.voice_toggle.setChecked(False)
@@ -1143,6 +1148,10 @@ class OblivionWindow(QMainWindow):
             self.voice_enrollment_active = False
             if len(self.voice_enrollment_samples) < 5:
                 self.voice_profile_status.setText("Voice enrolment stopped before five samples were captured.")
+        if self.pending_voice_enrollment and not self._close_pending:
+            self.pending_voice_enrollment = False
+            QTimer.singleShot(250, self.start_voice_enrollment)
+            return
         if self._close_pending:
             self.close()
 
