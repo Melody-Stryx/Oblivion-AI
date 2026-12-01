@@ -836,7 +836,14 @@ class ChatWindow(QMainWindow):
             self._set_status("Stopping generation…")
 
     def closeEvent(self, event) -> None:
+        self.self_improvement_timer.stop()
         self._stop()
+        if self.self_improvement_thread is not None:
+            self.self_improvement_thread.quit()
+            self.self_improvement_thread.wait()
+        if self.learning_thread is not None:
+            self.learning_thread.quit()
+            self.learning_thread.wait()
         self.model.close()
         super().closeEvent(event)
 
