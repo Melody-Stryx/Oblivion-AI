@@ -121,6 +121,13 @@ class EncryptedMemory:
                     value TEXT NOT NULL
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS secure_settings (
+                    key TEXT PRIMARY KEY,
+                    encrypted_value BLOB NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
 
     def _decrypt(self, encrypted: bytes) -> str:
         try:
@@ -457,6 +464,27 @@ class EncryptedMemory:
                 "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, str(value)),
             )
+
+    def set_secure_setting(self, key: str, value: str) -> None:
+        encrypted = self.cipher.encrypt(value.encode("utf-8"))
+        with self._connection() as db:
+            db.execute(
+                "INSERT INTO secure_settings(key, encrypted_value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET encrypted_value=excluded.encrypted_value, updated_at=CURRENT_TIMESTAMP",
+                (key[:120], encrypted),
+            )
+
+    def get_secure_setting(self, key: str) -> str | None:
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT encrypted_value FROM secure_settings WHERE key=?", (key,)
+            ).fetchone()
+        return self._decrypt(row[0]) if row else None
+
+    def delete_secure_setting(self, key: str) -> bool:
+        with self._connection() as db:
+            cursor = db.execute("DELETE FROM secure_settings WHERE key=?", (key,))
+            return cursor.rowcount > 0
 
     def traits(self) -> dict[str, int]:
         result = {}
