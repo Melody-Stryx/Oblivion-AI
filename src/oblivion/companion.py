@@ -235,7 +235,7 @@ class Companion:
                  local_runtime: LocalModelRuntime | None = None) -> None:
         self.config = config
         self.memory = memory
-        self.local_runtime = local_runtime or LocalModelRuntime()
+        self.local_runtime = local_runtime or LocalModelRuntime(model_id=config.model_id)
         self.self_tuner = SelfTuner(memory)
         module_path = Path(__file__).resolve()
         source_root = module_path.parents[2]
