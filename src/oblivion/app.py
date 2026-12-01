@@ -1821,7 +1821,7 @@ def apply_legacy_runtime_defaults() -> None:
     legacy_defaults = {
         "OBLIVION_NORMAL_INTERVAL_SECONDS": ("2.5", "4.0"),
         "OBLIVION_GAME_INTERVAL_SECONDS": ("6", "2.5"),
-        "OBLIVION_ANALYSIS_COOLDOWN_SECONDS": ("3.5", "5.0"),
+        "OBLIVION_ANALYSIS_COOLDOWN_SECONDS": ("3.5", "2.5"),
         "OBLIVION_MAX_IMAGE_WIDTH": ("1024", "896"),
     }
     for key, (legacy, optimized) in legacy_defaults.items():
