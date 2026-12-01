@@ -34,7 +34,7 @@ def is_code_change_request(text: str) -> bool:
     """Recognise explicit requests to change Oblivion or its project."""
     action = re.search(
         r"\b(change|modify|update|redesign|add|remove|delete|drop|move|resize|make|"
-        r"put|place|replace|rework|simplify|implement|build|create|fix|"
+        r"put|place|replace|rework|simplify|implement|build|create|fix|repair|restore|"
         r"rewrite|refactor|extend|improve|integrate|support|enable|expand|"
         r"enhance|upgrade|teach|equip|give|allow)\b",
         text, re.IGNORECASE,
