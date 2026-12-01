@@ -101,6 +101,11 @@ def test_explicit_correction_supersedes_but_preserves_old_memory(tmp_path):
     assert old_status == "superseded"
     assert len(core.active_memories()) == 1
     assert "concise answers" in core.active_memories()[0]["content"]
+    with core._connect() as db:
+        experience_kind = db.execute(
+            "SELECT kind FROM core_experiences ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()[0]
+    assert experience_kind == "user_correction"
 
 
 def test_invalid_or_malformed_extraction_is_ignored():
