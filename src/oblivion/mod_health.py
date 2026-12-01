@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -249,6 +250,46 @@ class ModHealth:
             return None
         return scores[0][1]
 
+    def _syntax_failure(self, path: Path) -> str | None:
+        try:
+            content = path.read_text(encoding="utf-8")
+            suffix = path.suffix.lower()
+            if suffix == ".py":
+                compile(content, str(path), "exec")
+            elif suffix == ".json":
+                json.loads(content)
+            elif suffix == ".toml":
+                tomllib.loads(content)
+            elif suffix == ".ps1":
+                powershell = shutil.which("pwsh") or shutil.which("powershell")
+                if not powershell:
+                    return None
+                with tempfile.NamedTemporaryFile(
+                    mode="w", suffix=".ps1", encoding="utf-8", delete=False
+                ) as handle:
+                    handle.write(content)
+                    candidate = Path(handle.name)
+                try:
+                    escaped = str(candidate).replace("'", "''")
+                    command = (
+                        "$tokens=$null; $errors=$null; "
+                        f"[System.Management.Automation.Language.Parser]::ParseFile('{escaped}',"
+                        "[ref]$tokens,[ref]$errors) | Out-Null; "
+                        "if ($errors.Count -gt 0) { "
+                        "$errors | ForEach-Object { Write-Output $_.Message }; exit 1 }"
+                    )
+                    result = subprocess.run(
+                        [powershell, "-NoProfile", "-NonInteractive", "-Command", command],
+                        capture_output=True, text=True, timeout=30, check=False,
+                    )
+                    if result.returncode != 0:
+                        return (result.stdout + result.stderr)[-4000:]
+                finally:
+                    candidate.unlink(missing_ok=True)
+        except (OSError, UnicodeError, SyntaxError, ValueError, tomllib.TOMLDecodeError) as exc:
+            return f"{type(exc).__name__}: {exc}"
+        return None
+
     def run(self) -> dict[str, Any]:
         entries = self._active_entries()
         if not entries:
@@ -266,12 +307,9 @@ class ModHealth:
 
         fallbacks: list[str] = []
         for key, path in list(entries):
-            if path.suffix.lower() != ".py":
-                continue
-            try:
-                compile(path.read_text(encoding="utf-8"), str(path), "exec")
-            except (OSError, SyntaxError, UnicodeError) as exc:
-                self._fallback(key, f"Python syntax check failed: {type(exc).__name__}: {exc}")
+            failure = self._syntax_failure(path)
+            if failure:
+                self._fallback(key, f"File validation failed: {failure}")
                 fallbacks.append(key)
 
         for _attempt in range(len(entries) + 1):
