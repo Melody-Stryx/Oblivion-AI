@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -79,7 +80,7 @@ def verification_query(user_text: str) -> str | None:
 
 
 def research_sources(query: str, limit: int = 5) -> list[ResearchSource]:
-    """Search public web pages, tolerate empty providers, and extract readable text."""
+    """Search public web pages and fetch result pages concurrently with bounded timeouts."""
     query = query.strip()
     if not query:
         raise ValueError("Research query is empty.")
@@ -99,16 +100,16 @@ def research_sources(query: str, limit: int = 5) -> list[ResearchSource]:
         if results:
             break
 
-    sources: list[ResearchSource] = []
     headers = {"User-Agent": "OblivionAI/0.1 (research companion)"}
-    for result in results:
+
+    def extract_source(result: dict) -> ResearchSource | None:
         url = str(result.get("href") or result.get("url") or "").strip()
         title = str(result.get("title") or url).strip()
         if urlparse(url).scheme not in {"http", "https"}:
-            continue
+            return None
         excerpt = str(result.get("body") or "").strip()
         try:
-            response = requests.get(url, headers=headers, timeout=(4, 9))
+            response = requests.get(url, headers=headers, timeout=(3, 6))
             response.raise_for_status()
             soup = BeautifulSoup(response.text[:1_500_000], "html.parser")
             for node in soup(["script", "style", "nav", "footer", "header", "noscript", "svg"]):
@@ -116,10 +117,12 @@ def research_sources(query: str, limit: int = 5) -> list[ResearchSource]:
             page_text = " ".join(soup.get_text(" ", strip=True).split())
             if page_text:
                 excerpt = page_text[:7000]
-        except requests.RequestException:
-            pass
         except Exception:
+            # Search-result excerpts remain useful when a page blocks scraping.
             pass
-        if excerpt:
-            sources.append(ResearchSource(title[:300], url, excerpt))
-    return sources
+        return ResearchSource(title[:300], url, excerpt) if excerpt else None
+
+    if not results:
+        return []
+    with ThreadPoolExecutor(max_workers=min(3, len(results))) as executor:
+        return [source for source in executor.map(extract_source, results) if source]
