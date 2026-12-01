@@ -331,6 +331,7 @@ class OblivionWindow(QMainWindow):
         self.screen_commentary_thread = None
         self.voice_listener = None
         self.speech_thread = None
+        self.speech_queue = []
         self.learning_thread = None
         self.research_thread = None
         self.learning_queue = []
@@ -990,11 +991,36 @@ class OblivionWindow(QMainWindow):
         if self._close_pending:
             self.close()
 
+    def queue_speech(self, text):
+        if not self.speech_enabled or not (text or "").strip():
+            return
+        self.speech_queue.append(text.strip())
+        self._start_next_speech()
+
+    def _start_next_speech(self):
+        if not self.speech_enabled or not self.speech_queue:
+            return
+        if self.speech_thread and self.speech_thread.isRunning():
+            return
+        if self.voice_listener and self.voice_listener.isRunning():
+            self.voice_listener.pause()
+        text = self.speech_queue.pop(0)
+        self.speech_thread = SpeechOutputThread(
+            text, self.voice_choice.currentData() or DEFAULT_VOICE,
+            self.selected_voice_speed(),
+        )
+        self.speech_thread.finished.connect(self.on_speech_finished)
+        self.speech_thread.failed.connect(self.on_voice_error)
+        self.speech_thread.status.connect(self.status.setText)
+        self.speech_thread.start()
+
     def on_speech_finished(self):
         if self.speech_thread:
             self.speech_thread.deleteLater()
             self.speech_thread = None
-        if self.voice_enabled and self.voice_listener and self.voice_listener.isRunning():
+        if self.speech_enabled and self.speech_queue:
+            self._start_next_speech()
+        elif self.voice_enabled and self.voice_listener and self.voice_listener.isRunning():
             self.voice_followup_until = time.monotonic() + 15.0
             self.voice_listener.resume()
         if self._close_pending:
@@ -1100,17 +1126,7 @@ class OblivionWindow(QMainWindow):
         ))
         self.status.setText(f"Here. Last response used {route.upper()} inference.")
         if self.speech_enabled:
-            if self.voice_listener and self.voice_listener.isRunning():
-                self.voice_listener.pause()
-            self.speech_thread = SpeechOutputThread(
-                answer,
-                self.voice_choice.currentData() or "",
-                self.selected_voice_speed(),
-            )
-            self.speech_thread.finished.connect(self.on_speech_finished)
-            self.speech_thread.failed.connect(self.on_voice_error)
-            self.speech_thread.status.connect(self.status.setText)
-            self.speech_thread.start()
+            self.queue_speech(answer)
 
     def show_notification(self, message):
         text = " ".join((message or "").split())
@@ -1356,17 +1372,8 @@ class OblivionWindow(QMainWindow):
         try:
             self.chat_output.append(f"<b>Oblivion:</b> {self._html(text)}")
             self.show_notification(text)
-            if self.speech_enabled and not (self.speech_thread and self.speech_thread.isRunning()):
-                if self.voice_listener and self.voice_listener.isRunning():
-                    self.voice_listener.pause()
-                self.speech_thread = SpeechOutputThread(
-                    text, self.voice_choice.currentData() or DEFAULT_VOICE,
-                    self.selected_voice_speed(),
-                )
-                self.speech_thread.finished.connect(self.on_speech_finished)
-                self.speech_thread.failed.connect(self.on_voice_error)
-                self.speech_thread.status.connect(self.status.setText)
-                self.speech_thread.start()
+            if self.speech_enabled:
+                self.queue_speech(text)
         except Exception as exc:
             # An optional observation must never take down the desktop companion.
             message = f"Screen commentary could not be displayed or spoken: {type(exc).__name__}: {exc}"
