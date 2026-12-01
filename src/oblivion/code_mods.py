@@ -23,7 +23,7 @@ from oblivion.self_knowledge import ArchitectureMap
 
 _RESERVED_DIRS = {
     ".git", ".venv", "venv", "__pycache__", "models", "mods", "dist", "build",
-    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".oblivion-local-overrides",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".delete", ".oblivion-local-overrides",
     ".oblivion-mod-bases",
 }
 _MAX_SOURCE_BYTES = 400_000
