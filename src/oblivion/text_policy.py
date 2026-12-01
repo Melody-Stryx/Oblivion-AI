@@ -26,7 +26,10 @@ class OutputSanitizer:
             output.append(self._process_line(line + "\n", complete=True))
 
         if self._pending:
-            possible_ticks = re.fullmatch(r"[ \t]*(`{1,2}|~{1,2})", self._pending)
+            possible_ticks = (
+                re.fullmatch(r"[ \t]*(`{1,2}|~{1,2})", self._pending)
+                or (self._line_start and re.fullmatch(r"[ \t]+", self._pending))
+            )
             possible_closer = (
                 self._fence_char
                 and self._line_start
