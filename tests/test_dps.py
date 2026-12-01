@@ -70,6 +70,12 @@ class DamageFormulaTests(unittest.TestCase):
         result = analyse_sourced_profile(profile, [Source()])
         self.assertEqual(result["status"], "unverified")
 
+    def test_missing_inputs_cannot_replace_an_unverified_formula(self):
+        result = analyse_sourced_profile(
+            {"formula": "", "missing_inputs": ["Weapon stats"]}, []
+        )
+        self.assertEqual(result["status"], "unverified")
+
     def test_sourced_profile_requests_missing_inputs_instead_of_guessing(self):
         class Source:
             excerpt = "Damage per second = weapon damage multiplied by fire rate."
