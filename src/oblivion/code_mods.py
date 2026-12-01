@@ -624,16 +624,19 @@ class CodeModEngine:
         except OSError:
             record["history_saved"] = False
 
+        operations = []
+        for path, content in changes.items():
+            action = next(item["action"] for item in plan if item["path"] == path.as_posix())
+            mod_relative = Path(".delete") / path if content is None else path
+            operations.append({
+                "path": path.as_posix(),
+                "action": action,
+                "mod_path": str(self.project_root / "mods" / mod_relative),
+            })
         return {
             "files": [path.as_posix() for path in changes],
-            "mod_paths": [
-                str(
-                    self.project_root / "mods" / (
-                        Path(".delete") / path if changes[path] is None else path
-                    )
-                )
-                for path in changes
-            ],
+            "operations": operations,
+            "mod_paths": [item["mod_path"] for item in operations],
             "impact": impact,
             "checks": checks,
         }
