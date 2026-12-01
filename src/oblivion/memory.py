@@ -102,6 +102,20 @@ class EncryptedMemory:
                 if "expires_at" not in columns:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN expires_at TEXT")
             db.execute("""
+                CREATE TABLE IF NOT EXISTS identity_state (
+                    id INTEGER PRIMARY KEY CHECK(id=1),
+                    encrypted_content BLOB NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS identity_revisions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    encrypted_content BLOB NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            db.execute("""
                 CREATE TABLE IF NOT EXISTS settings (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
@@ -343,6 +357,64 @@ class EncryptedMemory:
                 "updated_at": updated_at, "expires_at": expires_at,
             })
         return result
+
+    def get_identity(self, default_identity: str) -> str:
+        """Load Oblivion's persistent identity, seeding it once from the bundled baseline."""
+        with self._connection() as db:
+            row = db.execute("SELECT encrypted_content FROM identity_state WHERE id=1").fetchone()
+            if row:
+                return self._decrypt(row[0])
+            encrypted = self.cipher.encrypt(default_identity.encode("utf-8"))
+            db.execute(
+                "INSERT INTO identity_state(id, encrypted_content) VALUES (1, ?)",
+                (encrypted,),
+            )
+            return default_identity
+
+    def revise_identity(self, content: str, reason: str, evidence: str,
+                        author: str = "oblivion") -> bool:
+        """Persist an explicit identity revision and retain the prior version with its rationale."""
+        content = content.strip()
+        reason = reason.strip()
+        evidence = evidence.strip()
+        if not content or not reason or not evidence:
+            return False
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT encrypted_content FROM identity_state WHERE id=1"
+            ).fetchone()
+            if not row:
+                return False
+            previous = self._decrypt(row[0])
+            if previous == content:
+                return False
+            revision = json.dumps({
+                "previous_identity": previous,
+                "reason": reason[:1000],
+                "evidence": evidence[:2000],
+                "author": author[:40],
+            }, ensure_ascii=False)
+            db.execute(
+                "INSERT INTO identity_revisions(encrypted_content) VALUES (?)",
+                (self.cipher.encrypt(revision.encode("utf-8")),),
+            )
+            db.execute(
+                "UPDATE identity_state SET encrypted_content=?, updated_at=CURRENT_TIMESTAMP WHERE id=1",
+                (self.cipher.encrypt(content.encode("utf-8")),),
+            )
+        return True
+
+    def identity_revisions(self, limit: int = 20) -> list[dict[str, str]]:
+        limit = max(1, min(int(limit), 100))
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT encrypted_content, created_at FROM identity_revisions ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            {**json.loads(self._decrypt(encrypted)), "created_at": created_at}
+            for encrypted, created_at in reversed(rows)
+        ]
 
     def get_setting(self, key: str, default: str | None = None) -> str | None:
         with self._connection() as db:
