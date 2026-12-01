@@ -164,7 +164,7 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn('self.speaker_rejected.emit(score)', voice_source)
         self.assertIn('self.speaker_sample.emit(embedding.tolist())', voice_source)
         self.assertIn('on_delta=self.delta.emit', app_source)
-        self.assertIn('stream=bool(on_delta)', companion_source)
+        self.assertIn('self.local_runtime.complete', companion_source)
         self.assertIn('self.chat_thread.cancel()', app_source)
         self.assertIn('silence_limit = int(0.38', voice_source)
 
@@ -241,72 +241,62 @@ class ChatConfigTests(unittest.TestCase):
             history,
         )
 
-    def test_model_migration_updates_current_process_environment(self):
+    def test_model_migration_removes_server_settings(self):
         import tempfile
         from pathlib import Path
         from oblivion.app import migrate_builtin_model_defaults
         with tempfile.TemporaryDirectory() as directory:
             env_path = Path(directory) / ".env"
             env_path.write_text(
-                "OBLIVION_OLLAMA_MODEL=qwen2.5vl:7b\n"
-                "OBLIVION_CHAT_MODEL=qwen2.5vl:7b\n",
+                "OBLIVION_OLLAMA_URL=http://127.0.0.1:11434\n"
+                "OBLIVION_OLLAMA_MODEL=qwen3.5:9b\n"
+                "OBLIVION_CHAT_MODEL=qwen3.5:9b\n",
                 encoding="utf-8",
             )
-            with patch.dict(os.environ, {
-                "OBLIVION_OLLAMA_MODEL": "qwen2.5vl:7b",
-                "OBLIVION_CHAT_MODEL": "qwen2.5vl:7b",
-            }, clear=True):
+            with patch.dict(os.environ, {}, clear=True):
                 self.assertTrue(migrate_builtin_model_defaults(env_path))
-                config = ChatConfig.from_environment()
-                self.assertEqual(config.ollama_model, DEFAULT_CHAT_MODEL)
-                self.assertEqual(os.environ["OBLIVION_OLLAMA_MODEL"], DEFAULT_CHAT_MODEL)
-                self.assertEqual(os.environ["OBLIVION_CHAT_MODEL"], DEFAULT_CHAT_MODEL)
-            self.assertIn(f"OBLIVION_OLLAMA_MODEL={DEFAULT_CHAT_MODEL}", env_path.read_text(encoding="utf-8"))
+                self.assertEqual(ChatConfig.from_environment().model_id, DEFAULT_CHAT_MODEL)
+            saved = env_path.read_text(encoding="utf-8")
+            self.assertNotIn("OBLIVION_OLLAMA", saved)
+            self.assertNotIn("OBLIVION_CHAT_MODEL", saved)
+            self.assertIn(f"OBLIVION_MODEL_ID={DEFAULT_CHAT_MODEL}", saved)
 
     def test_screen_commentary_is_preserved_as_conversation_context(self):
         app_source = open("src/oblivion/app.py", encoding="utf-8").read()
         self.assertIn('self.memory.remember_turn("assistant", text)', app_source)
         self.assertIn("This is a message the user actually received in chat", app_source)
 
-    def test_empty_local_response_retries_without_thinking(self):
+    def test_empty_local_response_retries_with_a_fresh_embedded_completion(self):
         source = inspect.getsource(Companion.respond)
-        self.assertIn('if not answer:', source)
-        self.assertIn('retry_payload["think"] = False', source)
-        self.assertIn("Ollama returned an empty response after retry", source)
-        self.assertIn("OBLIVION_CHAT_TIMEOUT_SECONDS", source)
+        self.assertIn("if not answer and not streamed_parts", source)
+        self.assertIn("The embedded model returned an empty response", source)
+        self.assertIn("self.local_runtime.complete", source)
 
-    def test_vision_timeout_allows_cold_model_startup(self):
+    def test_vision_uses_the_same_embedded_model_as_chat(self):
         from pathlib import Path
         source = Path("src/oblivion/providers.py").read_text(encoding="utf-8")
-        self.assertIn("OBLIVION_VISION_TIMEOUT_SECONDS", source)
-        self.assertIn('"120"', source)
-        self.assertNotIn("timeout=(3, 20)", source)
+        self.assertIn("self.local_runtime.complete", source)
+        self.assertIn("image_bytes=image_bytes", source)
+        self.assertNotIn("127.0.0.1", source)
+        self.assertNotIn("/api/chat", source)
 
-    def test_missing_chat_model_uses_default(self):
+    def test_missing_model_id_uses_embedded_default(self):
         with patch.dict(os.environ, {}, clear=True):
             config = ChatConfig.from_environment()
-        self.assertEqual(config.ollama_model, DEFAULT_CHAT_MODEL)
-        self.assertEqual(DEFAULT_CHAT_MODEL, "qwen3.5:9b")
+        self.assertEqual(config.model_id, DEFAULT_CHAT_MODEL)
+        self.assertEqual(DEFAULT_CHAT_MODEL, "qwen3.5-9b-q4")
         self.assertEqual(config.user_name, "")
         self.assertTrue(config.local_ready)
-
-    def test_legacy_vision_model_is_used_when_chat_model_is_missing(self):
-        with patch.dict(os.environ, {"OBLIVION_OLLAMA_MODEL": "custom-model"}, clear=True):
-            config = ChatConfig.from_environment()
-        self.assertEqual(config.ollama_model, "custom-model")
 
     def test_user_name_is_loaded_from_environment(self):
         with patch.dict(os.environ, {"OBLIVION_USER_NAME": "Melody"}, clear=True):
             config = ChatConfig.from_environment()
         self.assertEqual(config.user_name, "Melody")
 
-    def test_explicit_chat_model_takes_priority(self):
-        with patch.dict(os.environ, {
-            "OBLIVION_CHAT_MODEL": "chat-model",
-            "OBLIVION_OLLAMA_MODEL": "vision-model",
-        }, clear=True):
+    def test_explicit_embedded_model_id_takes_priority(self):
+        with patch.dict(os.environ, {"OBLIVION_MODEL_ID": "custom/local-model"}, clear=True):
             config = ChatConfig.from_environment()
-        self.assertEqual(config.ollama_model, "chat-model")
+        self.assertEqual(config.model_id, "custom/local-model")
 
     def test_automatic_research_is_grounded_in_conversation_and_corrections(self):
         import inspect
