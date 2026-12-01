@@ -14,7 +14,7 @@ Oblivion is a local-first desktop AI chat application for Windows. The first mil
 
 The application includes a desktop chat window, llama.cpp inference, local conversation storage, streaming generation, stop generation, model management, hybrid episodic memory, and the persistent Oblivion Core. Conversations can be renamed and are listed with their latest-message timestamps. The core stores model-independent identity, a factual self-model, persistent goals, recorded experiences, and source-aware long-term memories in the existing local SQLite database. Its identity survives model changes.
 
-Oblivion's output pipeline replaces the em dash character (Unicode U+2014) in prose before display and storage. Literal code blocks and inline code are exempt.
+Oblivion's output pipeline replaces the em dash character (Unicode U+2014) in prose before display and storage. Historical assistant messages are sanitized when displayed, without rewriting the conversation database. Literal code blocks and inline code are exempt.
 
 The automatic updater protects locally modified source files. It compares installed files with the previously installed GitHub version, saves local modifications under `.oblivion-local-overrides/`, updates unmodified files, and reapplies the protected local copies. Local overrides remain in place until their contents match the upstream version. If the previous-version baseline cannot be retrieved, the updater aborts before changing source files.
 
