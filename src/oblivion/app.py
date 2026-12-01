@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from oblivion.config import Settings
-from oblivion.code_mods import CodeModEngine, is_ui_change_request
+from oblivion.code_mods import CodeModEngine, is_code_change_request
 from oblivion.core import OblivionCore
 from oblivion.inference import LocalModel, ModelNotConfiguredError
 from oblivion.learning import MemoryLearner
@@ -61,24 +61,29 @@ class GenerationWorker(QObject):
                  if item.get("role") == "user"),
                 "",
             )
-            if is_ui_change_request(latest_user):
+            if is_code_change_request(latest_user):
                 try:
-                    result = CodeModEngine().apply_ui_request(latest_user, self.model)
+                    result = CodeModEngine().apply_request(latest_user, self.model)
                     self.messages.append({
                         "role": "system",
                         "content": (
-                            "A UI code modification was successfully written and syntax-validated. "
-                            "Do not claim it is active until restart. Exact result: "
-                            + str({"file": result["file"], "methods": result["methods"],
-                                   "mod_path": str(result["mod_path"]),
-                                   "dependency_impact": result["impact"]})
+                            "A project-wide code modification was staged under mods/. "
+                            "Report the exact changed files, dependency impact, and validation "
+                            "results below. Do not claim the changes are active until restart. "
+                            "Do not describe tests as passed unless the recorded test status is passed. "
+                            "Exact result: "
+                            + str({"files": result["files"], "mod_paths": result["mod_paths"],
+                                   "dependency_impact": result["impact"],
+                                   "checks": {key: value for key, value in result["checks"].items()
+                                              if key != "test_output"},
+                                   "test_output": result["checks"].get("test_output", "")[-4000:]})
                         ),
                     })
                 except Exception as exc:
                     self.messages.append({
                         "role": "system",
                         "content": (
-                            "The requested UI code modification FAILED and no new mod was applied. "
+                            "The requested project code modification FAILED and no new mod was applied. "
                             "Be transparent and report this exact failure: "
                             + f"{type(exc).__name__}: {exc}"
                         ),
