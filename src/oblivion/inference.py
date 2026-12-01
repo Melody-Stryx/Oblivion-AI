@@ -110,9 +110,16 @@ class LocalModelRuntime:
 
         context_size = int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096"))
         batch_size = int(os.getenv("OBLIVION_GPU_BATCH", "128"))
-        configured_layers = os.getenv("OBLIVION_GPU_LAYERS", "auto")
+        configured_layers = os.getenv("OBLIVION_GPU_LAYERS", "auto").strip().casefold()
+        if configured_layers == "auto":
+            selected_layers = "auto"
+        else:
+            try:
+                selected_layers = int(configured_layers)
+            except ValueError:
+                selected_layers = "auto"
         last_error = None
-        for gpu_layers, projector_gpu in ((configured_layers, True), (0, False)):
+        for gpu_layers, projector_gpu in ((selected_layers, True), (0, False)):
             handler = Qwen35ChatHandler(
                 mmproj_path=str(self.vision_path),
                 use_gpu=projector_gpu,
