@@ -294,8 +294,7 @@ class Companion:
             for term in ("that", "it", "they", "those", "again", "still", "instead", "wrong", "why")
         ):
             active_context_parts.extend(turn["content"] for turn in recent_history[-6:])
-        active_context = "
-".join(active_context_parts)
+        active_context = "\n".join(active_context_parts)
         research_context = ""
         search_query = None if screen_observation is not None else verification_query(text)
         if search_query:
