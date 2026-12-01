@@ -39,7 +39,7 @@ class LocalModelRuntime:
         vision_filename = profile["vision_filename"]
         root = Path(model_directory or os.getenv(
             "OBLIVION_MODEL_DIRECTORY",
-            Path(os.getenv("LOCALAPPDATA") or Path.home()) / "Oblivion" / "models" / self.model_id,
+            Path(os.getenv("LOCALAPPDATA") or Path.home()) / "Oblivion" / "models" / "qwen3.5-9b",
         )).expanduser()
         self.model_directory = root.resolve()
         self.model_path = Path(model_path or os.getenv("OBLIVION_MODEL_PATH", "")).expanduser() if (
