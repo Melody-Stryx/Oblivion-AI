@@ -193,7 +193,6 @@ class VoiceListener(QThread):
         super().__init__()
         self._stop = threading.Event()
         self._paused = threading.Event()
-        self._paused.set()
         import queue
         self._audio = queue.Queue(maxsize=160)
         self.sample_rate = 16000
