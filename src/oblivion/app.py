@@ -214,13 +214,13 @@ class ChatWindow(QMainWindow):
             who = self.settings.username if message["role"] == "user" else "Oblivion"
             timestamp = self._format_timestamp(message.get("created_at"))
             content = message["content"].strip()
-            blocks.append(f"[{timestamp}] {who}:\\n{content}\\n\\n")
+            blocks.append(f"[{timestamp}] {who}:\n{content}\n\n")
 
         if getattr(self, "_stream_active", False):
             timestamp = self._stream_timestamp
             blocks.append(
-                f"[{timestamp}] Oblivion:\\n"
-                f"{getattr(self, '_current_reply', '')}\\n\\n"
+                f"[{timestamp}] Oblivion:\n"
+                f"{getattr(self, '_current_reply', '')}\n\n"
             )
 
         self.transcript.setPlainText("".join(blocks))
