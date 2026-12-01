@@ -241,6 +241,10 @@ class SelfMaintenanceManager:
                         continue
                     try:
                         inspected = self.self_modification.inspect(relative)
+                        if str(decision.get("sha256", "")) != inspected.sha256:
+                            model_retained.append(relative)
+                            warnings.append(f"Model review became stale for {relative}; re-inspection is required.")
+                            continue
                         result = self.self_modification.retire_redundant_file(
                             relative,
                             reason=f"Model-reviewed retirement (confidence {confidence:.2f}): {reason} Evidence: {evidence}",
