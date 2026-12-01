@@ -125,7 +125,10 @@ class SelfMaintenanceManager:
                 text = path.read_text(encoding="utf-8").replace("\\", "/")
             except (OSError, UnicodeError):
                 continue
-            relative = path.relative_to(self.root).as_posix()
+            try:
+                relative = path.relative_to(self.root).as_posix()
+            except ValueError:
+                relative = path.relative_to(self.install_root).as_posix()
             for module, source in module_paths.items():
                 dotted = module
                 file_path = source.relative_to(self.root).as_posix()
