@@ -213,6 +213,16 @@ class SelfModificationManager:
                 validation_output = (result.stdout + "\\n" + result.stderr).strip()[-12000:]
                 if result.returncode != 0:
                     raise RuntimeError(validation_output or f"Test suite exited with {result.returncode}.")
+            elif run_tests:
+                package = self.root / "src" / "oblivion"
+                if not package.is_dir():
+                    package = self.root / "oblivion"
+                source_root = package if package.is_dir() else self.root
+                for source in source_root.rglob("*.py"):
+                    if any(part in self.EXCLUDED_PARTS for part in source.parts):
+                        continue
+                    compile(source.read_text(encoding="utf-8"), str(source), "exec")
+                validation_output = "All remaining Oblivion Python sources passed syntax validation; unit tests are not bundled in this installation."
             self._journal({
                 "event": "redundant_file_deleted", "path": relative_path,
                 "reason": reason[:2000], "before_sha256": old_hash,
