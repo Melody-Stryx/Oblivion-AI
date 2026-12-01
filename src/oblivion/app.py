@@ -1493,6 +1493,37 @@ def main():
             font-size: 10pt;
         }
         QMainWindow, QDialog { background-color: #080D1C; }
+        QTabWidget::pane {
+            background: #0B1226;
+            border: 1px solid #263252;
+            border-radius: 10px;
+            top: -1px;
+        }
+        QTabBar::tab {
+            background: #101A33;
+            color: #AEB8D4;
+            border: 1px solid #263252;
+            border-bottom: 0;
+            padding: 10px 24px;
+            margin-right: 5px;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+            min-width: 90px;
+        }
+        QTabBar::tab:selected {
+            background: #251C42;
+            color: #E3D8FF;
+            border-color: #7655C8;
+        }
+        QTabBar::tab:hover:!selected { background: #182342; color: #D8CCFF; }
+        QListWidget {
+            background: #0E1730;
+            border: 1px solid #263252;
+            border-radius: 9px;
+            padding: 5px;
+        }
+        QListWidget::item { padding: 7px; border-radius: 5px; }
+        QListWidget::item:selected { background: #493477; color: #FFFFFF; }
         QLabel#sectionLabel {
             color: #A78BFA;
             font-size: 9pt;
