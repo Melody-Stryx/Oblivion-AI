@@ -1083,6 +1083,8 @@ class OblivionWindow(QMainWindow):
             self.voice_enrollment_active = False
             self.voice_profile_status.setText("Voice enrolment failed. No profile was saved.")
             self.status.setText(f"Voice enrolment failed: {type(exc).__name__}: {exc}")
+            if self.voice_listener and self.voice_listener.isRunning():
+                self.voice_listener.stop()
 
     def clear_voice_profile(self):
         if self.voice_enabled:
