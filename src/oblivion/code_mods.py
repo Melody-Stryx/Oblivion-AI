@@ -242,7 +242,9 @@ class CodeModEngine:
             "yourself to UI code. Prefer the smallest coherent set, but do not omit required "
             "cross-module changes or tests. You may add new project files. Do not delete files. "
             "Return JSON only: {\\"files\\":[{\\"path\\":\\"src/oblivion/example.py\\","
-            "\\"action\\":\\"update\\",\\"reason\\":\\"...\\"}]}. "
+            "\\"action\\":\\"update\\",\\"focus\\":[\\"Class.method\\"],"
+            "\\"reason\\":\\"...\\"}]}. For Python updates, focus must name the exact "
+            "existing class, function, class.method, or module constant to inspect and edit. "
             "Use action update for existing files and create for new files. Paths must be "
             "project-relative, use forward slashes, and must not point into mods/, models/, "
             "virtual environments, caches, or user data. If no code change is actually "
@@ -281,9 +283,15 @@ class CodeModEngine:
             if key in seen:
                 raise ValueError(f"The file plan contains a duplicate path: {key}")
             seen.add(key)
+            focus = item.get("focus", [])
+            if not isinstance(focus, list) or any(not isinstance(name, str) for name in focus):
+                raise ValueError(f"The file plan has invalid focus symbols for {key}.")
+            if action == "update" and path.suffix == ".py" and not focus:
+                raise ValueError(f"The file plan must identify symbols to edit in {key}.")
             plan.append({
                 "path": key,
                 "action": action,
+                "focus": focus,
                 "reason": str(item.get("reason", ""))[:500],
             })
         if not plan:
