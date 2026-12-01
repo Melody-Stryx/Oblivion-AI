@@ -261,6 +261,23 @@ class ChatConfigTests(unittest.TestCase):
             self.assertNotIn("OBLIVION_CHAT_MODEL", saved)
             self.assertIn(f"OBLIVION_MODEL_ID={DEFAULT_CHAT_MODEL}", saved)
 
+    def test_model_migration_increases_legacy_context_window(self):
+        import tempfile
+        from pathlib import Path
+        from oblivion.app import migrate_builtin_model_defaults
+        with tempfile.TemporaryDirectory() as directory:
+            env_path = Path(directory) / ".env"
+            env_path.write_text(
+                "OBLIVION_CHAT_CONTEXT=4096\\nOBLIVION_USER_NAME=Melody\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"OBLIVION_CHAT_CONTEXT": "4096"}, clear=True):
+                self.assertTrue(migrate_builtin_model_defaults(env_path))
+                self.assertEqual(os.environ["OBLIVION_CHAT_CONTEXT"], "8192")
+            saved = env_path.read_text(encoding="utf-8")
+            self.assertIn("OBLIVION_CHAT_CONTEXT=8192", saved)
+            self.assertIn("OBLIVION_USER_NAME=Melody", saved)
+
     def test_screen_commentary_is_preserved_as_conversation_context(self):
         app_source = open("src/oblivion/app.py", encoding="utf-8").read()
         self.assertIn('self.memory.remember_turn("assistant", text)', app_source)
