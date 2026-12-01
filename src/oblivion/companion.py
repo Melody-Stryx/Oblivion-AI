@@ -457,8 +457,8 @@ class Companion:
                     "Do not invent a formula or numerical result. Explain what evidence or inputs are missing."
                 )
             else:
-                source_block = "\\n\\n".join(
-                    f"[{index}] {item.title} | {item.url}\\n{item.excerpt[:5000]}"
+                source_block = "\n\n".join(
+                    f"[{index}] {item.title} | {item.url}\n{item.excerpt[:5000]}"
                     for index, item in enumerate(sources, 1)
                 )
                 profile_prompt = (
@@ -474,8 +474,8 @@ class Companion:
                     "\"fixed_variables\":{},\"variable_options\":{},\"constraints\":[],\"units\":\"\","
                     "\"assumptions\":[],\"missing_inputs\":[],\"formula_evidence\":["
                     "{\"source_index\":1,\"quote\":\"exact source quotation\"}]}. "
-                    "When no explicit formula is supported, use formula=\"\" and an empty formula_evidence list.\\n\\n"
-                    f"USER REQUEST: {text}\\n\\nRETRIEVED SOURCES:\\n{source_block}"
+                    "When no explicit formula is supported, use formula=\"\" and an empty formula_evidence list.\n\n"
+                    f"USER REQUEST: {text}\n\nRETRIEVED SOURCES:\n{source_block}"
                 )
                 try:
                     raw_profile = self.local_runtime.complete(
@@ -489,9 +489,9 @@ class Companion:
                     result = analyse_sourced_profile(profile, sources)
                     if result.get("status") == "calculated":
                         dps_context = (
-                            "DETERMINISTIC DPS RESULT (calculated by the safe arithmetic engine, not guessed):\\n"
+                            "DETERMINISTIC DPS RESULT (calculated by the safe arithmetic engine, not guessed):\n"
                             + json.dumps(result, ensure_ascii=False)
-                            + "\\nExplain the formula, units, selected values, constraints and assumptions. "
+                            + "\nExplain the formula, units, selected values, constraints and assumptions. "
                             "Cite the exact source references shown in formula_evidence. Do not overstate the result "
                             "beyond the evaluated candidate space."
                         )
@@ -607,6 +607,7 @@ class Companion:
             f"{screen_instruction}\n\n"
             f"{research_context}\n\n"
             f"{dps_instruction}\n\n"
+            f"{dps_context}\n\n"
             f"{knowledge_context}"
         )
         messages = [{"role": "system", "content": system_prompt}]
@@ -720,8 +721,8 @@ class Companion:
                 and item["content"].strip() != content.strip()
             ][-6:]
         temporal_context = (
-            "\\n\\nRECENT OBSERVATION SEQUENCE (oldest first; compare changes, do not assume causation):\\n"
-            + "\\n".join(f"{index + 1}. {item[:1200]}" for index, item in enumerate(prior_observations))
+            "\n\nRECENT OBSERVATION SEQUENCE (oldest first; compare changes, do not assume causation):\n"
+            + "\n".join(f"{index + 1}. {item[:1200]}" for index, item in enumerate(prior_observations))
             if prior_observations else ""
         )
         prompt = (
@@ -746,7 +747,7 @@ class Companion:
             "state change to the preceding player action only when the sequence supports that link. Record game, mode, action, result "
             "and conditions when visible. Never infer an unseen mechanic from one ambiguous frame. Screen-only inferences must remain "
             "hypotheses; user corrections can revise conflicting hypotheses. Do not mark claims verified merely because they sound plausible. "
-            "Return no belief when evidence is insufficient.\\n"
+            "Return no belief when evidence is insufficient.\n"
             "Use confidence from 0 to 1. Return an empty memories array when nothing durable was learned. "
             "For conversation experiences, independently decide whether research would materially improve "
             "the current discussion. Do not wait for the user to say 'research' or 'look it up'. Research is "
