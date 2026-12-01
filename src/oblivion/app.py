@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QForm
 from oblivion.capture import ScreenCapture
 from oblivion.companion import ChatConfig, Companion, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_CHAT_MODEL, IDENTITY
 from oblivion.memory import EncryptedMemory
+from oblivion.maintenance import SelfMaintenanceManager
 from oblivion.providers import ModelRouter, ProviderConfig, get_cloud_api_key
 import keyring
 from oblivion.resource_manager import ResourceManager
@@ -346,6 +347,21 @@ class RuntimeUpdateThread(QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class MaintenanceThread(QThread):
+    completed = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, manager):
+        super().__init__()
+        self.manager = manager
+
+    def run(self):
+        try:
+            self.completed.emit(self.manager.run())
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class OblivionWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -422,6 +438,13 @@ class OblivionWindow(QMainWindow):
         self.notification_toast = None
         self.update_manager = RuntimeUpdateManager(Path.cwd())
         self.update_thread = None
+        self.maintenance_manager = None
+        self.maintenance_thread = None
+        if self.companion:
+            self.maintenance_manager = SelfMaintenanceManager(
+                Path.cwd(), self.companion.self_modification.data_root,
+                self.companion.self_modification,
+            )
 
         root = QWidget()
         layout = QVBoxLayout(root)
@@ -592,9 +615,46 @@ class OblivionWindow(QMainWindow):
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(self.check_runtime_updates)
         self.update_timer.start(30 * 60 * 1000)
+        self.maintenance_timer = QTimer(self)
+        self.maintenance_timer.timeout.connect(self.check_self_maintenance)
+        self.maintenance_timer.start(24 * 60 * 60 * 1000)
         QTimer.singleShot(8000, self.check_runtime_updates)
+        QTimer.singleShot(120000, self.check_self_maintenance)
         self.resources.snapshot()
         self.toggle_observation()
+
+    def check_self_maintenance(self):
+        if (self._close_pending or not self.maintenance_manager
+                or (self.maintenance_thread and self.maintenance_thread.isRunning())):
+            return
+        self.maintenance_thread = MaintenanceThread(self.maintenance_manager)
+        self.maintenance_thread.completed.connect(self.on_self_maintenance_completed)
+        self.maintenance_thread.failed.connect(self.on_self_maintenance_failed)
+        self.maintenance_thread.finished.connect(self.on_self_maintenance_finished)
+        self.maintenance_thread.start()
+
+    def on_self_maintenance_completed(self, report):
+        removed = len(report.stale_items_removed) + len(report.redundant_files_removed)
+        logging.info(
+            "Self-maintenance completed: scanned=%s stale_removed=%s redundant_removed=%s orphan_candidates=%s warnings=%s",
+            report.files_scanned, list(report.stale_items_removed),
+            list(report.redundant_files_removed), list(report.orphan_candidates),
+            list(report.warnings),
+        )
+        if removed:
+            self.status.setText(
+                f"Housekeeping complete. Removed {removed} obsolete temporary or proven duplicate files."
+            )
+
+    def on_self_maintenance_failed(self, message):
+        logging.warning("Background self-maintenance failed: %s", message)
+
+    def on_self_maintenance_finished(self):
+        if self.maintenance_thread:
+            self.maintenance_thread.deleteLater()
+            self.maintenance_thread = None
+        if self._close_pending:
+            self.close()
 
     def check_runtime_updates(self):
         if self._close_pending or (self.update_thread and self.update_thread.isRunning()):
@@ -1677,13 +1737,17 @@ class OblivionWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.observing = False
+        if hasattr(self, "maintenance_timer"):
+            self.maintenance_timer.stop()
+        if hasattr(self, "update_timer"):
+            self.update_timer.stop()
         self._stop_frame_sampler()
         self.voice_enabled = False
         if self.speech_thread and self.speech_thread.isRunning():
             self.speech_thread.stop()
         if self.voice_listener and self.voice_listener.isRunning():
             self.voice_listener.stop()
-        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.screen_commentary_thread, self.frame_sampler, self.voice_listener, self.speech_thread, self.learning_thread, self.research_thread, self.update_thread) if thread and thread.isRunning()]
+        active = [thread for thread in (self.chat_thread, self.analysis_thread, self.screen_commentary_thread, self.frame_sampler, self.voice_listener, self.speech_thread, self.learning_thread, self.research_thread, self.update_thread, self.maintenance_thread) if thread and thread.isRunning()]
         if active:
             self._close_pending = True
             self.status.setText("Finishing active requests before closing…")
