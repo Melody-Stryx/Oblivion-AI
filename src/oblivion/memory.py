@@ -209,6 +209,12 @@ class EncryptedMemory:
             return
         domain, subject, relation, value, evidence = parts
         confidence = max(0.0, min(float(confidence), 1.0))
+        if expires_in_days is None:
+            expires_in_days = 30 if status == "hypothesis" else (180 if status == "observed" else None)
+        expires_at = (
+            (datetime.now(timezone.utc) + timedelta(days=max(0, int(expires_in_days)))).strftime("%Y-%m-%d %H:%M:%S")
+            if expires_in_days is not None else None
+        )
         identity = "\x1f".join((domain.casefold(), subject.casefold(), relation.casefold()))
         fingerprint = hashlib.sha256(identity.encode("utf-8")).hexdigest()
         history = []
@@ -310,19 +316,32 @@ class EncryptedMemory:
         ranked.sort(key=lambda pair: (pair[0], str(pair[1]["updated_at"])), reverse=True)
         return [item for _, item in ranked[:max(1, min(int(limit), 50))]]
 
-    def learned_beliefs(self, domain: str | None = None, limit: int = 40, include_expired: bool = False) -> list[dict[str, str | float]]:
+    def learned_beliefs(self, domain: str | None = None, limit: int = 40,
+                        include_expired: bool = False) -> list[dict[str, str | float]]:
         limit = max(1, min(int(limit), 200))
         with self._connection() as db:
-            query = ("SELECT domain, encrypted_content, confidence, status, source, updated_at "
-                     "FROM beliefs " + ("WHERE domain=? " if domain else "") +
-                     "ORDER BY updated_at DESC LIMIT ?")
-            params = (domain, limit) if domain else (limit,)
-            rows = db.execute(query, params).fetchall()
+            conditions = []
+            params_list = []
+            if domain:
+                conditions.append("domain=?")
+                params_list.append(domain)
+            if not include_expired:
+                conditions.append("(expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)")
+            query = (
+                "SELECT domain, encrypted_content, confidence, status, source, updated_at, expires_at "
+                "FROM beliefs "
+                + ("WHERE " + " AND ".join(conditions) + " " if conditions else "")
+                + "ORDER BY updated_at DESC LIMIT ?"
+            )
+            params_list.append(limit)
+            rows = db.execute(query, tuple(params_list)).fetchall()
         result = []
-        for name, encrypted, confidence, status, source, updated_at in rows:
-            result.append({"domain": name, **json.loads(self._decrypt(encrypted)),
-                           "confidence": confidence, "status": status,
-                           "source": source, "updated_at": updated_at})
+        for name, encrypted, confidence, status, source, updated_at, expires_at in rows:
+            result.append({
+                "domain": name, **json.loads(self._decrypt(encrypted)),
+                "confidence": confidence, "status": status, "source": source,
+                "updated_at": updated_at, "expires_at": expires_at,
+            })
         return result
 
     def get_setting(self, key: str, default: str | None = None) -> str | None:
