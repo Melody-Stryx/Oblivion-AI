@@ -46,3 +46,14 @@ def test_streamed_assistant_fragments_are_persisted_immediately(tmp_path):
     final = store.message_by_id(message_id)
     assert final["content"] == "This is unfinished because generation stopped."
     assert store.messages(conversation_id)[0]["content"] == final["content"]
+
+
+
+def test_empty_stream_placeholder_is_removed(tmp_path):
+    store = ConversationStore(tmp_path / "chat.db")
+    conversation_id = store.create_conversation()
+    message_id = store.add_message(conversation_id, "assistant", "")
+
+    store.delete_empty_message(message_id)
+
+    assert store.messages(conversation_id) == []
