@@ -108,7 +108,7 @@ class LocalModelRuntime:
                 "Oblivion's embedded llama.cpp runtime is unavailable. Update the application runtime."
             ) from exc
 
-        context_size = int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096"))
+        context_size = int(os.getenv("OBLIVION_CHAT_CONTEXT", "8192"))
         batch_size = int(os.getenv("OBLIVION_GPU_BATCH", "128"))
         configured_layers = os.getenv("OBLIVION_GPU_LAYERS", "auto").strip().casefold()
         if configured_layers == "auto":
