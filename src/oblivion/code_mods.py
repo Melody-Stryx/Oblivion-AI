@@ -164,7 +164,7 @@ class CodeModEngine:
         line_offsets = []
         lines = source.splitlines(keepends=True)
         for name, code in replacement_map.items():
-            code = textwrap.indent(textwrap.dedent(code.strip("\\n")), "    ") + "\\n"
+            code = textwrap.indent(textwrap.dedent(code.strip("\n")), "    ") + "\n"
             parsed = ast.parse(textwrap.dedent(code))
             if len(parsed.body) != 1 or not isinstance(parsed.body[0], ast.FunctionDef):
                 raise ValueError(f"Replacement for {name} is not one regular method.")
