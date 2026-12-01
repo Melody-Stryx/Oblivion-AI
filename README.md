@@ -23,9 +23,16 @@ This clean foundation includes a desktop chat window, a llama.cpp adapter, local
 
 ## Setup
 
-On Windows, double-click `Launch Oblivion.bat`. The launcher installs Python 3.11 automatically if needed, creates the virtual environment, installs the application, downloads the verified JamePeng CUDA 12.6 inference wheel, and creates a root-level `models` directory. If no GGUF is present, it offers to download Qwen3 14B Q4_K_M (approximately 9 GB) from the official Qwen Hugging Face repository. The download is SHA256-verified and saved as `models/Qwen3-14B-Q4_K_M.gguf`. The launcher selects that model automatically; you can also skip the download and choose another GGUF later in Settings.
+On Windows, double-click `Launch Oblivion.bat`. The launcher installs Python 3.11, creates the virtual environment, installs the application and CUDA inference engine, then starts Oblivion. It creates the root-level `models/` directory but does not download a model automatically.
 
-The current Windows CUDA setup targets NVIDIA RTX 40-series GPUs (including the RTX 4090). The inference engine is configured to offload all model layers to the GPU. Model weights remain outside Git in the root-level `models/` directory. The launcher can download the recommended model, and Settings can select any other local `.gguf` file.
+Open **Models** in the application to:
+- See installed local GGUF models.
+- Import an existing GGUF file into the model library.
+- Discover GGUF files in a public Hugging Face repository.
+- Download a selected model with progress, cancellation and resumable partial downloads.
+- Switch the active model. The selection is saved between launches.
+
+Model weights remain outside Git in `models/`. No cloud inference, API keys or provider accounts are used.
 
 ## Data
 
