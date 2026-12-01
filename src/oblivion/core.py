@@ -104,6 +104,7 @@ class OblivionCore:
                     confidence REAL NOT NULL
                         CHECK(confidence >= 0.0 AND confidence <= 1.0),
                     source_conversation_id TEXT NOT NULL,
+                    source_conversation_title TEXT NOT NULL DEFAULT '',
                     source_message_id INTEGER NOT NULL,
                     source_created_at TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'active'
@@ -117,6 +118,14 @@ class OblivionCore:
                     ON core_memories(source_conversation_id, source_message_id);
                 """
             )
+            memory_columns = {
+                row[1] for row in db.execute("PRAGMA table_info(core_memories)").fetchall()
+            }
+            if "source_conversation_title" not in memory_columns:
+                db.execute(
+                    "ALTER TABLE core_memories ADD COLUMN "
+                    "source_conversation_title TEXT NOT NULL DEFAULT ''"
+                )
             now = self._now()
             for key, value in _DEFAULT_STATE.items():
                 db.execute(
@@ -268,6 +277,7 @@ class OblivionCore:
         self, *, category: str, content: str, evidence: str,
         evidence_type: str, confidence: float, source_conversation_id: str,
         source_message_id: int, source_created_at: str,
+        source_conversation_title: str = "",
         supersedes: list[str] | None = None,
     ) -> str | None:
         """Store a source-grounded memory and preserve any explicitly corrected record."""
@@ -318,14 +328,14 @@ class OblivionCore:
                 """
                 INSERT INTO core_memories(
                     id,category,content,evidence,evidence_type,confidence,
-                    source_conversation_id,source_message_id,source_created_at,
-                    status,created_at,updated_at
-                ) VALUES(?,?,?,?,?,?,?,?,?,'active',?,?)
+                    source_conversation_id,source_conversation_title,
+                    source_message_id,source_created_at,status,created_at,updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,'active',?,?)
                 """,
                 (
                     memory_id, category, content, evidence, evidence_type,
-                    confidence, source_conversation_id, int(source_message_id),
-                    source_created_at, now, now,
+                    confidence, source_conversation_id, source_conversation_title,
+                    int(source_message_id), source_created_at, now, now,
                 ),
             )
         return memory_id
@@ -335,8 +345,8 @@ class OblivionCore:
             rows = db.execute(
                 """
                 SELECT id,category,content,evidence,evidence_type,confidence,
-                       source_conversation_id,source_message_id,source_created_at,
-                       status,created_at,updated_at
+                       source_conversation_id,source_conversation_title,
+                       source_message_id,source_created_at,status,created_at,updated_at
                 FROM core_memories WHERE status='active'
                 ORDER BY updated_at DESC LIMIT ?
                 """,
@@ -344,8 +354,8 @@ class OblivionCore:
             ).fetchall()
         keys = (
             "id", "category", "content", "evidence", "evidence_type", "confidence",
-            "source_conversation_id", "source_message_id", "source_created_at",
-            "status", "created_at", "updated_at",
+            "source_conversation_id", "source_conversation_title",
+            "source_message_id", "source_created_at", "status", "created_at", "updated_at",
         )
         return [dict(zip(keys, row)) for row in rows]
 
@@ -372,8 +382,9 @@ class OblivionCore:
         for _, item in ranked[:max(1, min(limit, 20))]:
             lines.append(
                 f"- [{item['category']} | {item['evidence_type']} | "
-                f"confidence {item['confidence']:.2f} | source conversation "
-                f"{item['source_conversation_id']} message {item['source_message_id']} | "
+                f"confidence {item['confidence']:.2f} | source "
+                f"{item['source_conversation_title'] or item['source_conversation_id']} "
+                f"at {item['source_created_at']} | message {item['source_message_id']} | "
                 f"{item['status']}] {item['content']} "
                 f"(evidence: {item['evidence']})"
             )
