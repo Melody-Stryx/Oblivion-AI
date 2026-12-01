@@ -266,13 +266,13 @@ class ChatWindow(QMainWindow):
         ))
         failures = ModHealth().pending_failures()
         if failures:
-            failure_text = "\\n".join(
+            failure_text = "\n".join(
                 f"{item['path']}: {item.get('reason', 'Validation failed')[:500]}"
                 for item in failures
             )
             failure_label = QLabel(
                 "Automatically disabled after a failed check. The original file is active; "
-                "the mod source is preserved for repair:\\n" + failure_text
+                "the mod source is preserved for repair:\n" + failure_text
             )
             failure_label.setWordWrap(True)
             layout.addWidget(failure_label)
@@ -615,7 +615,7 @@ class ChatWindow(QMainWindow):
                 "OUTPUT CONSTRAINTS\n"
                 "Never use the em dash character (Unicode U+2014) in prose, headings, lists, or dialogue. "
                 "Use commas, colons, parentheses, or a standard hyphen instead. It is permitted inside "
-                "literal code and code examples only. The output pipeline enforces this rule.\\n\\n"
+                "literal code and code examples only. The output pipeline enforces this rule.\n\n"
                 "THINKING AND HONESTY\n"
                 "For complex tasks, identify the real problem, break it down, consider alternatives, test "
                 "assumptions, and check that conclusions follow from evidence. Verify facts when reliable sources "
@@ -643,7 +643,7 @@ class ChatWindow(QMainWindow):
                         "When the user asks to fix a failed or broken mod, inspect its preserved "
                         "mod source and this failure report, correct the cause, validate the "
                         "change, and re-enable it only through a successful code-mod update. "
-                        "Do not claim the mod is fixed until validation succeeds.\\n"
+                        "Do not claim the mod is fixed until validation succeeds.\n"
                         + str(mod_failures)
                     ),
                 })
