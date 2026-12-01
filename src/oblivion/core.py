@@ -42,9 +42,9 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Local GGUF model selection and management",
             "Automatic source-grounded memory extraction using the active local model",
             "Project-wide reversible self-editing with source inspection, dependency analysis, staged validation, and regression testing",
+            "Autonomous evidence-gated self-review and reversible code improvement during idle time",
         ],
         "not_yet_implemented": [
-            "Reflective evaluation of outcomes and autonomous self-improvement",
             "Independent background research",
             "Screen and application awareness",
             "Voice interaction",
@@ -180,6 +180,11 @@ class OblivionCore:
                 )
                 if implemented_capability not in implemented:
                     implemented.append(implemented_capability)
+                autonomous_capability = (
+                    "Autonomous evidence-gated self-review and reversible code improvement during idle time"
+                )
+                if autonomous_capability not in implemented:
+                    implemented.append(autonomous_capability)
                 pending_code_editing = "Self-modification and autonomous software development"
                 if pending_code_editing in not_yet:
                     not_yet.remove(pending_code_editing)
@@ -188,7 +193,6 @@ class OblivionCore:
                     if item not in {
                         "Autonomous experiment execution; independent outcome verification",
                         "Autonomous self-improvement and independent outcome verification",
-                        "Reflective evaluation of outcomes and autonomous self-improvement",
                     }
                 ]
                 db.execute(
