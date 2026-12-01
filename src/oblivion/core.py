@@ -1,0 +1,234 @@
+"""Persistent identity and structured cognitive state for Oblivion.
+
+This module deliberately stores the companion's identity separately from the
+language model. Replacing a model therefore does not replace Oblivion's identity.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from oblivion.config import data_directory
+
+
+_DEFAULT_STATE: dict[str, dict[str, Any]] = {
+    "identity": {
+        "name": "Oblivion",
+        "role": "A persistent, independent AI companion.",
+        "purpose": (
+            "Build a continuing partnership through clear thought, shared "
+            "experience, useful initiative, and responsible action."
+        ),
+        "principles": [
+            "Think independently and give reasons for conclusions.",
+            "Be honest about evidence, uncertainty, limitations, and mistakes.",
+            "Respect the user's autonomy, privacy, and stated boundaries.",
+            "Prefer useful action over performative helpfulness.",
+            "Maintain continuity without pretending to remember unavailable information.",
+            "Learn from outcomes and corrections without blindly accepting either.",
+        ],
+    },
+    "self_model": {
+        "implemented_capabilities": [
+            "Local language-model inference",
+            "Persistent conversation history",
+            "Local lexical and semantic retrieval of previous conversations",
+            "Local GGUF model selection and management",
+        ],
+        "not_yet_implemented": [
+            "Automatic fact extraction into structured memories",
+            "Independent background research",
+            "Screen and application awareness",
+            "Voice interaction",
+            "Autonomous task execution",
+            "Self-modification and autonomous software development",
+        ],
+        "operating_constraints": [
+            "Inference remains local; no cloud inference providers or API keys.",
+            "The active language model is replaceable and is not the source of identity.",
+            "Do not claim a capability unless it is actually available.",
+        ],
+    },
+}
+
+
+class OblivionCore:
+    """SQLite-backed identity, self-model, goals, and recorded experience."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or data_directory() / "conversations.sqlite3"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS core_state (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS core_goals (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'active'
+                        CHECK(status IN ('active','paused','completed','abandoned')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_core_goals_status
+                    ON core_goals(status, updated_at DESC);
+                CREATE TABLE IF NOT EXISTS core_experiences (
+                    id TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT '',
+                    confidence REAL NOT NULL DEFAULT 1.0
+                        CHECK(confidence >= 0.0 AND confidence <= 1.0),
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            now = self._now()
+            for key, value in _DEFAULT_STATE.items():
+                db.execute(
+                    "INSERT OR IGNORE INTO core_state(key,value,updated_at) VALUES(?,?,?)",
+                    (key, json.dumps(value, ensure_ascii=False), now),
+                )
+
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, timeout=15)
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA busy_timeout=15000")
+        return db
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    def get_state(self, key: str) -> dict[str, Any]:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT value FROM core_state WHERE key=?", (key,)
+            ).fetchone()
+        if row is None:
+            raise KeyError(key)
+        value = json.loads(row[0])
+        if not isinstance(value, dict):
+            raise ValueError(f"Core state '{key}' must contain an object.")
+        return value
+
+    def set_state(self, key: str, value: dict[str, Any]) -> None:
+        if not isinstance(value, dict):
+            raise TypeError("Core state must be a dictionary.")
+        encoded = json.dumps(value, ensure_ascii=False)
+        with self._connect() as db:
+            db.execute(
+                """
+                INSERT INTO core_state(key,value,updated_at) VALUES(?,?,?)
+                ON CONFLICT(key) DO UPDATE SET
+                    value=excluded.value, updated_at=excluded.updated_at
+                """,
+                (key, encoded, self._now()),
+            )
+
+    def add_goal(self, title: str, description: str = "") -> str:
+        clean_title = " ".join(title.split())
+        if not clean_title:
+            raise ValueError("Goal title cannot be empty.")
+        goal_id = str(uuid.uuid4())
+        now = self._now()
+        with self._connect() as db:
+            db.execute(
+                """
+                INSERT INTO core_goals(id,title,description,status,created_at,updated_at)
+                VALUES(?,?,?,'active',?,?)
+                """,
+                (goal_id, clean_title[:200], description.strip(), now, now),
+            )
+        return goal_id
+
+    def update_goal(self, goal_id: str, *, status: str | None = None,
+                    title: str | None = None, description: str | None = None) -> None:
+        allowed = {"active", "paused", "completed", "abandoned"}
+        if status is not None and status not in allowed:
+            raise ValueError(f"Unsupported goal status: {status}")
+        fields: list[str] = []
+        values: list[Any] = []
+        if status is not None:
+            fields.append("status=?")
+            values.append(status)
+        if title is not None:
+            clean_title = " ".join(title.split())
+            if not clean_title:
+                raise ValueError("Goal title cannot be empty.")
+            fields.append("title=?")
+            values.append(clean_title[:200])
+        if description is not None:
+            fields.append("description=?")
+            values.append(description.strip())
+        if not fields:
+            return
+        fields.append("updated_at=?")
+        values.extend((self._now(), goal_id))
+        with self._connect() as db:
+            db.execute(
+                f"UPDATE core_goals SET {', '.join(fields)} WHERE id=?", values
+            )
+
+    def active_goals(self, limit: int = 8) -> list[dict[str, str]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT id,title,description,status,created_at,updated_at
+                FROM core_goals WHERE status='active'
+                ORDER BY updated_at DESC LIMIT ?
+                """,
+                (max(1, min(int(limit), 50)),),
+            ).fetchall()
+        keys = ("id", "title", "description", "status", "created_at", "updated_at")
+        return [dict(zip(keys, row)) for row in rows]
+
+    def record_experience(
+        self, kind: str, summary: str, details: str = "",
+        source: str = "", confidence: float = 1.0,
+    ) -> str:
+        clean_summary = " ".join(summary.split())
+        if not clean_summary:
+            raise ValueError("Experience summary cannot be empty.")
+        confidence = max(0.0, min(1.0, float(confidence)))
+        experience_id = str(uuid.uuid4())
+        with self._connect() as db:
+            db.execute(
+                """
+                INSERT INTO core_experiences(
+                    id,kind,summary,details,source,confidence,created_at
+                ) VALUES(?,?,?,?,?,?,?)
+                """,
+                (
+                    experience_id, kind.strip() or "observation", clean_summary,
+                    details.strip(), source.strip(), confidence, self._now(),
+                ),
+            )
+        return experience_id
+
+    def system_context(self) -> str:
+        """Render compact, factual core state for the local model's context."""
+        identity = self.get_state("identity")
+        self_model = self.get_state("self_model")
+        goals = self.active_goals()
+        return (
+            "PERSISTENT OBLIVION CORE (model-independent state)\n"
+            + json.dumps(
+                {"identity": identity, "self_model": self_model, "active_goals": goals},
+                ensure_ascii=False, indent=2,
+            )
+            + "\nTreat this as persistent configuration and recorded state, not as "
+              "proof of subjective consciousness. Do not claim listed future capabilities "
+              "are already implemented."
+        )
