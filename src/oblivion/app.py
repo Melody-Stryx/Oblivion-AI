@@ -969,45 +969,143 @@ class OblivionWindow(QMainWindow):
             self._start_next_speech()
             self.status.setText("Oblivion's spoken replies are on.")
 
+    def on_voice_mode_button_toggled(self, enabled):
+        if self.voice_toggle.isChecked() != bool(enabled):
+            self.voice_toggle.setChecked(bool(enabled))
+
     def toggle_voice(self, enabled):
+        enabled = bool(enabled)
+        if enabled and not self.voice_profile:
+            self.status.setText("Teach me your voice first. Use 'Learn my voice' in the Voice tab.")
+            self.voice_toggle.blockSignals(True)
+            self.voice_toggle.setChecked(False)
+            self.voice_toggle.blockSignals(False)
+            self.voice_mode_button.blockSignals(True)
+            self.voice_mode_button.setChecked(False)
+            self.voice_mode_button.setText("Start voice")
+            self.voice_mode_button.blockSignals(False)
+            self.voice_enabled = False
+            return
         self.voice_enabled = enabled
+        self.voice_mode_button.blockSignals(True)
+        self.voice_mode_button.setChecked(enabled)
+        self.voice_mode_button.setText("Voice on · Stop" if enabled else "Start voice")
+        self.voice_mode_button.blockSignals(False)
         if enabled:
-            self.voice_followup_until = 0.0
+            self.voice_followup_until = float("inf")
             if self.speech_enabled:
                 warm_voice_engine()
-            self.voice_listener = VoiceListener()
+            self.voice_listener = VoiceListener(speaker_profile=self.voice_profile)
             self.voice_listener.transcript.connect(self.on_voice_transcript)
+            self.voice_listener.speaker_rejected.connect(self.on_unrecognised_speaker)
             self.voice_listener.status.connect(self.status.setText)
             self.voice_listener.failed.connect(self.on_voice_error)
             self.voice_listener.finished.connect(self.on_voice_listener_finished)
             self.voice_listener.start()
-            self.status.setText("Starting local microphone and speech recognition…")
+            self.status.setText("Live voice is on. I'm listening for your voice.")
         else:
             if self.voice_listener and self.voice_listener.isRunning():
-                self.voice_toggle.setEnabled(False)
                 self.voice_listener.stop()
-                self.status.setText("Stopping microphone…")
+                self.status.setText("Stopping live voice…")
             else:
                 self.status.setText("Live voice is off.")
+
+    def on_unrecognised_speaker(self, score):
+        self.status.setText("Voice not recognised. I ignored that speech.")
+
+    def start_voice_enrollment(self):
+        if not self.memory:
+            self.status.setText("Encrypted memory is unavailable; I can't securely store a voice profile.")
+            return
+        if self.voice_listener and self.voice_listener.isRunning():
+            self.voice_enabled = False
+            self.voice_toggle.blockSignals(True)
+            self.voice_toggle.setChecked(False)
+            self.voice_toggle.blockSignals(False)
+            self.voice_mode_button.blockSignals(True)
+            self.voice_mode_button.setChecked(False)
+            self.voice_mode_button.setText("Start voice")
+            self.voice_mode_button.blockSignals(False)
+            self.voice_listener.stop()
+            self.status.setText("Stopping live voice before enrolment…")
+            return
+        self.voice_enrollment_active = True
+        self.voice_enrollment_samples = []
+        self.voice_enabled = False
+        self.status.setText("Say five different natural sentences. I'll learn only your voice.")
+        self.voice_profile_status.setText("Enrolling: 0 of 5 samples. Speak naturally for 2–4 seconds each.")
+        self.voice_listener = VoiceListener(enrollment_mode=True)
+        self.voice_listener.speaker_sample.connect(self.on_voice_enrollment_sample)
+        self.voice_listener.status.connect(self.status.setText)
+        self.voice_listener.failed.connect(self.on_voice_error)
+        self.voice_listener.finished.connect(self.on_voice_listener_finished)
+        self.voice_listener.start()
+
+    def on_voice_enrollment_sample(self, embedding):
+        if not self.voice_enrollment_active:
+            return
+        self.voice_enrollment_samples.append(embedding)
+        count = len(self.voice_enrollment_samples)
+        self.voice_profile_status.setText(f"Enrolling: {count} of 5 voice samples captured.")
+        if count < 5:
+            self.status.setText(f"Good. Give me another natural sentence ({count}/5).")
+            return
+        try:
+            self.voice_profile = SpeakerVerifier.build_profile(self.voice_enrollment_samples)
+            self.memory.set_secure_setting(
+                "speaker_profile", json.dumps(self.voice_profile, separators=(",", ":"))
+            )
+            self.voice_enrollment_active = False
+            self.voice_profile_status.setText("Your voice is enrolled. Other voices will be ignored.")
+            self.status.setText("Voice profile saved securely. Live voice is ready.")
+            if self.voice_listener and self.voice_listener.isRunning():
+                self.voice_listener.stop()
+        except Exception as exc:
+            self.voice_enrollment_active = False
+            self.voice_profile_status.setText("Voice enrolment failed. No profile was saved.")
+            self.status.setText(f"Voice enrolment failed: {type(exc).__name__}: {exc}")
+
+    def clear_voice_profile(self):
+        if self.voice_enabled:
+            self.voice_toggle.setChecked(False)
+        if self.memory:
+            self.memory.delete_secure_setting("speaker_profile")
+        self.voice_profile = None
+        self.voice_profile_status.setText("Your voice isn't enrolled.")
+        self.status.setText("Your stored voice profile has been deleted.")
 
     def on_voice_transcript(self, message):
         if not self.voice_enabled:
             return
         import re
         spoken = message.strip()
-        wake = re.match(r"^(?:hey\s+)?oblivion[,.!?;:]?\s*", spoken, flags=re.IGNORECASE)
+        wake = re.match(r"^(?:hey\\s+)?oblivion[,.!?;:]?\\s*", spoken, flags=re.IGNORECASE)
         if wake:
             spoken = spoken[wake.end():].strip()
-            self.voice_followup_until = time.monotonic() + 15.0
-        elif time.monotonic() > self.voice_followup_until:
-            return
         if not spoken:
             return
+        if self.speech_thread and self.speech_thread.isRunning():
+            if self._is_current_speech_echo(spoken):
+                return
+            # A different recognised voice utterance is a barge-in: stop playback immediately.
+            self.speech_queue.clear()
+            self.speech_thread.stop()
         draft = self.chat_input.text()
         self.chat_input.setText(spoken)
         self.send_message()
         if draft:
             self.chat_input.setText(draft)
+
+    def _is_current_speech_echo(self, text):
+        current = " ".join(self.current_speech_text.casefold().split())
+        candidate = " ".join(text.casefold().split())
+        if not current or not candidate:
+            return False
+        ratio = difflib.SequenceMatcher(None, candidate, current).ratio()
+        candidate_words = set(candidate.split())
+        current_words = set(current.split())
+        overlap = len(candidate_words & current_words) / max(1, len(candidate_words))
+        return ratio >= 0.48 or (len(candidate_words) >= 3 and overlap >= 0.65)
 
     def on_voice_error(self, message):
         logging.error("Voice subsystem error: %s", message)
@@ -1036,9 +1134,8 @@ class OblivionWindow(QMainWindow):
             return
         if self.speech_thread and self.speech_thread.isRunning():
             return
-        if self.voice_listener and self.voice_listener.isRunning():
-            self.voice_listener.pause()
         text = self.speech_queue.pop(0)
+        self.current_speech_text = text
         self.speech_thread = SpeechOutputThread(
             text, self.voice_choice.currentData() or DEFAULT_VOICE,
             self.selected_voice_speed(),
@@ -1052,6 +1149,7 @@ class OblivionWindow(QMainWindow):
         if self.speech_thread:
             self.speech_thread.deleteLater()
             self.speech_thread = None
+        self.current_speech_text = ""
         if self.speech_enabled and self.speech_queue:
             self._start_next_speech()
         elif self.voice_enabled and self.voice_listener and self.voice_listener.isRunning():
@@ -1080,10 +1178,9 @@ class OblivionWindow(QMainWindow):
             return
         if self.speech_thread and self.speech_thread.isRunning():
             return
-        if self.voice_listener and self.voice_listener.isRunning():
-            self.voice_listener.pause()
+        self.current_speech_text = "Good evening. I'm listening. What would you like to explore?"
         self.speech_thread = SpeechOutputThread(
-            "Good evening. I'm listening. What would you like to explore?",
+            self.current_speech_text,
             self.voice_choice.currentData() or DEFAULT_VOICE,
             self.selected_voice_speed(),
         )
