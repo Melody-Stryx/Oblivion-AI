@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from dataclasses import dataclass
 
 import requests
@@ -12,6 +13,7 @@ from oblivion.research import research_sources, verification_query
 from oblivion.dps import is_dps_request
 from oblivion.providers import get_cloud_api_key
 from oblivion.self_tuning import SelfTuner
+from oblivion.self_modification import SelfModificationManager
 
 DEFAULT_CHAT_MODEL = "qwen3.5:9b"
 LEGACY_DEFAULT_CHAT_MODEL = "qwen2.5vl:7b"
@@ -229,7 +231,28 @@ class Companion:
         self.config = config
         self.memory = memory
         self.self_tuner = SelfTuner(memory)
+        self.self_modification = SelfModificationManager(
+            Path(__file__).resolve().parents[2], memory.directory
+        )
         self.pending_research_queries: list[str] = []
+
+    def inspect_self(self, relative_path: str):
+        """Read one of Oblivion's own installation files for architectural understanding."""
+        return self.self_modification.inspect(relative_path)
+
+    def inspect_self_inventory(self):
+        return self.self_modification.inventory()
+
+    def revise_self(self, relative_path: str, new_content: str, reason: str,
+                    expected_sha256: str, run_tests: bool = True):
+        """Revise an owned source/config file, validate it and automatically restore failures."""
+        return self.self_modification.apply_change(
+            relative_path, new_content, reason=reason,
+            expected_sha256=expected_sha256, run_tests=run_tests,
+        )
+
+    def restore_self(self, relative_path: str, backup_path: str, reason: str):
+        return self.self_modification.restore(relative_path, backup_path, reason)
 
     def propose_runtime_optimization(self, key: str, value: float, reason: str,
                                      evidence: str, baseline_score: float):
