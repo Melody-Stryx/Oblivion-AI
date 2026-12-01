@@ -74,7 +74,7 @@ class CodeModEngine:
         self.project_root = Path(project_root or Path(__file__).resolve().parents[2]).resolve()
 
     def _safe_relative_path(self, value: str) -> Path:
-        if not isinstance(value, str) or not value.strip() or "\\" in value:
+        if not isinstance(value, str) or not value.strip() or "\" in value:
             raise ValueError("The proposed file path is invalid.")
         pure = PurePosixPath(value)
         if (pure.is_absolute() or not pure.parts
@@ -177,13 +177,13 @@ class CodeModEngine:
         selected: list[str] = []
         docstring = ast.get_docstring(tree)
         if docstring:
-            selected.append(f"MODULE DOCSTRING:\\n{docstring}")
+            selected.append(f"MODULE DOCSTRING:\n{docstring}")
         imports = [
             self._node_source(source, node)
             for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))
         ]
         if imports:
-            selected.append("MODULE IMPORTS:\\n" + "".join(imports))
+            selected.append("MODULE IMPORTS:\n" + "".join(imports))
         matched: set[str] = set()
         for requested in focus:
             found = requested == "__imports__" and bool(imports)
@@ -192,7 +192,7 @@ class CodeModEngine:
             for node in tree.body:
                 if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
                     if node.name == requested:
-                        selected.append(f"SYMBOL {requested} (line {node.lineno}):\\n"
+                        selected.append(f"SYMBOL {requested} (line {node.lineno}):\n"
                                         + self._node_source(source, node))
                         matched.add(requested)
                         found = True
@@ -201,7 +201,7 @@ class CodeModEngine:
                         for child in node.body:
                             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name == member_name:
                                 selected.append(
-                                    f"SYMBOL {requested} (line {child.lineno}):\\n"
+                                    f"SYMBOL {requested} (line {child.lineno}):\n"
                                     + self._node_source(source, child)
                                 )
                                 matched.add(requested)
@@ -210,7 +210,7 @@ class CodeModEngine:
                     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                     if any(isinstance(target, ast.Name) and target.id == requested for target in targets):
                         selected.append(
-                            f"SYMBOL {requested} (line {node.lineno}):\\n"
+                            f"SYMBOL {requested} (line {node.lineno}):\n"
                             + self._node_source(source, node)
                         )
                         matched.add(requested)
@@ -224,7 +224,7 @@ class CodeModEngine:
                 f"The plan must identify specific functions, classes, or constants in "
                 f"{relative.as_posix()} so large modules can be edited without truncating context."
             )
-        return "\\n\\n".join(selected)
+        return "\n\n".join(selected)
 
     def _architecture_context(self, paths: list[Path]) -> tuple[str, dict[str, Any]]:
         architecture = ArchitectureMap(self.project_root)
@@ -252,9 +252,9 @@ class CodeModEngine:
             "documentation, or launcher file when technically necessary. Do not confine "
             "yourself to UI code. Prefer the smallest coherent set, but do not omit required "
             "cross-module changes or tests. You may add new project files. Do not delete files. "
-            "Return JSON only: {\\"files\\":[{\\"path\\":\\"src/oblivion/example.py\\","
-            "\\"action\\":\\"update\\",\\"focus\\":[\\"Class.method\\"],"
-            "\\"reason\\":\\"...\\"}]}. For Python updates, focus must name the exact "
+            "Return JSON only: {\"files\":[{\"path\":\"src/oblivion/example.py\","
+            "\"action\":\"update\",\"focus\":[\"Class.method\"],"
+            "\"reason\":\"...\"}]}. For Python updates, focus must name the exact "
             "existing class, function, class.method, or module constant to inspect and edit. "
             "Use action update for existing files and create for new files. Paths must be "
             "project-relative, use forward slashes, and must not point into mods/, models/, "
@@ -265,8 +265,8 @@ class CodeModEngine:
             [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": (
-                    f"USER REQUEST:\\n{request}\\n\\nARCHITECTURE AND CAPABILITIES:\\n"
-                    f"{architecture_context}\\n\\nPROJECT FILE INVENTORY:\\n"
+                    f"USER REQUEST:\n{request}\n\nARCHITECTURE AND CAPABILITIES:\n"
+                    f"{architecture_context}\n\nPROJECT FILE INVENTORY:\n"
                     + json.dumps(inventory, ensure_ascii=False)
                 )},
             ],
@@ -317,7 +317,7 @@ class CodeModEngine:
         if existing is None:
             instruction = (
                 "Create one complete new project file for the requested implementation. "
-                "Return JSON only: {\\"content\\":\\"complete file contents\\"}. "
+                "Return JSON only: {\"content\":\"complete file contents\"}. "
                 "Do not use placeholders or pseudocode. Escape newlines and quotes as valid JSON."
             )
             context = {
@@ -341,8 +341,8 @@ class CodeModEngine:
         instruction = (
             "You are Oblivion's software engineer. Make the requested change to this existing "
             "project file without rewriting unrelated code. Return JSON only in this shape: "
-            "{\\"edits\\":[{\\"old\\":\\"exact existing text\\","
-            "\\"new\\":\\"replacement text\\"}]}. Each old value must be copied exactly "
+            "{\"edits\":[{\"old\":\"exact existing text\","
+            "\"new\":\"replacement text\"}]}. Each old value must be copied exactly "
             "from the supplied source excerpts and must occur exactly once in the full file. "
             "Use multiple small, non-overlapping edits when needed, including import changes. "
             "Do not return the whole file. Do not invent context outside the supplied excerpts. "
