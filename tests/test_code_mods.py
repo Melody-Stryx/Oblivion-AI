@@ -128,3 +128,22 @@ def test_editor_rejects_updating_missing_file(tmp_path):
 
     with pytest.raises(ValueError, match="does not exist"):
         engine.apply_request("Add a new memory feature", model)
+
+
+
+def test_editor_creates_reversible_delete_marker(tmp_path, monkeypatch):
+    source = _project(tmp_path)
+    engine = CodeModEngine(tmp_path)
+    _pass_checks(engine, monkeypatch)
+    model = FakeModel([
+        json.dumps({"files": [
+            {"path": "src/oblivion/app.py", "action": "delete", "reason": "remove obsolete module"},
+        ]}),
+    ])
+
+    result = engine.apply_request("Remove the old app module from Oblivion", model)
+
+    marker = tmp_path / "mods" / ".delete" / "src" / "oblivion" / "app.py"
+    assert marker.is_file()
+    assert source.is_file()
+    assert result["mod_paths"] == [str(marker)]
