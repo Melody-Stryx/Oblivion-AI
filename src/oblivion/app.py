@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import QObject, QThread, Signal, Qt
+from PySide6.QtCore import QObject, QThread, Signal, Qt, QTimer
 from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
@@ -29,6 +29,7 @@ from oblivion.storage import ConversationStore
 from oblivion.self_knowledge import ArchitectureMap
 from oblivion.text_policy import OutputSanitizer, sanitize_output
 from oblivion.mod_health import ModHealth
+from oblivion.self_improvement import SelfImprovementEngine
 
 
 class MessageComposer(QTextEdit):
@@ -149,6 +150,22 @@ class MemoryWorker(QObject):
         self.finished.emit()
 
 
+class SelfImprovementWorker(QObject):
+    completed = Signal(object)
+
+    def __init__(self, engine: SelfImprovementEngine, model: LocalModel,
+                 core: OblivionCore, store: ConversationStore):
+        super().__init__()
+        self.engine, self.model, self.core, self.store = engine, model, core, store
+
+    def run(self) -> None:
+        try:
+            result = self.engine.run_cycle(model=self.model, core=self.core, store=self.store)
+        except Exception as exc:
+            result = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        self.completed.emit(result)
+
+
 class ChatWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -168,6 +185,13 @@ class ChatWindow(QMainWindow):
         self.worker: GenerationWorker | None = None
         self.learning_thread: QThread | None = None
         self.learning_worker: MemoryWorker | None = None
+        self.self_improvement_engine = SelfImprovementEngine()
+        self.self_improvement_thread: QThread | None = None
+        self.self_improvement_worker: SelfImprovementWorker | None = None
+        self.self_improvement_timer = QTimer(self)
+        self.self_improvement_timer.setInterval(15 * 60 * 1000)
+        self.self_improvement_timer.timeout.connect(self._maybe_start_self_improvement)
+        self.self_improvement_timer.start()
         self._active_assistant_message_id: int | None = None
         self._active_generation_conversation_id: str | None = None
         self._build_ui()
@@ -561,7 +585,7 @@ class ChatWindow(QMainWindow):
 
     def _send(self) -> None:
         prompt = self.composer.toPlainText().strip()
-        if not prompt or self.thread is not None or not self.conversation_id:
+        if not prompt or self.thread is not None or self.self_improvement_thread is not None or not self.conversation_id:
             return
         try:
             if not self.model.loaded:
@@ -750,6 +774,61 @@ class ChatWindow(QMainWindow):
     def _memory_processing_finished(self) -> None:
         self.learning_thread = None
         self.learning_worker = None
+        self._maybe_start_self_improvement()
+
+    def _maybe_start_self_improvement(self) -> None:
+        if (
+            not self.model.loaded
+            or self.thread is not None
+            or self.learning_thread is not None
+            or self.self_improvement_thread is not None
+        ):
+            return
+        try:
+            if not self.self_improvement_engine.should_run(self.store):
+                return
+        except Exception as exc:
+            self._set_status(f"Self-review unavailable: {exc}")
+            return
+
+        self.self_improvement_thread = QThread()
+        self.self_improvement_worker = SelfImprovementWorker(
+            self.self_improvement_engine, self.model, self.core, self.store
+        )
+        self.self_improvement_worker.moveToThread(self.self_improvement_thread)
+        self.self_improvement_thread.started.connect(self.self_improvement_worker.run)
+        self.self_improvement_worker.completed.connect(self._self_improvement_completed)
+        self.self_improvement_worker.completed.connect(self.self_improvement_thread.quit)
+        self.self_improvement_worker.completed.connect(self.self_improvement_worker.deleteLater)
+        self.self_improvement_thread.finished.connect(self.self_improvement_thread.deleteLater)
+        self.self_improvement_thread.finished.connect(self._self_improvement_thread_finished)
+        self.send_button.setEnabled(False)
+        self._set_status("Oblivion is reviewing her own code during idle time.")
+        self.self_improvement_thread.start()
+
+    def _self_improvement_completed(self, result: dict) -> None:
+        status = result.get("status")
+        if self.thread is not None:
+            return
+        if status == "change_staged":
+            files = ", ".join(result.get("files", []))
+            self._set_status(f"Self-improvement staged. Restart to apply: {files}")
+        elif status == "failed":
+            self._set_status(f"Self-improvement failed: {result.get('error', 'Unknown error')}")
+        elif status == "no_change":
+            self._set_status("Self-review complete. No justified changes found.")
+        elif status == "rejected":
+            self._set_status(f"Self-review rejected a weak candidate: {result.get('reason', '')}")
+        else:
+            self._set_status("Ready")
+
+    def _self_improvement_thread_finished(self) -> None:
+        self.self_improvement_thread = None
+        self.self_improvement_worker = None
+        self.send_button.setEnabled(self.thread is None)
+        if self.thread is None and self.model.loaded:
+            if self.status.text().startswith("Oblivion is reviewing"):
+                self._set_status("Ready")
 
     def _stop(self) -> None:
         if self.cancel_event:
