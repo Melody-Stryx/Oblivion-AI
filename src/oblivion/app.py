@@ -66,6 +66,13 @@ class GenerationWorker(QObject):
                     user_text=self.user_text,
                 )
                 if reflected:
+                    try:
+                        learner.propose_improvement_from_reflection(
+                            model=self.model, core=self.core,
+                        )
+                    except Exception:
+                        # Improvement planning is optional and cannot block chat.
+                        pass
                     # Make the newly learned lesson available to this very response.
                     context_index = next(
                         (
