@@ -15,6 +15,7 @@ def test_core_identity_and_self_model_persist(tmp_path):
     capabilities = reopened.get_state("self_model")["implemented_capabilities"]
     assert "Local language-model inference" in capabilities
     assert "Automatic source-grounded memory extraction using the active local model" in capabilities
+    assert "Evidence-grounded reflection on explicit user feedback about prior responses" in capabilities
 
 
 def test_core_goals_and_experiences(tmp_path):
@@ -51,3 +52,39 @@ def test_conversation_list_timestamp_tracks_latest_message(tmp_path):
     rows = store.list_conversations()
     assert rows[0][0] == first
     assert rows[0][2] == store.messages(first)[0]["created_at"]
+
+
+
+def test_reflection_requires_the_linked_immediately_preceding_exchange(tmp_path):
+    path = tmp_path / "oblivion.db"
+    store = ConversationStore(path)
+    core = OblivionCore(path)
+    conversation_id = store.create_conversation("Reflection provenance")
+    assistant_id = store.add_message(conversation_id, "assistant", "Previous answer.")
+    user_id = store.add_message(conversation_id, "user", "That was incorrect.")
+    reflection_id = core.record_reflection(
+        outcome="correction",
+        lesson="Check the source before stating the result.",
+        feedback_quote="That was incorrect.",
+        conversation_id=conversation_id,
+        user_message_id=user_id,
+        assistant_message_id=assistant_id,
+    )
+    assert reflection_id
+    assert core.recent_reflections()[0]["assistant_message_id"] == assistant_id
+    assert "Check the source" in core.system_context()
+
+    other_assistant_id = store.add_message(
+        conversation_id, "assistant", "A later answer."
+    )
+    later_user_id = store.add_message(
+        conversation_id, "user", "That was incorrect too."
+    )
+    assert core.record_reflection(
+        outcome="correction",
+        lesson="This must be rejected because the source link is wrong.",
+        feedback_quote="That was incorrect too.",
+        conversation_id=conversation_id,
+        user_message_id=later_user_id,
+        assistant_message_id=assistant_id,
+    ) is None
