@@ -67,6 +67,19 @@ class EncryptedMemoryTests(unittest.TestCase):
             self.assertEqual(items[0]["source"], "correction")
             self.assertTrue(items[0]["updated_at"])
 
+    def test_secure_settings_encrypt_and_delete_voice_profile(self):
+        with tempfile.TemporaryDirectory() as folder:
+            memory = self.make_memory(folder)
+            memory.set_secure_setting("speaker_profile", '{"embedding":[0.1,0.2]}')
+            self.assertEqual(memory.get_secure_setting("speaker_profile"), '{"embedding":[0.1,0.2]}')
+            with memory._connection() as db:
+                encrypted = db.execute(
+                    "SELECT encrypted_value FROM secure_settings WHERE key='speaker_profile'"
+                ).fetchone()[0]
+            self.assertNotIn(b'"embedding"', encrypted)
+            self.assertTrue(memory.delete_secure_setting("speaker_profile"))
+            self.assertIsNone(memory.get_secure_setting("speaker_profile"))
+
     def test_memory_editor_operations_update_and_delete_knowledge_and_beliefs(self):
         with tempfile.TemporaryDirectory() as folder:
             memory = self.make_memory(folder)
