@@ -28,7 +28,7 @@ def _has_explicit_feedback_signal(outcome: str, quote: str) -> bool:
         ) or re.match(r"^no\b", text))
     if outcome == "confirmed":
         if re.search(
-            r"\\b(not|never|isn't|aren't|wasn't|weren't|doesn't|don't|didn't)\\b",
+            r"\b(not|never|isn't|aren't|wasn't|weren't|doesn't|don't|didn't)\b",
             text,
         ):
             return False
