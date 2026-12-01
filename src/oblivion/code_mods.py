@@ -298,19 +298,46 @@ class CodeModEngine:
             raise ValueError("The model determined that no project files need changing.")
         return plan
 
-    def _generate_file(self, request: str, entry: dict[str, str], existing: str | None,
+    def _generate_file(self, request: str, entry: dict[str, Any], existing: str | None,
                        architecture_context: str, impact: dict[str, Any],
-                       plan: list[dict[str, str]], completed: dict[str, str],
+                       plan: list[dict[str, Any]], completed: dict[str, str],
                        model: Any) -> str:
+        path = Path(entry["path"])
+        if existing is None:
+            instruction = (
+                "Create one complete new project file for the requested implementation. "
+                "Return JSON only: {\\"content\\":\\"complete file contents\\"}. "
+                "Do not use placeholders or pseudocode. Escape newlines and quotes as valid JSON."
+            )
+            context = {
+                "request": request, "target_file": entry, "full_file_plan": plan,
+                "architecture": architecture_context, "dependency_impact": impact,
+                "already_generated_files": completed,
+            }
+            raw = model.complete(
+                [
+                    {"role": "system", "content": instruction},
+                    {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
+                ],
+                max_tokens=1800, temperature=0.1,
+            )
+            content = _parse_json(raw).get("content")
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError(f"The model returned no contents for new file {entry['path']}.")
+            return content
+
+        relevant_source = self._source_context(path, existing, entry.get("focus", []))
         instruction = (
-            "You are Oblivion's software engineer. Produce the complete contents of exactly "
-            "one project file. This is a real implementation task, not a proposal. You may "
-            "change any part of the application architecture needed for the request. Preserve "
-            "existing behaviour unless the request requires changing it. Keep interfaces and "
-            "data migrations compatible, update callers when signatures change, and add or "
-            "update tests where appropriate. Do not leave TODO placeholders or pseudocode. "
-            "Return JSON only: {\\"content\\":\\"complete file contents\\"}. "
-            "Escape newlines and quotes as valid JSON. Do not wrap the JSON in Markdown."
+            "You are Oblivion's software engineer. Make the requested change to this existing "
+            "project file without rewriting unrelated code. Return JSON only in this shape: "
+            "{\\"edits\\":[{\\"old\\":\\"exact existing text\\","
+            "\\"new\\":\\"replacement text\\"}]}. Each old value must be copied exactly "
+            "from the supplied source excerpts and must occur exactly once in the full file. "
+            "Use multiple small, non-overlapping edits when needed, including import changes. "
+            "Do not return the whole file. Do not invent context outside the supplied excerpts. "
+            "Preserve unrelated behaviour, signatures, and data contracts unless the request "
+            "requires changing them. Do not leave TODO placeholders or pseudocode. JSON-escape "
+            "newlines and quotes. Never emit Markdown fences."
         )
         context = {
             "request": request,
@@ -318,7 +345,7 @@ class CodeModEngine:
             "full_file_plan": plan,
             "architecture": architecture_context,
             "dependency_impact": impact,
-            "existing_file_contents": existing,
+            "relevant_existing_source": relevant_source,
             "already_generated_files": completed,
         }
         raw = model.complete(
@@ -326,12 +353,26 @@ class CodeModEngine:
                 {"role": "system", "content": instruction},
                 {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
             ],
-            max_tokens=8192, temperature=0.1,
+            max_tokens=1800, temperature=0.1,
         )
-        content = _parse_json(raw).get("content")
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError(f"The model returned no file contents for {entry['path']}.")
-        return content
+        edits = _parse_json(raw).get("edits")
+        if not isinstance(edits, list) or not edits:
+            raise ValueError(f"The model returned no source edits for {entry['path']}.")
+        updated = existing
+        for edit in edits:
+            if not isinstance(edit, dict):
+                raise ValueError(f"An edit for {entry['path']} is malformed.")
+            old, new = edit.get("old"), edit.get("new")
+            if not isinstance(old, str) or not old or not isinstance(new, str):
+                raise ValueError(f"An edit for {entry['path']} has invalid old/new text.")
+            occurrences = updated.count(old)
+            if occurrences != 1:
+                raise ValueError(
+                    f"An edit anchor for {entry['path']} matched {occurrences} times; "
+                    "the source was left unchanged."
+                )
+            updated = updated.replace(old, new, 1)
+        return updated
 
     def _validate_and_test(self, changes: dict[Path, str]) -> dict[str, Any]:
         python_files = [path for path in changes if path.suffix == ".py"]
