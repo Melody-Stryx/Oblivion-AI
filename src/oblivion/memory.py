@@ -195,8 +195,8 @@ class EncryptedMemory:
             ).fetchall()
         return [
             {"category": category, "content": self._decrypt(encrypted), "confidence": confidence,
-             "source": source, "updated_at": updated_at}
-            for category, encrypted, confidence, source, updated_at in rows
+             "source": source, "updated_at": updated_at, "expires_at": expires_at}
+            for category, encrypted, confidence, source, updated_at, expires_at in rows
         ]
 
 
