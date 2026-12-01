@@ -516,12 +516,16 @@ class CodeModEngine:
 
         paths = [Path(entry["path"]) for entry in plan]
         architecture_context, impact = self._architecture_context(paths)
-        generated: dict[str, str] = {}
+        generated: dict[str, str | None] = {}
         for entry, relative in zip(plan, paths):
+            if entry["action"] == "delete":
+                generated[entry["path"]] = None
+                continue
             existing = self._effective_content(relative)
             generated[entry["path"]] = self._generate_file(
                 request, entry, existing, architecture_context, impact,
-                plan, generated, model,
+                plan, {key: value for key, value in generated.items() if value is not None},
+                model,
             )
 
         changes = {Path(path): content for path, content in generated.items()}
@@ -533,21 +537,39 @@ class CodeModEngine:
                 "No mods were written. " + checks["test_output"]
             )
 
-        written: list[tuple[Path, bytes | None]] = []
+        backups: dict[Path, bytes | None] = {}
         temporary_paths: list[Path] = []
         settings = Settings.load()
         previous_disabled = list(settings.disabled_mods)
+
+        def remember(path: Path) -> None:
+            if path not in backups:
+                backups[path] = path.read_bytes() if path.is_file() else None
+
+        def write_mod(path: Path, content: str) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            remember(path)
+            temporary = path.with_name(path.name + ".oblivion-tmp")
+            temporary_paths.append(temporary)
+            temporary.write_text(content, encoding="utf-8")
+            temporary.replace(path)
+
         try:
             for relative, content in changes.items():
                 mod_path = self.project_root / "mods" / relative
-                mod_path.parent.mkdir(parents=True, exist_ok=True)
-                previous = mod_path.read_bytes() if mod_path.exists() else None
-                written.append((mod_path, previous))
-                temporary = mod_path.with_name(mod_path.name + ".oblivion-tmp")
-                temporary_paths.append(temporary)
-                temporary.write_text(content, encoding="utf-8")
-                temporary.replace(mod_path)
-            changed_paths = {path.as_posix() for path in changes}
+                deletion_marker = self.project_root / "mods" / ".delete" / relative
+                if content is None:
+                    write_mod(deletion_marker, "Delete this project file when the mod is enabled.\\n")
+                else:
+                    write_mod(mod_path, content)
+                    if deletion_marker.exists():
+                        remember(deletion_marker)
+                        deletion_marker.unlink()
+
+            changed_paths = set()
+            for relative, content in changes.items():
+                changed_paths.add(relative.as_posix())
+                changed_paths.add((Path(".delete") / relative).as_posix())
             settings.disabled_mods = [
                 item for item in settings.disabled_mods if item not in changed_paths
             ]
@@ -556,10 +578,11 @@ class CodeModEngine:
         except Exception:
             for temporary in temporary_paths:
                 temporary.unlink(missing_ok=True)
-            for path, previous in reversed(written):
+            for path, previous in reversed(list(backups.items())):
                 if previous is None:
                     path.unlink(missing_ok=True)
                 else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(previous)
             settings.disabled_mods = previous_disabled
             try:
@@ -601,7 +624,14 @@ class CodeModEngine:
 
         return {
             "files": [path.as_posix() for path in changes],
-            "mod_paths": [str(self.project_root / "mods" / path) for path in changes],
+            "mod_paths": [
+                str(
+                    self.project_root / "mods" / (
+                        Path(".delete") / path if changes[path] is None else path
+                    )
+                )
+                for path in changes
+            ],
             "impact": impact,
             "checks": checks,
         }
