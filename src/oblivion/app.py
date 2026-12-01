@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -165,13 +167,6 @@ class ChatWindow(QMainWindow):
         panel_layout.addLayout(toolbar)
         self.transcript = QTextBrowser()
         self.transcript.setOpenExternalLinks(True)
-        # Qt Markdown renders each paragraph as a QTextDocument block. Give
-        # those blocks explicit vertical margins so message boundaries and
-        # intentional paragraph breaks remain visually distinct.
-        self.transcript.document().setDefaultStyleSheet(
-            "p { margin-top: 0px; margin-bottom: 12px; } "
-            "li { margin-bottom: 4px; }"
-        )
         panel_layout.addWidget(self.transcript, 1)
         self.composer = MessageComposer()
         self.composer.send_requested.connect(self._send)
@@ -375,18 +370,32 @@ class ChatWindow(QMainWindow):
             return datetime.now().astimezone().strftime("%Y-%m-%d %I:%M:%S %p")
 
     def _render_history(self) -> None:
-        # QTextDocument's Markdown parser handles **bold**, *italic*,
-        # ***bold italic***, escaped markers, links, lists and code spans.
-        # The streamed response is persisted as plain Markdown, so the
-        # exact same formatting is reconstructed whenever history is opened.
+        # Render each message independently so Qt cannot collapse message
+        # boundaries. Markdown is converted to HTML per message, then placed
+        # inside a block with explicit vertical separation.
         blocks: list[str] = []
         for message in self.store.messages_with_ids(self.conversation_id):
             if message["role"] == "system":
                 continue
             who = self.settings.username if message["role"] == "user" else "Oblivion"
             timestamp = self._format_timestamp(str(message.get("created_at")))
-            blocks.append(f"**[{timestamp}] {who}:**\n\n{message['content']}")
-        self.transcript.setMarkdown("\n\n".join(blocks))
+            body_document = QTextDocument()
+            body_document.setMarkdown(str(message["content"]))
+            body_html = body_document.toHtml()
+            body_match = re.search(r"<body[^>]*>(.*?)</body>", body_html, re.IGNORECASE | re.DOTALL)
+            body = body_match.group(1) if body_match else html.escape(str(message["content"]))
+            header = html.escape(f"[{timestamp}] {who}:")
+            blocks.append(
+                '<div style="margin-bottom: 22px;">'
+                f'<p style="margin: 0 0 10px 0;"><b>{header}</b></p>'
+                f'{body}'
+                '</div><br><br>'
+            )
+        self.transcript.setHtml(
+            '<html><body style="white-space: normal;">'
+            + "".join(blocks)
+            + '</body></html>'
+        )
         cursor = QTextCursor(self.transcript.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.transcript.setTextCursor(cursor)
