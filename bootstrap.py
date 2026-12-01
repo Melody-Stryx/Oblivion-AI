@@ -23,6 +23,55 @@ RUNTIME_DIR = "_OblivionRuntime"
 APP_EXE = "OblivionRuntime.exe"
 USER_AGENT = "Oblivion-AI-Bootstrap"
 DEFAULT_CHAT_MODEL = "qwen3.5-9b-q4"
+MODEL_REPOSITORY = "gguf/Qwen3.5-9B-GGUF"
+MODEL_FILES = (
+    "qwen3.5-9b-Q4_K_M.gguf",
+    "mmproj-qwen3.5-9b-F16.gguf",
+)
+
+
+def ensure_local_model_files(post) -> None:
+    """Download model weights only; inference is performed in-process by Oblivion."""
+    model_dir = (
+        Path(os.environ.get("LOCALAPPDATA") or Path.home())
+        / "Oblivion" / "models" / "qwen3.5-9b"
+    )
+    model_dir.mkdir(parents=True, exist_ok=True)
+    free_bytes = shutil.disk_usage(model_dir).free
+    if free_bytes < int(7.5 * 1024 ** 3):
+        raise RuntimeError(
+            "Oblivion needs approximately 7.5 GiB of free disk space for her local model and vision projector."
+        )
+
+    for filename in MODEL_FILES:
+        destination = model_dir / filename
+        if destination.is_file() and destination.stat().st_size > 1024 * 1024:
+            continue
+        temporary = destination.with_suffix(destination.suffix + ".download")
+        url = f"https://huggingface.co/{MODEL_REPOSITORY}/resolve/main/{filename}"
+        post("status", "Downloading Oblivion's local model…" if filename == MODEL_FILES[0]
+             else "Downloading Oblivion's vision projector…")
+        request = urllib.request.Request(
+            url, headers={"User-Agent": USER_AGENT, "Accept": "application/octet-stream"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response, temporary.open("wb") as output:
+                total = int(response.headers.get("Content-Length", "0") or 0)
+                copied = 0
+                while True:
+                    chunk = response.read(4 * 1024 * 1024)
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    copied += len(chunk)
+                    if total:
+                        post("detail", f"{filename}: {copied / 1073741824:.2f} / {total / 1073741824:.2f} GiB")
+            if temporary.stat().st_size < 1024 * 1024:
+                raise RuntimeError(f"The downloaded model file is unexpectedly small: {filename}")
+            os.replace(temporary, destination)
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
 
 
 def request_json(url: str) -> dict:
@@ -229,6 +278,8 @@ class Launcher:
                     continue
                 cleaned_lines.append(line)
             config_file.write_text("\n".join(cleaned_lines).rstrip() + "\n", encoding="utf-8")
+
+            ensure_local_model_files(self.post)
 
             self.post("status", "Starting Oblivion…")
             self.post("launch", str(app_path))
