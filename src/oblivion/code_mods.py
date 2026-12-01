@@ -74,7 +74,7 @@ class CodeModEngine:
         self.project_root = Path(project_root or Path(__file__).resolve().parents[2]).resolve()
 
     def _safe_relative_path(self, value: str) -> Path:
-        if not isinstance(value, str) or not value.strip() or "\" in value:
+        if not isinstance(value, str) or not value.strip() or "\\" in value:
             raise ValueError("The proposed file path is invalid.")
         pure = PurePosixPath(value)
         if (pure.is_absolute() or not pure.parts
