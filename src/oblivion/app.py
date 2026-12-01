@@ -27,7 +27,7 @@ from oblivion.model_manager import ModelManager
 from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
 from oblivion.self_knowledge import ArchitectureMap
-from oblivion.text_policy import OutputSanitizer
+from oblivion.text_policy import OutputSanitizer, sanitize_output
 from oblivion.mod_health import ModHealth
 
 
@@ -491,11 +491,14 @@ class ChatWindow(QMainWindow):
                 continue
             who = self.settings.username if message["role"] == "user" else "Oblivion"
             timestamp = self._format_timestamp(str(message.get("created_at")))
+            content = str(message["content"])
+            if message["role"] == "assistant":
+                content = sanitize_output(content)
             body_document = QTextDocument()
-            body_document.setMarkdown(str(message["content"]))
+            body_document.setMarkdown(content)
             body_html = body_document.toHtml()
             body_match = re.search(r"<body[^>]*>(.*?)</body>", body_html, re.IGNORECASE | re.DOTALL)
-            body = body_match.group(1) if body_match else html.escape(str(message["content"]))
+            body = body_match.group(1) if body_match else html.escape(content)
             header = html.escape(f"[{timestamp}] {who}:")
             blocks.append(
                 '<div style="margin-bottom: 0px;">'
