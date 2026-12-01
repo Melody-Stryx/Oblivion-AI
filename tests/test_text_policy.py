@@ -25,3 +25,14 @@ def test_streaming_chunks_preserve_code_context():
     )
     output += sanitizer.finish()
     assert output == "Prose- here.\n```python\nx = 'a—b'\n```\nAgain-."
+
+
+
+def test_indented_fenced_code_is_preserved_when_chunks_split_at_indent():
+    sanitizer = OutputSanitizer()
+    output = "".join(
+        sanitizer.feed(chunk)
+        for chunk in ["Before—.\\n  ", "```py", "thon\\nx = 'a—b'\\n  ", "```\\nAfter—."]
+    )
+    output += sanitizer.finish()
+    assert output == "Before-.\\n  ```python\\nx = 'a—b'\\n  ```\\nAfter-."
