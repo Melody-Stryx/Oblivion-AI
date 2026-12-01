@@ -43,6 +43,19 @@ class EmbeddedInferenceTests(unittest.TestCase):
         self.assertEqual(model.last_options["messages"][0]["content"], "Hey")
         self.assertFalse(model.last_options["stream"])
 
+    def test_invalid_runtime_limits_fall_back_to_safe_values(self):
+        with mock.patch.dict("os.environ", {
+            "OBLIVION_CHAT_CONTEXT": "not-a-number",
+            "OBLIVION_GPU_BATCH": "-999",
+            "OBLIVION_IMAGE_MAX_TOKENS": "999999",
+            "OBLIVION_CPU_THREADS": "not-a-number",
+        }):
+            runtime = LocalModelRuntime()
+            self.assertEqual(runtime.context_size, 8192)
+            self.assertEqual(runtime._env_int("OBLIVION_GPU_BATCH", 128, 16, 512), 16)
+            self.assertEqual(runtime._env_int("OBLIVION_IMAGE_MAX_TOKENS", 256, 64, 1024), 1024)
+            self.assertEqual(runtime._env_int("OBLIVION_CPU_THREADS", 12, 2, 64), 12)
+
     def test_context_budget_trims_old_turns_before_mrope_limit(self):
         runtime, model = self.make_runtime({
             "choices": [{"message": {"content": "Hello."}}]
