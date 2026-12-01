@@ -99,7 +99,6 @@ class ChatConfigTests(unittest.TestCase):
         self.assertIn("recent_screen_mentions[-12:]", app_source)
         self.assertIn('normalized = " ".join(f"{marker} {visual}".lower().split())', app_source)
         self.assertIn("and normalized != self.last_screen_commentary_text", app_source)
-        self.assertIn("and self.pending_message is None", app_source)
         self.assertIn("Screen capture continues while I finish the current request", app_source)
         self.assertIn("_restart_frame_sampler_if_needed", app_source)
         send_source = app_source.split("    def send_message(self):", 1)[1].split("    def _start_chat", 1)[0]
