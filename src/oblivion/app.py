@@ -361,7 +361,11 @@ class OblivionWindow(QMainWindow):
         self.resources = ResourceManager()
         self.config = ProviderConfig.from_environment()
         self.chat_config = ChatConfig.from_environment()
-        self.local_runtime = LocalModelRuntime(model_id=self.chat_config.model_id)
+        try:
+            self.local_runtime = LocalModelRuntime(model_id=self.chat_config.model_id)
+        except ValueError as exc:
+            logging.warning("Unknown configured model profile; using the bundled default: %s", exc)
+            self.local_runtime = LocalModelRuntime()
         self.router = ModelRouter(self.config, self.local_runtime)
         self.chat_thread = None
         self.analysis_thread = None
