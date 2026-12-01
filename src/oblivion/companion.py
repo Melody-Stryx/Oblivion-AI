@@ -12,7 +12,7 @@ from langdetect import detect_langs, LangDetectException
 
 from oblivion.memory import EncryptedMemory
 from oblivion.research import research_sources, verification_query
-from oblivion.dps import is_dps_request
+from oblivion.dps import is_dps_request, analyse_sourced_profile
 from oblivion.providers import get_cloud_api_key
 from oblivion.inference import LocalModelRuntime
 from oblivion.self_tuning import SelfTuner
@@ -418,6 +418,7 @@ class Companion:
             active_context_parts.extend(turn["content"] for turn in recent_history[-6:])
         active_context = "\n".join(active_context_parts)
         research_context = ""
+        sources = []
         search_query = None if screen_observation is not None else verification_query(text)
         if search_query:
             try:
@@ -448,6 +449,69 @@ class Companion:
                     )
             except Exception:
                 research_context = "Source verification was unavailable for this turn; do not imply that facts were checked."
+        dps_context = ""
+        if screen_observation is None and is_dps_request(text):
+            if not sources:
+                dps_context = (
+                    "DETERMINISTIC DPS ENGINE: no usable external source evidence was retrieved. "
+                    "Do not invent a formula or numerical result. Explain what evidence or inputs are missing."
+                )
+            else:
+                source_block = "\\n\\n".join(
+                    f"[{index}] {item.title} | {item.url}\\n{item.excerpt[:5000]}"
+                    for index, item in enumerate(sources, 1)
+                )
+                profile_prompt = (
+                    "Extract a machine-readable game damage calculation profile using ONLY the supplied source text "
+                    "and explicit values in the user's request. Never invent or import a formula from another game. "
+                    "A formula is eligible only when you can provide an exact verbatim quote from a supplied source "
+                    "that directly supports it. If the sources do not state the formula, set formula to an empty string. "
+                    "Do not guess character stats, enemy defence, weapon values, mod values, crit rates, buffs, or build options. "
+                    "Unknown required values belong in missing_inputs. Candidate options may contain only alternatives "
+                    "explicitly supplied by the user or sources. Use simple safe arithmetic with snake_case variable names. "
+                    "Return JSON only with this exact schema: "
+                    "{\"game\":\"\",\"target\":\"\",\"version\":\"\",\"formula\":\"\","
+                    "\"fixed_variables\":{},\"variable_options\":{},\"constraints\":[],\"units\":\"\","
+                    "\"assumptions\":[],\"missing_inputs\":[],\"formula_evidence\":["
+                    "{\"source_index\":1,\"quote\":\"exact source quotation\"}]}. "
+                    "When no explicit formula is supported, use formula=\"\" and an empty formula_evidence list.\\n\\n"
+                    f"USER REQUEST: {text}\\n\\nRETRIEVED SOURCES:\\n{source_block}"
+                )
+                try:
+                    raw_profile = self.local_runtime.complete(
+                        [
+                            {"role": "system", "content": "You are a cautious game mechanics analyst. Return valid JSON only."},
+                            {"role": "user", "content": profile_prompt},
+                        ],
+                        max_tokens=1400, temperature=0.0, json_mode=True,
+                    )
+                    profile = json.loads(raw_profile)
+                    result = analyse_sourced_profile(profile, sources)
+                    if result.get("status") == "calculated":
+                        dps_context = (
+                            "DETERMINISTIC DPS RESULT (calculated by the safe arithmetic engine, not guessed):\\n"
+                            + json.dumps(result, ensure_ascii=False)
+                            + "\\nExplain the formula, units, selected values, constraints and assumptions. "
+                            "Cite the exact source references shown in formula_evidence. Do not overstate the result "
+                            "beyond the evaluated candidate space."
+                        )
+                    elif result.get("status") == "missing_inputs":
+                        dps_context = (
+                            "DPS PROFILE: the source-backed formula was identified, but calculation is blocked by "
+                            "missing user/game inputs. Ask only for these missing details: "
+                            + json.dumps(result.get("missing_inputs", []), ensure_ascii=False)
+                            + ". Do not substitute estimates."
+                        )
+                    else:
+                        dps_context = (
+                            "DPS PROFILE NOT VERIFIED: " + str(result.get("reason", "No source-backed formula was established."))
+                            + " Do not provide numerical damage results or claim an optimization was performed."
+                        )
+                except Exception as exc:
+                    dps_context = (
+                        "DPS PROFILE EXTRACTION FAILED. Do not invent a formula or numerical result. "
+                        f"Internal reason: {type(exc).__name__}: {exc}"
+                    )
         screen_instruction = ""
         if screen_observation is not None:
             screen_instruction = (
