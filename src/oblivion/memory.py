@@ -14,10 +14,15 @@ if TYPE_CHECKING:
 class ConversationMemory:
     """Retrieve relevant episodic context using local embeddings and FTS fallback."""
 
-    def __init__(self, store: "ConversationStore", max_items: int = 4) -> None:
+    def __init__(
+        self, store: "ConversationStore", max_items: int = 4,
+        semantic_index: SemanticIndex | None = None, enable_semantic: bool = True,
+    ) -> None:
         self.store = store
         self.max_items = max(1, min(max_items, 8))
-        self.semantic = SemanticIndex(store.path)
+        self.semantic = semantic_index if enable_semantic else None
+        if enable_semantic and self.semantic is None:
+            self.semantic = SemanticIndex(store.path)
         self.last_retrieval_mode = "lexical"
 
     def _retrieve(self, query: str, exclude_conversation_id: str | None):
@@ -25,7 +30,7 @@ class ConversationMemory:
             semantic = self.semantic.search(
                 query, exclude_conversation_id=exclude_conversation_id,
                 limit=self.max_items,
-            )
+            ) if self.semantic is not None else []
             lexical = self.store.search_messages(
                 query, exclude_conversation_id=exclude_conversation_id,
                 limit=self.max_items,
