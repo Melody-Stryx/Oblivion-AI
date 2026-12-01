@@ -115,12 +115,20 @@ class SpeakerVerifier:
         if not np.isfinite(norm) or norm <= 1e-8:
             raise SpeakerVerificationError("The enrolled voice samples are inconsistent.")
         centroid = centroid / norm
+        similarities = np.asarray([float(np.dot(vector, centroid)) for vector in vectors])
+        if float(np.min(similarities)) < 0.25:
+            raise SpeakerVerificationError(
+                "The samples don't sound consistent enough. Re-enrol in a quiet room using only your voice."
+            )
+        calibrated_threshold = max(
+            0.28, min(0.55, float(np.percentile(similarities, 10)) - 0.08)
+        )
         return {
             "version": 1,
             "model": "speechbrain-ecapa-tdnn-onnx",
             "sample_count": len(vectors),
             "embedding": centroid.tolist(),
-            "threshold": float(max(0.20, min(0.75, threshold))),
+            "threshold": float(max(0.20, min(0.75, max(threshold, calibrated_threshold)))),
         }
 
     @staticmethod
