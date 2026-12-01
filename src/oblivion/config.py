@@ -1,4 +1,4 @@
-""""Persistent, user-local application settings."""
+"""Persistent, user-local application settings."""
 
 from __future__ import annotations
 
