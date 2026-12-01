@@ -1,59 +1,56 @@
-"""Constrained local code editing for reversible UI mods."""
+"""Project-wide, reversible code editing for Oblivion.
 
+Generated changes are staged as mods, syntax-checked, and tested in a temporary
+project copy before they are committed to the local mods overlay.
+"""
 from __future__ import annotations
 
-import ast
 import json
+import os
+import py_compile
 import re
-import textwrap
-from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path, PurePosixPath
 from typing import Any
 
-from oblivion.config import Settings, data_directory
+from oblivion.config import data_directory
 from oblivion.self_knowledge import ArchitectureMap
 
 
-_TARGET = Path("src/oblivion/app.py")
-_ALLOWED_METHODS = {
-    "_build_ui", "_edit_settings", "_manage_mods", "_manage_memories",
-    "_manage_development", "_render_history", "_refresh_conversations",
-    "_format_timestamp", "_set_status",
+_RESERVED_DIRS = {
+    ".git", ".venv", "venv", "__pycache__", "models", "mods", "dist", "build",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".oblivion-local-overrides",
+    ".oblivion-mod-bases",
 }
+_MAX_SOURCE_BYTES = 400_000
 
 
-def is_ui_change_request(text: str) -> bool:
-    """Conservatively recognise explicit requests to change Oblivion's UI."""
+def is_code_change_request(text: str) -> bool:
+    """Recognise explicit requests to change Oblivion or its project."""
     action = re.search(
         r"\b(change|modify|update|redesign|add|remove|move|resize|make|"
-        r"put|place|replace|rework|simplify|compact|widen|narrow|restyle)\b",
+        r"put|place|replace|rework|simplify|implement|build|create|fix|"
+        r"rewrite|refactor|extend|improve|integrate|support|enable)\b",
         text, re.IGNORECASE,
     )
     target = re.search(
-        r"\b(ui|interface|window|chat window|button|panel|toolbar|sidebar|"
-        r"transcript|composer|layout|theme|font|spacing|settings dialog|"
-        r"conversation list)\b",
+        r"\b(oblivion|yourself|your own|self[- ]?edit|code editor|codebase|"
+        r"project|application|app|module|system|architecture|inference|"
+        r"memory|storage|database|settings|launcher|updater|worker|"
+        r"capability|feature|functionality|test suite|tests|ui|interface|"
+        r"window|button|panel|toolbar|sidebar|transcript|composer|layout|"
+        r"theme|font|spacing)\b",
         text, re.IGNORECASE,
     )
     return bool(action and target)
 
 
-def _method_nodes(source: str) -> tuple[ast.Module, ast.ClassDef, dict[str, ast.FunctionDef]]:
-    tree = ast.parse(source)
-    classes = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "ChatWindow"]
-    if len(classes) != 1:
-        raise ValueError("Expected exactly one ChatWindow class.")
-    methods = {
-        node.name: node for node in classes[0].body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    if any(isinstance(node, ast.AsyncFunctionDef) for node in classes[0].body):
-        raise ValueError("Async UI methods are not supported by the mod editor.")
-    return tree, classes[0], methods  # type: ignore[return-value]
-
-
-def _source_segment(source: str, node: ast.AST) -> str:
-    lines = source.splitlines(keepends=True)
-    return "".join(lines[node.lineno - 1:node.end_lineno])
+def is_ui_change_request(text: str) -> bool:
+    """Backward-compatible alias for older callers and tests."""
+    return is_code_change_request(text)
 
 
 def _parse_json(raw: str) -> dict[str, Any]:
@@ -71,183 +68,273 @@ def _parse_json(raw: str) -> dict[str, Any]:
 
 
 class CodeModEngine:
-    """Generate validated ChatWindow method overrides under the root mods folder."""
+    """Plan and apply project-wide source changes through reversible mods."""
 
     def __init__(self, project_root: Path | None = None) -> None:
-        self.project_root = project_root or Path(__file__).resolve().parents[2]
+        self.project_root = Path(project_root or Path(__file__).resolve().parents[2]).resolve()
 
-    def apply_ui_request(self, request: str, model: Any) -> dict[str, Any]:
+    def _safe_relative_path(self, value: str) -> Path:
+        if not isinstance(value, str) or not value.strip() or "\\" in value:
+            raise ValueError("The proposed file path is invalid.")
+        pure = PurePosixPath(value)
+        if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
+            raise ValueError(f"Refusing unsafe project path: {value!r}")
+        if any(part.lower() in _RESERVED_DIRS for part in pure.parts):
+            raise ValueError(f"Refusing to edit a protected runtime directory: {value}")
+        if pure.parts[0].startswith(".oblivion-") or pure.parts[0] == ".env":
+            raise ValueError(f"Refusing to edit local runtime state: {value}")
+        relative = Path(*pure.parts)
+        destination = self.project_root / relative
+        if destination.is_symlink() or any(parent.is_symlink() for parent in destination.parents
+                                           if parent != self.project_root.parent):
+            raise ValueError(f"Refusing to follow a symbolic link: {value}")
+        try:
+            destination.resolve().relative_to(self.project_root)
+        except ValueError as exc:
+            raise ValueError(f"Path escapes the project: {value}") from exc
+        return relative
+
+    def _project_inventory(self) -> list[dict[str, str]]:
+        inventory = []
+        for path in sorted(self.project_root.rglob("*")):
+            if not path.is_file() or path.is_symlink():
+                continue
+            relative = path.relative_to(self.project_root)
+            if any(part.lower() in _RESERVED_DIRS for part in relative.parts):
+                continue
+            if relative.parts[0].startswith(".oblivion-"):
+                continue
+            if path.stat().st_size > _MAX_SOURCE_BYTES:
+                continue
+            try:
+                sample = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                continue
+            first_line = next((line.strip() for line in sample.splitlines() if line.strip()), "")
+            inventory.append({
+                "path": relative.as_posix(),
+                "summary": first_line[:180],
+                "bytes": str(path.stat().st_size),
+            })
+        return inventory
+
+    def _effective_content(self, relative: Path) -> str | None:
+        upstream = self.project_root / relative
+        override = self.project_root / "mods" / relative
+        selected = override if override.is_file() else upstream
+        if not selected.is_file():
+            return None
+        if selected.stat().st_size > _MAX_SOURCE_BYTES:
+            raise ValueError(f"File is too large to safely edit: {relative.as_posix()}")
+        return selected.read_text(encoding="utf-8")
+
+    def _architecture_context(self, paths: list[Path]) -> tuple[str, dict[str, Any]]:
         architecture = ArchitectureMap(self.project_root)
         architecture.refresh()
-        impact = architecture.impact(["app"])
-        architecture_context = architecture.context()
-        source_path = self.project_root / _TARGET
-        mod_path = self.project_root / "mods" / _TARGET
-        if not source_path.is_file():
-            raise FileNotFoundError("The application source file was not found.")
-        if mod_path.is_symlink() or any(parent.is_symlink() for parent in mod_path.parents
-                                        if parent != self.project_root.parent):
-            raise ValueError("Refusing to write through a symbolic link.")
-        settings = Settings.load()
-        relative_mod_path = _TARGET.as_posix()
-        mod_disabled = relative_mod_path in settings.disabled_mods
-        baseline_path = (
-            source_path if mod_disabled
-            else (mod_path if mod_path.is_file() else source_path)
-        )
-        source = baseline_path.read_text(encoding="utf-8")
-        _, chat_class, methods = _method_nodes(source)
-
-        candidates = {
-            name: node for name, node in methods.items() if name in _ALLOWED_METHODS
+        modules = []
+        for path in paths:
+            if path.suffix == ".py" and path.parts[:2] == ("src", "oblivion"):
+                module = ".".join(path.with_suffix("").parts[2:])
+                if module.endswith(".__init__"):
+                    module = module[:-9]
+                if module:
+                    modules.append(module)
+        impact = architecture.impact(modules) if modules else {
+            "changed_modules": [], "required_modules": [],
+            "dependent_modules": [], "critical_modules_affected": [],
+            "unknown_modules": [],
         }
-        if not candidates:
-            raise ValueError("No supported UI methods were found.")
-        signatures = []
-        for name, node in candidates.items():
-            args = ast.unparse(node.args)
-            signatures.append(f"{name}({args})")
-        selection = model.complete(
-            [
-                {"role": "system", "content": (
-                    "Select only existing ChatWindow methods needed for the requested UI change. "
-                    "Return JSON only: {\"methods\":[\"_build_ui\"]}. "
-                    "Choose one to three names from the supplied allowlist. "
-                    "Do not select methods unrelated to the requested change."
-                )},
-                {"role": "user", "content": (
-                    f"REQUEST:\n{request}\n\nSELF-KNOWLEDGE:\n{architecture_context}"
-                    f"\n\nDEPENDENCY IMPACT FOR app:\n{json.dumps(impact, ensure_ascii=False)}"
-                    f"\n\nAVAILABLE METHODS:\n" + "\n".join(signatures)
-                )},
-            ],
-            max_tokens=250, temperature=0.0,
-        )
-        selected = _parse_json(selection).get("methods")
-        if not isinstance(selected, list):
-            raise ValueError("The model did not identify UI methods to edit.")
-        names = list(dict.fromkeys(
-            name for name in selected
-            if isinstance(name, str) and name in candidates
-        ))
-        if not names or len(names) > 3:
-            raise ValueError("The requested change did not map to a safe, supported UI edit.")
+        return architecture.context(), impact
 
-        originals = {name: _source_segment(source, candidates[name]) for name in names}
-        generation = model.complete(
+    def _plan(self, request: str, model: Any, inventory: list[dict[str, str]],
+              architecture_context: str) -> list[dict[str, str]]:
+        prompt = (
+            "Choose every project file that must be created or changed to fulfil the user's "
+            "explicit request. You may edit any application module, tests, configuration, "
+            "documentation, or launcher file when technically necessary. Do not confine "
+            "yourself to UI code. Prefer the smallest coherent set, but do not omit required "
+            "cross-module changes or tests. You may add new project files. Do not delete files. "
+            "Return JSON only: {\\"files\\":[{\\"path\\":\\"src/oblivion/example.py\\","
+            "\\"action\\":\\"update\\",\\"reason\\":\\"...\\"}]}. "
+            "Use action update for existing files and create for new files. Paths must be "
+            "project-relative, use forward slashes, and must not point into mods/, models/, "
+            "virtual environments, caches, or user data. If no code change is actually "
+            "required, return an empty files array. Never invent existing files."
+        )
+        raw = model.complete(
             [
-                {"role": "system", "content": (
-                    "You are editing existing Python methods in Oblivion's PySide6 UI. "
-                    "Return JSON only in this exact shape: {\"methods\":["
-                    "{\"name\":\"_build_ui\",\"source\":\"complete Python method\"}]}. "
-                    "The source value must contain a complete method definition with correct "
-                    "indentation. Preserve the method name and exact argument signature. "
-                    "Do not add imports, classes, functions, decorators, filesystem/network access, "
-                    "subprocesses, eval, exec, or changes outside the requested UI. "
-                    "Use only names already imported or available in the method/class. "
-                    "Keep unrelated behaviour intact. Never emit an em dash."
-                )},
+                {"role": "system", "content": prompt},
                 {"role": "user", "content": (
-                    f"REQUEST:\n{request}\n\nSELF-KNOWLEDGE:\n{architecture_context}"
-                    f"\n\nDEPENDENCY IMPACT FOR app:\n{json.dumps(impact, ensure_ascii=False)}"
-                    f"\n\nEXISTING METHODS (JSON):\n"
-                    + json.dumps(
-                        [{"name": name, "source": originals[name]} for name in names],
-                        ensure_ascii=False,
-                    )
+                    f"USER REQUEST:\\n{request}\\n\\nARCHITECTURE AND CAPABILITIES:\\n"
+                    f"{architecture_context}\\n\\nPROJECT FILE INVENTORY:\\n"
+                    + json.dumps(inventory, ensure_ascii=False)
                 )},
             ],
-            max_tokens=3600, temperature=0.1,
+            max_tokens=1600, temperature=0.0,
         )
-        replacements = _parse_json(generation).get("methods")
-        if not isinstance(replacements, list):
-            raise ValueError("The model did not return replacement methods.")
-        replacement_map: dict[str, str] = {}
-        for item in replacements:
+        files = _parse_json(raw).get("files")
+        if not isinstance(files, list):
+            raise ValueError("The model did not return a valid file plan.")
+        plan: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for item in files:
             if not isinstance(item, dict):
-                continue
-            name, code = item.get("name"), item.get("source")
-            if name not in names or not isinstance(code, str) or name in replacement_map:
-                continue
-            replacement_map[name] = code.strip("\n") + "\n"
-        if set(replacement_map) != set(names):
-            raise ValueError("The generated edit was incomplete.")
+                raise ValueError("The file plan contains an invalid entry.")
+            path = self._safe_relative_path(item.get("path"))
+            key = path.as_posix()
+            action = item.get("action")
+            if action not in {"create", "update"}:
+                raise ValueError(f"Unsupported file operation for {key}: {action}")
+            target = self.project_root / path
+            exists = target.is_file() or (self.project_root / "mods" / path).is_file()
+            if action == "update" and not exists:
+                raise ValueError(f"Cannot update a file that does not exist: {key}")
+            if action == "create" and exists:
+                raise ValueError(f"Cannot create a file that already exists: {key}")
+            if key in seen:
+                raise ValueError(f"The file plan contains a duplicate path: {key}")
+            seen.add(key)
+            plan.append({
+                "path": key,
+                "action": action,
+                "reason": str(item.get("reason", ""))[:500],
+            })
+        if not plan:
+            raise ValueError("The model determined that no project files need changing.")
+        return plan
 
-        original_tree, original_class, original_methods = _method_nodes(source)
-        changed_source = source
-        line_offsets = []
-        lines = source.splitlines(keepends=True)
-        for name, code in replacement_map.items():
-            code = textwrap.indent(textwrap.dedent(code.strip("\n")), "    ") + "\n"
-            parsed = ast.parse(textwrap.dedent(code))
-            if len(parsed.body) != 1 or not isinstance(parsed.body[0], ast.FunctionDef):
-                raise ValueError(f"Replacement for {name} is not one regular method.")
-            new_method = parsed.body[0]
-            old_method = original_methods[name]
-            if new_method.name != name or ast.dump(new_method.args) != ast.dump(old_method.args):
-                raise ValueError(f"Replacement for {name} changed its signature.")
-            if (
-                new_method.decorator_list != old_method.decorator_list
-                or (ast.dump(new_method.returns) if new_method.returns else None)
-                   != (ast.dump(old_method.returns) if old_method.returns else None)
-            ):
-                raise ValueError(f"Replacement for {name} changed its declarations.")
-            forbidden_attributes = {
-                "unlink", "write_text", "write_bytes", "read_text", "read_bytes", "rmdir",
-                "mkdir", "rename", "chmod", "chown", "symlink_to",
-                "hardlink_to", "open", "system", "popen", "kill", "terminate",
+    def _generate_file(self, request: str, entry: dict[str, str], existing: str | None,
+                       architecture_context: str, impact: dict[str, Any],
+                       plan: list[dict[str, str]], completed: dict[str, str],
+                       model: Any) -> str:
+        instruction = (
+            "You are Oblivion's software engineer. Produce the complete contents of exactly "
+            "one project file. This is a real implementation task, not a proposal. You may "
+            "change any part of the application architecture needed for the request. Preserve "
+            "existing behaviour unless the request requires changing it. Keep interfaces and "
+            "data migrations compatible, update callers when signatures change, and add or "
+            "update tests where appropriate. Do not leave TODO placeholders or pseudocode. "
+            "Return JSON only: {\\"content\\":\\"complete file contents\\"}. "
+            "Escape newlines and quotes as valid JSON. Do not wrap the JSON in Markdown."
+        )
+        context = {
+            "request": request,
+            "target_file": entry,
+            "full_file_plan": plan,
+            "architecture": architecture_context,
+            "dependency_impact": impact,
+            "existing_file_contents": existing,
+            "already_generated_files": completed,
+        }
+        raw = model.complete(
+            [
+                {"role": "system", "content": instruction},
+                {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
+            ],
+            max_tokens=8192, temperature=0.1,
+        )
+        content = _parse_json(raw).get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError(f"The model returned no file contents for {entry['path']}.")
+        return content
+
+    def _validate_and_test(self, changes: dict[Path, str]) -> dict[str, Any]:
+        python_files = [path for path in changes if path.suffix == ".py"]
+        for relative in python_files:
+            source = changes[relative]
+            compile(source, str(relative), "exec")
+
+        with tempfile.TemporaryDirectory(prefix="oblivion-code-check-") as temporary:
+            workspace = Path(temporary) / "project"
+            ignored = shutil.ignore_patterns(
+                ".git", ".venv", "venv", "__pycache__", "models", "mods",
+                "dist", "build", ".pytest_cache", ".oblivion-*",
+            )
+            shutil.copytree(self.project_root, workspace, ignore=ignored)
+            for relative, content in changes.items():
+                target = workspace / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+
+            for relative in python_files:
+                py_compile.compile(str(workspace / relative), doraise=True)
+
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(workspace / "src") + os.pathsep + env.get("PYTHONPATH", "")
+            env["LOCALAPPDATA"] = str(Path(temporary) / "localappdata")
+            env["APPDATA"] = str(Path(temporary) / "appdata")
+            env["HOME"] = str(Path(temporary) / "home")
+            Path(env["LOCALAPPDATA"]).mkdir(parents=True, exist_ok=True)
+            Path(env["APPDATA"]).mkdir(parents=True, exist_ok=True)
+            Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
+
+            try:
+                result = subprocess.run(
+                    [sys.executable, "-m", "pytest", "-q"],
+                    cwd=workspace, env=env, capture_output=True, text=True,
+                    timeout=180, check=False,
+                )
+            except subprocess.TimeoutExpired:
+                return {
+                    "syntax": "passed",
+                    "tests": "timed_out",
+                    "test_output": "The project test suite exceeded 180 seconds.",
+                }
+            if result.returncode == 0:
+                return {
+                    "syntax": "passed", "tests": "passed",
+                    "test_output": (result.stdout + result.stderr)[-6000:],
+                }
+            if "No module named pytest" in (result.stdout + result.stderr):
+                return {
+                    "syntax": "passed", "tests": "unavailable",
+                    "test_output": "pytest is not installed in the active environment.",
+                }
+            return {
+                "syntax": "passed", "tests": "failed",
+                "test_output": (result.stdout + result.stderr)[-10000:],
             }
-            if any(
-                isinstance(node, ast.Attribute) and node.attr in forbidden_attributes
-                for node in ast.walk(new_method)
-            ):
-                raise ValueError(f"Replacement for {name} contains a forbidden operation.")
-            if any(
-                isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                and node.func.id in {"eval", "exec", "compile", "open", "__import__"}
-                for node in ast.walk(new_method)
-            ):
-                raise ValueError(f"Replacement for {name} contains a forbidden call.")
-            if any(isinstance(node, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal,
-                                     ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-                   for node in ast.walk(new_method) if node is not new_method):
-                raise ValueError(f"Replacement for {name} contains a forbidden declaration.")
-            line_offsets.append((old_method.lineno - 1, old_method.end_lineno, code))
 
-        for start, end, code in sorted(line_offsets, reverse=True):
-            lines[start:end] = [code]
-        changed_source = "".join(lines)
-        compile(changed_source, str(_TARGET), "exec")
+    def apply_request(self, request: str, model: Any) -> dict[str, Any]:
+        inventory = self._project_inventory()
+        architecture_context, _ = self._architecture_context([])
+        plan = self._plan(request, model, inventory, architecture_context)
 
-        new_tree, new_class, new_methods = _method_nodes(changed_source)
-        if [type(node).__name__ for node in original_tree.body] != [
-            type(node).__name__ for node in new_tree.body
-        ]:
-            raise ValueError("The edit changed the module structure.")
-        original_nonmethods = [
-            ast.dump(node) for node in original_class.body
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        ]
-        new_nonmethods = [
-            ast.dump(node) for node in new_class.body
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        ]
-        if original_nonmethods != new_nonmethods:
-            raise ValueError("The edit changed class-level state.")
-        for name, old_node in original_methods.items():
-            if name not in names and ast.dump(old_node) != ast.dump(new_methods.get(name)):
-                raise ValueError(f"The edit unexpectedly changed {name}.")
+        paths = [Path(entry["path"]) for entry in plan]
+        architecture_context, impact = self._architecture_context(paths)
+        generated: dict[str, str] = {}
+        for entry, relative in zip(plan, paths):
+            existing = self._effective_content(relative)
+            generated[entry["path"]] = self._generate_file(
+                request, entry, existing, architecture_context, impact,
+                plan, generated, model,
+            )
 
-        mod_path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = mod_path.with_suffix(".py.tmp")
-        temporary.write_text(changed_source, encoding="utf-8")
-        temporary.replace(mod_path)
-        if mod_disabled:
-            settings.disabled_mods = [
-                item for item in settings.disabled_mods
-                if item != relative_mod_path
-            ]
-            settings.save()
+        changes = {Path(path): content for path, content in generated.items()}
+        checks = self._validate_and_test(changes)
+        if checks["tests"] == "failed":
+            raise RuntimeError(
+                "The proposed changes failed the project test suite. No mods were written. "
+                + checks["test_output"]
+            )
+
+        written: list[tuple[Path, bytes | None]] = []
+        try:
+            for relative, content in changes.items():
+                mod_path = self.project_root / "mods" / relative
+                mod_path.parent.mkdir(parents=True, exist_ok=True)
+                previous = mod_path.read_bytes() if mod_path.exists() else None
+                written.append((mod_path, previous))
+                temporary = mod_path.with_name(mod_path.name + ".oblivion-tmp")
+                temporary.write_text(content, encoding="utf-8")
+                temporary.replace(mod_path)
+        except Exception:
+            for path, previous in reversed(written):
+                if previous is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(previous)
+            raise
 
         log_path = data_directory() / "code_mod_history.json"
         try:
@@ -256,15 +343,30 @@ class CodeModEngine:
                 history = []
         except (OSError, ValueError):
             history = []
-        history.append({
-            "request": request[:1000],
-            "file": _TARGET.as_posix(),
-            "methods": names,
+        record = {
+            "request": request[:2000],
+            "files": [
+                {"path": path.as_posix(), "action": next(
+                    item["action"] for item in plan if item["path"] == path.as_posix()
+                )}
+                for path in changes
+            ],
             "impact": impact,
+            "checks": {key: value for key, value in checks.items() if key != "test_output"},
+            "test_output": checks.get("test_output", ""),
             "result": "created",
-        })
-        log_path.write_text(json.dumps(history[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
-        return {
-            "file": _TARGET.as_posix(), "methods": names, "mod_path": mod_path,
-            "impact": impact,
         }
+        history.append(record)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(json.dumps(history[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
+
+        return {
+            "files": [path.as_posix() for path in changes],
+            "mod_paths": [str(self.project_root / "mods" / path) for path in changes],
+            "impact": impact,
+            "checks": checks,
+        }
+
+    def apply_ui_request(self, request: str, model: Any) -> dict[str, Any]:
+        """Compatibility wrapper retained for existing callers."""
+        return self.apply_request(request, model)
