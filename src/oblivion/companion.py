@@ -249,9 +249,80 @@ class Companion:
         )
         self.pending_research_queries: list[str] = []
 
+    def assess_maintenance_candidates(self, relative_paths: list[str]) -> list[dict]:
+        """Ask the current local model whether unreferenced modules have a foreseeable purpose."""
+        if not self.config.local_ready or not relative_paths:
+            return []
+        candidates = []
+        for relative in relative_paths[:8]:
+            try:
+                inspected = self.self_modification.inspect(relative)
+            except (OSError, ValueError):
+                continue
+            candidates.append({
+                "path": relative,
+                "sha256": inspected.sha256,
+                "source": inspected.content[:5000],
+            })
+        if not candidates:
+            return []
+
+        readme_path = self.self_modification.root / "README.md"
+        roadmap = readme_path.read_text(encoding="utf-8")[:6000] if readme_path.is_file() else ""
+        inventory = self.self_modification.inventory((".py", ".toml", ".md"))[:160]
+        prompt = (
+            "Review these statically unreferenced Python files for safe retirement. "
+            "You are reviewing your own architecture, not trying to minimize file count. "
+            "Use the project documentation, current capabilities, dependencies, tests and source contents. "
+            "A file is deletable only if it is genuinely redundant or obsolete AND has no credible role in a "
+            "documented current or foreseeable feature. Consider whether it is a foundation, extension point, "
+            "entry point, optional capability, platform adapter, dynamically loaded component, or dependency target. "
+            "An absent direct import is not proof of uselessness. If uncertain, retain it. "
+            "Never recommend deleting identity, memory, security, privacy, updater, launcher, configuration, "
+            "core application, test infrastructure, or a component needed by a documented feature. "
+            "Return JSON only with this exact shape: "
+            "{\"decisions\":[{\"path\":\"exact relative path\",\"action\":\"delete or retain\","
+            "\"confidence\":0.0,\"future_use\":\"none, possible, or planned\","
+            "\"reason\":\"specific explanation\",\"evidence\":\"specific source/documentation evidence\"}]}. "
+            "Use action=delete only with confidence at least 0.95 and future_use=none. "
+            "Do not invent references or claim tests were run.\n\n"
+            f"PROJECT DOCUMENTATION:\n{roadmap}\n\n"
+            f"CURRENT FILE INVENTORY:\n{json.dumps(inventory)}\n\n"
+            f"CANDIDATES:\n{json.dumps(candidates, ensure_ascii=False)}"
+        )
+        response = requests.post(
+            f"{self.config.ollama_url}/api/chat",
+            json={
+                "model": self.config.ollama_model,
+                "stream": False,
+                "format": "json",
+                "think": False,
+                "messages": [
+                    {"role": "system", "content": "You are Oblivion's cautious software architecture reviewer. Return valid JSON only."},
+                    {"role": "user", "content": prompt},
+                ],
+                "options": {
+                    "temperature": 0,
+                    "num_ctx": int(os.getenv("OBLIVION_MAINTENANCE_CONTEXT", "8192")),
+                    "num_predict": 1600,
+                    "num_gpu": int(os.getenv("OBLIVION_GPU_LAYERS", "-1")),
+                },
+            },
+            timeout=(4, max(60.0, float(os.getenv("OBLIVION_MAINTENANCE_TIMEOUT_SECONDS", "180")))),
+        )
+        response.raise_for_status()
+        message = response.json().get("message", {}).get("content", "")
+        result = json.loads(message)
+        decisions = result.get("decisions", [])
+        allowed = {item["path"] for item in candidates}
+        return [
+            item for item in decisions
+            if isinstance(item, dict) and item.get("path") in allowed
+        ] if isinstance(decisions, list) else []
+
     def maintain_self(self):
         """Run evidence-based housekeeping and return the audited maintenance report."""
-        return self.self_maintenance.run()
+        return self.self_maintenance.run(self.assess_maintenance_candidates)
 
     def inspect_self(self, relative_path: str):
         """Read one of Oblivion's own installation files for architectural understanding."""
