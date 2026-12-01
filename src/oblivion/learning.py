@@ -17,6 +17,24 @@ def _normalise(value: str) -> str:
     return " ".join(value.casefold().split())
 
 
+def _has_explicit_feedback_signal(outcome: str, quote: str) -> bool:
+    text = " ".join(quote.casefold().split())
+    if outcome == "correction":
+        return bool(re.search(
+            r"\b(wrong|incorrect|mistake|error|false|not|doesn't|don't|didn't|"
+            r"isn't|aren't|wasn't|weren't|actually|correction|rather than|"
+            r"instead|contrary|opposite|misquoted|misread|misunderstood)\b",
+            text,
+        ) or re.match(r"^no\b", text))
+    if outcome == "confirmed":
+        return bool(re.search(
+            r"\b(correct|accurate|right|verified|confirmed|works|worked|solved|"
+            r"fixed|resolved|exactly|true|valid|successful|success)\b",
+            text,
+        ) or re.search(r"\b(that's it|that is it|there it is|did the trick)\b", text))
+    return False
+
+
 def _parse_payload(raw: str) -> list[dict[str, Any]]:
     text = raw.strip()
     if text.startswith("```"):
@@ -126,6 +144,7 @@ class MemoryLearner:
             or not lesson
             or not quote
             or _normalise(quote) not in _normalise(user_text)
+            or not _has_explicit_feedback_signal(outcome, quote)
         ):
             return False
         try:
