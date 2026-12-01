@@ -51,6 +51,7 @@ class ConversationMemory:
             # Missing model files, unavailable downloads, or an incompatible
             # runtime must never prevent ordinary chat or lexical recall.
             self.last_retrieval_mode = "lexical"
+            self.semantic = None
             return self.store.search_messages(
                 query, exclude_conversation_id=exclude_conversation_id,
                 limit=self.max_items,
