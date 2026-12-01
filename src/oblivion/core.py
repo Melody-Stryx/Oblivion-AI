@@ -7,6 +7,7 @@ language model. Replacing a model therefore does not replace Oblivion's identity
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -246,7 +247,8 @@ class OblivionCore:
         clean_summary = " ".join(summary.split())
         if not clean_summary:
             raise ValueError("Experience summary cannot be empty.")
-        confidence = max(0.0, min(1.0, float(confidence)))
+        confidence = float(confidence)
+        confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
         experience_id = str(uuid.uuid4())
         with self._connect() as db:
             db.execute(
@@ -280,7 +282,8 @@ class OblivionCore:
             return None
         if evidence_type not in {"explicit", "inferred"}:
             return None
-        confidence = max(0.0, min(1.0, float(confidence)))
+        confidence = float(confidence)
+        confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
         if evidence_type == "inferred":
             confidence = min(confidence, 0.55)
         memory_id = str(uuid.uuid4())
