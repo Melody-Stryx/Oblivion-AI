@@ -30,3 +30,19 @@ def test_conversation_persistence_and_order(tmp_path):
     ]
     assert all(message["created_at"] for message in messages)
     assert store.list_conversations()[0][0] == conversation_id
+
+
+
+def test_streamed_assistant_fragments_are_persisted_immediately(tmp_path):
+    store = ConversationStore(tmp_path / "chat.db")
+    conversation_id = store.create_conversation()
+    message_id = store.add_message(conversation_id, "assistant", "")
+
+    store.append_message_content(message_id, "This is unfinished")
+    first = store.message_by_id(message_id)
+    assert first["content"] == "This is unfinished"
+
+    store.append_message_content(message_id, " because generation stopped.")
+    final = store.message_by_id(message_id)
+    assert final["content"] == "This is unfinished because generation stopped."
+    assert store.messages(conversation_id)[0]["content"] == final["content"]
