@@ -71,7 +71,14 @@ class ChatWindow(QMainWindow):
         self.worker: GenerationWorker | None = None
         self._build_ui()
         self._refresh_conversations()
-        self._new_conversation()
+        conversations = self.store.list_conversations()
+        if conversations:
+            self.conversation_id = conversations[0][0]
+            self.conversation_list.setCurrentRow(0)
+            self._render_history()
+        else:
+            self.conversation_id = ""
+            self.transcript.setHtml("<i>Create a conversation to start chatting.</i>")
         if self.settings.model_path and Path(self.settings.model_path).is_file():
             self._set_status(f"Model ready: {Path(self.settings.model_path).name}")
         else:
@@ -92,12 +99,16 @@ class ChatWindow(QMainWindow):
         settings_button.clicked.connect(self._edit_settings)
         models_button = QPushButton("Models")
         models_button.clicked.connect(self._manage_models)
-        new_button = QPushButton("New chat")
+        new_button = QPushButton("New conversation")
         new_button.clicked.connect(self._new_conversation)
+        self.delete_button = QPushButton("Delete conversation")
+        self.delete_button.setEnabled(False)
+        self.delete_button.clicked.connect(self._delete_conversation)
         toolbar.addWidget(self.status, 1)
         toolbar.addWidget(settings_button)
         toolbar.addWidget(models_button)
         toolbar.addWidget(new_button)
+        toolbar.addWidget(self.delete_button)
         panel_layout.addLayout(toolbar)
         self.transcript = QTextBrowser()
         self.transcript.setOpenExternalLinks(True)
@@ -141,12 +152,41 @@ class ChatWindow(QMainWindow):
             self.conversation_list.addItem(title)
             self.conversation_list.item(self.conversation_list.count() - 1).setData(256, conversation_id)
         self.conversation_list.blockSignals(False)
+        selected_row = next(
+            (i for i in range(self.conversation_list.count())
+             if self.conversation_list.item(i).data(256) == self.conversation_id),
+            -1,
+        )
+        self.conversation_list.setCurrentRow(selected_row)
+        self.delete_button.setEnabled(bool(self.conversation_id))
 
     def _new_conversation(self) -> None:
         self.conversation_id = self.store.create_conversation()
         self._refresh_conversations()
         self.transcript.clear()
+        self.delete_button.setEnabled(True)
         self._set_status("New conversation")
+
+    def _delete_conversation(self) -> None:
+        if not self.conversation_id or self.thread is not None:
+            return
+        answer = QMessageBox.question(
+            self, "Delete conversation",
+            "Delete this conversation and all its messages? This cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.store.delete_conversation(self.conversation_id)
+        remaining = self.store.list_conversations()
+        self.conversation_id = remaining[0][0] if remaining else ""
+        self._refresh_conversations()
+        if self.conversation_id:
+            self._render_history()
+        else:
+            self.transcript.setHtml("<i>Create a conversation to start chatting.</i>")
+        self._set_status("Conversation deleted")
 
     def _select_conversation(self, row: int) -> None:
         if row < 0:
@@ -156,6 +196,7 @@ class ChatWindow(QMainWindow):
         if not conversation_id:
             return
         self.conversation_id = conversation_id
+        self.delete_button.setEnabled(True)
         self._render_history()
 
     @staticmethod
@@ -217,7 +258,7 @@ class ChatWindow(QMainWindow):
 
     def _send(self) -> None:
         prompt = self.composer.toPlainText().strip()
-        if not prompt or self.thread is not None:
+        if not prompt or self.thread is not None or not self.conversation_id:
             return
         try:
             if not self.model.loaded:
