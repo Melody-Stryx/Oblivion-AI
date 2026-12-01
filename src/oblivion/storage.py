@@ -62,6 +62,11 @@ class ConversationStore:
                                NEW.content, NEW.created_at
                         FROM conversations AS c WHERE c.id=NEW.conversation_id;
                     END;
+                    CREATE TRIGGER IF NOT EXISTS conversations_search_title
+                    AFTER UPDATE OF title ON conversations BEGIN
+                        UPDATE message_search SET title=NEW.title
+                        WHERE conversation_id=NEW.id;
+                    END;
                     INSERT INTO message_search(
                         rowid, conversation_id, title, role, content, created_at
                     )
