@@ -35,7 +35,7 @@ _CAPABILITIES = [
     {"name": "Hybrid historical retrieval", "status": "implemented", "components": ["memory", "semantic_memory", "storage"]},
     {"name": "Persistent identity and memory", "status": "implemented", "components": ["core", "learning"]},
     {"name": "Explicit-feedback reflection", "status": "implemented", "components": ["learning", "core"]},
-    {"name": "Reversible project-wide self-editing", "status": "implemented", "components": ["code_mods"], "detail": "Can create and update project files across application modules, tests, configuration, documentation, and launcher code through mods/. Changes are staged and checked before application."},
+    {"name": "Reversible project-wide self-editing", "status": "implemented", "components": ["code_mods"], "detail": "Can create, update, and reversibly delete project files across application modules, tests, configuration, documentation, and launcher code through mods/. Changes are staged and checked before application."},
     {"name": "Automated project regression testing", "status": "partial", "components": ["code_mods"], "detail": "Runs the project pytest suite in a temporary project copy when pytest is installed. This is not an OS-level security sandbox or a guarantee of runtime correctness."},
     {"name": "General multi-module self-editing", "status": "implemented", "components": ["code_mods"]},
     {"name": "Independent web research", "status": "not_implemented", "components": []},
