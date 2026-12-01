@@ -281,7 +281,7 @@ class Companion:
             "Never recommend deleting identity, memory, security, privacy, updater, launcher, configuration, "
             "core application, test infrastructure, or a component needed by a documented feature. "
             "Return JSON only with this exact shape: "
-            "{\"decisions\":[{\"path\":\"exact relative path\",\"action\":\"delete or retain\","
+            "{\"decisions\":[{\"path\":\"exact relative path\",\"sha256\":\"the exact candidate hash supplied\",\"action\":\"delete or retain\","
             "\"confidence\":0.0,\"future_use\":\"none, possible, or planned\","
             "\"reason\":\"specific explanation\",\"evidence\":\"specific source/documentation evidence\"}]}. "
             "Use action=delete only with confidence at least 0.95 and future_use=none. "
