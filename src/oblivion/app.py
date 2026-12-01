@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from oblivion.config import Settings
 from oblivion.core import OblivionCore
 from oblivion.inference import LocalModel, ModelNotConfiguredError
+from oblivion.learning import MemoryLearner
 from oblivion.memory import ConversationMemory
 from oblivion.model_manager import ModelManager
 from oblivion.model_library import ModelLibraryDialog
@@ -41,17 +42,39 @@ class GenerationWorker(QObject):
     finished = Signal()
     failed = Signal(str)
 
-    def __init__(self, model: LocalModel, messages: list[dict[str, str]], settings: Settings, cancel: Event):
+    def __init__(
+        self, model: LocalModel, messages: list[dict[str, str]], settings: Settings,
+        cancel: Event, core: OblivionCore, store: ConversationStore,
+        conversation_id: str, source_message_id: int, user_text: str,
+    ):
         super().__init__()
         self.model, self.messages, self.settings, self.cancel = model, messages, settings, cancel
+        self.core, self.store = core, store
+        self.conversation_id = conversation_id
+        self.source_message_id, self.user_text = source_message_id, user_text
 
     def run(self) -> None:
         try:
+            reply_parts = []
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
                 temperature=self.settings.temperature, cancel=self.cancel,
             ):
+                reply_parts.append(part)
                 self.chunk.emit(part)
+            if reply_parts and not self.cancel.is_set():
+                try:
+                    MemoryLearner().learn_from_message(
+                        model=self.model,
+                        core=self.core,
+                        store=self.store,
+                        conversation_id=self.conversation_id,
+                        message_id=self.source_message_id,
+                        user_text=self.user_text,
+                    )
+                except Exception:
+                    # Memory formation is optional; it must never break ordinary chat.
+                    pass
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
@@ -342,7 +365,7 @@ class ChatWindow(QMainWindow):
                             return
                 if not self.model.loaded:
                     return
-            self.store.add_message(self.conversation_id, "user", prompt)
+            source_message_id = self.store.add_message(self.conversation_id, "user", prompt)
             self.composer.clear()
             self._render_history()
             if self.store.conversation_title(self.conversation_id) == "New conversation":
@@ -399,6 +422,9 @@ class ChatWindow(QMainWindow):
             memory_context = self.memory.context_for(prompt, self.conversation_id)
             if memory_context:
                 messages.append({"role": "system", "content": memory_context})
+            learned_context = self.core.memory_context(prompt)
+            if learned_context:
+                messages.append({"role": "system", "content": learned_context})
             messages.extend(self.store.messages(self.conversation_id))
             self._current_reply = ""
             self._stream_timestamp = self._format_timestamp()
@@ -406,7 +432,10 @@ class ChatWindow(QMainWindow):
             self._render_history()
             self.cancel_event = Event()
             self.thread = QThread()
-            self.worker = GenerationWorker(self.model, messages, self.settings, self.cancel_event)
+            self.worker = GenerationWorker(
+                self.model, messages, self.settings, self.cancel_event,
+                self.core, self.store, self.conversation_id, source_message_id, prompt,
+            )
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
             self.worker.chunk.connect(self._append_chunk)
