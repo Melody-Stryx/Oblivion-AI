@@ -179,13 +179,88 @@ class ChatWindow(QMainWindow):
         self.status.setText(text)
 
     def _edit_settings(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Settings")
+        dialog.setMinimumWidth(340)
+        layout = QVBoxLayout(dialog)
+        name_button = QPushButton("Change chat name")
+        name_button.clicked.connect(lambda: self._change_chat_name(dialog))
+        layout.addWidget(name_button)
+        memories_button = QPushButton("Correct memories")
+        memories_button.clicked.connect(self._manage_memories)
+        layout.addWidget(memories_button)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button)
+        dialog.exec()
+
+    def _change_chat_name(self, parent: QWidget) -> None:
         username, accepted = QInputDialog.getText(
-            self, "Display settings", "Your chat name:", text=self.settings.username
+            parent, "Display settings", "Your chat name:", text=self.settings.username
         )
         if accepted:
             self.settings.username = username.strip() or "You"
             self.settings.save()
             self._render_history()
+
+    def _manage_memories(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Correct Oblivion's memories")
+        dialog.setMinimumSize(680, 420)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("Select a memory to correct its wording or mark it as incorrect. Corrected memories retain their original source history."))
+        memory_list = QListWidget()
+        layout.addWidget(memory_list, 1)
+        def refresh() -> None:
+            memory_list.clear()
+            for memory in self.core.active_memories(limit=500):
+                source = memory.get("source_conversation_title") or "Unknown conversation"
+                label = f"[{memory['category']}] {memory['content']}\nEvidence: {memory['evidence']} | Source: {source}"
+                item = QListWidgetItem(label)
+                item.setData(Qt.ItemDataRole.UserRole, memory["id"])
+                memory_list.addItem(item)
+        def selected_memory() -> dict | None:
+            item = memory_list.currentItem()
+            if item is None:
+                return None
+            memory_id = item.data(Qt.ItemDataRole.UserRole)
+            return next((entry for entry in self.core.active_memories(limit=500) if entry["id"] == memory_id), None)
+        actions = QHBoxLayout()
+        correct_button = QPushButton("Correct selected")
+        deactivate_button = QPushButton("Mark incorrect")
+        close_button = QPushButton("Close")
+        actions.addWidget(correct_button)
+        actions.addWidget(deactivate_button)
+        actions.addStretch(1)
+        actions.addWidget(close_button)
+        layout.addLayout(actions)
+        def correct_selected() -> None:
+            memory = selected_memory()
+            if memory is None:
+                QMessageBox.information(dialog, "Select a memory", "Choose a memory first.")
+                return
+            corrected, accepted = QInputDialog.getMultiLineText(dialog, "Correct memory", "Edit what Oblivion should remember:", memory["content"])
+            if not accepted:
+                return
+            if not corrected.strip():
+                QMessageBox.warning(dialog, "Empty memory", "A memory cannot be empty.")
+                return
+            if self.core.correct_memory(memory["id"], corrected):
+                refresh()
+        def deactivate_selected() -> None:
+            memory = selected_memory()
+            if memory is None:
+                QMessageBox.information(dialog, "Select a memory", "Choose a memory first.")
+                return
+            answer = QMessageBox.question(dialog, "Mark memory incorrect", "This memory will no longer be used in future responses. Its history will be retained.", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+            if answer == QMessageBox.StandardButton.Yes:
+                self.core.deactivate_memory(memory["id"])
+                refresh()
+        correct_button.clicked.connect(correct_selected)
+        deactivate_button.clicked.connect(deactivate_selected)
+        close_button.clicked.connect(dialog.accept)
+        refresh()
+        dialog.exec()
 
     def _refresh_conversations(self) -> None:
         self.conversation_list.blockSignals(True)
