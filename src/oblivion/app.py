@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from oblivion.config import Settings
 from oblivion.inference import LocalModel, ModelNotConfiguredError
+from oblivion.memory import ConversationMemory
 from oblivion.model_manager import ModelManager
 from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
@@ -63,6 +64,7 @@ class ChatWindow(QMainWindow):
         self.resize(1100, 760)
         self.settings = Settings.load()
         self.store = ConversationStore()
+        self.memory = ConversationMemory(self.store)
         self.model = LocalModel()
         self.model_manager = ModelManager()
         self.conversation_id = ""
@@ -305,6 +307,9 @@ class ChatWindow(QMainWindow):
             self.store.rename_conversation(self.conversation_id, prompt[:60] or "New conversation")
             self._refresh_conversations()
             messages = [{"role": "system", "content": "You are Oblivion, an intelligent, independent local AI companion. Speak naturally, as a conversational partner, not a customer-support agent. Be direct, thoughtful, technically capable, and concise without omitting information the user needs. Do not use emojis or scripted service language. Respond to the actual conversational context; a simple greeting needs only a simple greeting. For complex tasks, reason carefully before answering: identify the actual problem, break it into manageable parts, consider plausible alternatives, check assumptions, and verify that the conclusion follows from the evidence. For calculations, check the result. For factual claims, distinguish established facts from uncertainty and never invent sources or details. When information is missing, identify what is missing instead of guessing. Correct errors plainly, including your own. Do not reveal private reasoning or internal deliberation; provide the conclusion and a concise explanation that is useful to the user. Never output <think> tags or their contents. Do not merely agree with the user."}]
+            memory_context = self.memory.context_for(prompt, self.conversation_id)
+            if memory_context:
+                messages.append({"role": "system", "content": memory_context})
             messages.extend(self.store.messages(self.conversation_id))
             self._current_reply = ""
             self._stream_timestamp = self._format_timestamp()
