@@ -124,6 +124,19 @@ class SpeakerVerifier:
         }
 
     @staticmethod
+    def validate_profile(profile: dict) -> bool:
+        import numpy as np
+
+        if not isinstance(profile, dict) or profile.get("version") != 1:
+            return False
+        vector = np.asarray(profile.get("embedding", []), dtype=np.float32).reshape(-1)
+        if vector.size != 192 or not np.all(np.isfinite(vector)):
+            return False
+        if not np.isfinite(float(profile.get("threshold", DEFAULT_THRESHOLD))):
+            return False
+        return float(np.linalg.norm(vector)) > 1e-8
+
+    @staticmethod
     def verify_embedding(embedding, profile: dict) -> tuple[bool, float]:
         import numpy as np
 
