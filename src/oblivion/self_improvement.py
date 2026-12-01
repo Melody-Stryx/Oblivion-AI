@@ -163,7 +163,7 @@ class SelfImprovementEngine:
             "be reversible through mods/ and have a concrete test. Return JSON only: "
             '{"decision":"no_change","confidence":0,"finding":"","evidence":[],"request":"","verification":""}. '
             "For improve, cite exact project paths, feedback:<id>, or mod_failure:<path>. "
-            "Evidence observations must be exact short excerpts from the cited inventory summary/symbol, feedback lesson/quote, or mod failure reason. Entries are {source,observation}. Request is an implementation instruction.\\n\\n"
+            "Evidence observations must be exact short excerpts from the cited inventory summary/symbol, feedback lesson/quote, or mod failure reason. Entries are {source,observation}. Request is an implementation instruction.\n\n"
             + json.dumps(context, ensure_ascii=False, indent=2)[:16000]
         )
         try:
@@ -182,9 +182,9 @@ class SelfImprovementEngine:
             task = (
                 "AUTONOMOUS SELF-IMPROVEMENT. Implement this evidence-backed task with "
                 "reversible mods. Preserve unrelated behaviour, add regression tests, and "
-                "never weaken security, privacy, validation, or recovery.\\n"
-                f"Finding: {candidate['finding']}\\nEvidence: {json.dumps(candidate['evidence'])}\\n"
-                f"Verification: {candidate['verification']}\\nImplementation: {candidate['request']}"
+                "never weaken security, privacy, validation, or recovery.\n"
+                f"Finding: {candidate['finding']}\nEvidence: {json.dumps(candidate['evidence'])}\n"
+                f"Verification: {candidate['verification']}\nImplementation: {candidate['request']}"
             )
             applied = editor.apply_request(task, model)
             state.update(last_change_at=datetime.now(timezone.utc).isoformat(),
