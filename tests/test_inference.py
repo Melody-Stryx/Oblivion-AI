@@ -58,3 +58,25 @@ def test_qwen3_reasoning_mode_is_not_disabled_and_private_tokens_are_filtered():
     assert fake.messages[-1]["content"] == "Solve this"
     assert "/no_think" not in fake.messages[-1]["content"]
     assert result == "Answer"
+
+
+def test_complete_uses_non_streaming_local_completion_and_filters_reasoning():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return {
+                "choices": [{
+                    "message": {"content": "<think>private</think>{\\"memories\\":[]}"}
+                }]
+            }
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    result = runtime.complete([{"role": "user", "content": "Extract memories"}])
+
+    assert fake.kwargs["stream"] is False
+    assert result == '{"memories":[]}'
