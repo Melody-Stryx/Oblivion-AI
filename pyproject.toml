@@ -9,6 +9,7 @@ description = "A local-first desktop AI chat application"
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "PySide6>=6.7,<7",
+    "fastembed>=0.7,<1",
 ]
 
 [project.optional-dependencies]
