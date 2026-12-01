@@ -67,7 +67,14 @@ class GenerationWorker(QObject):
                 )
                 if reflected:
                     # Make the newly learned lesson available to this very response.
-                    self.messages.append({
+                    context_index = next(
+                        (
+                            index for index, message in enumerate(self.messages)
+                            if message["role"] != "system"
+                        ),
+                        len(self.messages),
+                    )
+                    self.messages.insert(context_index, {
                         "role": "system",
                         "content": self.core.system_context(),
                     })
