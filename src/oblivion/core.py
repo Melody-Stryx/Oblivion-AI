@@ -182,7 +182,12 @@ class OblivionCore:
                 )
                 if reflection_capability not in implemented:
                     implemented.append(reflection_capability)
-                new_pending = "Autonomous self-improvement and independent outcome verification"
+                proposal_capability = (
+                    "Evidence-grounded generation and persistent tracking of reviewable self-development proposals"
+                )
+                if proposal_capability not in implemented:
+                    implemented.append(proposal_capability)
+                new_pending = "Autonomous implementation and empirical evaluation of improvements; independent outcome verification"
                 if new_pending not in not_yet:
                     not_yet.append(new_pending)
                 old_pending = "Reflective evaluation of outcomes and autonomous self-improvement"
