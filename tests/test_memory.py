@@ -27,3 +27,43 @@ def test_no_memory_for_unrelated_or_too_short_query(tmp_path):
     memory = ConversationMemory(store)
     assert memory.context_for("hi there") == ""
     assert memory.context_for("quantum gardening") == ""
+
+
+def test_full_text_search_ranks_exact_topic_and_tracks_renames(tmp_path):
+    store = ConversationStore(tmp_path / "ranked.sqlite3")
+    vague_id = store.create_conversation("General notes")
+    exact_id = store.create_conversation("SQLite memory architecture")
+    store.add_message(vague_id, "user", "We discussed a few unrelated application details.")
+    store.add_message(
+        exact_id, "user",
+        "SQLite full-text search ranks relevant memory excerpts using BM25."
+    )
+    store.rename_conversation(exact_id, "Persistent memory design")
+
+    results = store.search_messages("SQLite full-text memory retrieval", limit=5)
+    assert results
+    assert results[0]["conversation_id"] == exact_id
+    assert results[0]["title"] == "Persistent memory design"
+
+
+def test_search_index_is_backfilled_for_existing_history(tmp_path):
+    path = tmp_path / "existing.sqlite3"
+    store = ConversationStore(path)
+    old_id = store.create_conversation("Older conversation")
+    store.add_message(old_id, "user", "We discussed local inference and model selection.")
+
+    # Reopening exercises the idempotent index setup and existing-row backfill.
+    reopened = ConversationStore(path)
+    results = reopened.search_messages("local inference model")
+    assert len(results) == 1
+    assert results[0]["conversation_id"] == old_id
+
+
+def test_deleted_conversation_disappears_from_memory_search(tmp_path):
+    store = ConversationStore(tmp_path / "delete.sqlite3")
+    old_id = store.create_conversation("Temporary notes")
+    store.add_message(old_id, "user", "Remember the unique word hippocampus.")
+    assert store.search_messages("hippocampus")
+
+    store.delete_conversation(old_id)
+    assert store.search_messages("hippocampus") == []
