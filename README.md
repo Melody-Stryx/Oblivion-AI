@@ -37,7 +37,7 @@ Autonomous outcome verification, independent web research, voice, screen observa
 
 ## Setup
 
-On Windows, double-click `Launch Oblivion.bat`. At startup, the launcher checks the GitHub `main` branch and downloads the latest application source when a newer commit is available. Updates preserve the local virtual environment, model weights, and user data. If GitHub is unavailable, the launcher continues with the installed version. It then installs Python 3.11 if needed, creates the virtual environment, installs the application and CUDA inference engine, and starts Oblivion.
+On Windows, double-click `Launch Oblivion.bat`. At startup, the launcher checks the GitHub `main` branch and downloads the latest application source when a newer commit is available. Updates preserve the local virtual environment, model weights, and user data. Local modifications belong in the root-level `mods/` folder, which mirrors the project directory structure. For example, put a replacement module at `mods/src/oblivion/app.py`. The launcher applies these files over the downloaded application source at every startup, so upstream updates cannot overwrite the mod copies. Files in `mods/` are excluded from automatic downloads and remain under local control. If GitHub is unavailable, the launcher continues with the installed version. It then installs Python 3.11 if needed, creates the virtual environment, installs the application and CUDA inference engine, and starts Oblivion.
 
 Open **Models** in the application to see, import, download, and switch local GGUF models. Model weights remain outside Git in `models/`. No cloud inference, API keys or provider accounts are used.
 
