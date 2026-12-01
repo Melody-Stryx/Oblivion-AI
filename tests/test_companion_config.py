@@ -139,6 +139,26 @@ class ChatConfigTests(unittest.TestCase):
                        "Prioritise immediate danger", "without waiting to be asked", "never speak the marker itself"):
             self.assertIn(phrase, companion_prompt)
 
+    def test_interface_has_independent_chat_screen_and_voice_tabs(self):
+        from pathlib import Path
+        source = Path("src/oblivion/app.py").read_text(encoding="utf-8")
+        self.assertIn('self.tabs.addTab(chat_tab, "Chat")', source)
+        self.assertIn('self.tabs.addTab(screen_tab, "Screen")', source)
+        self.assertIn('self.tabs.addTab(voice_tab, "Voice")', source)
+        refresh = source.split("    def refresh(self):", 1)[1].split("    def on_analysis(self", 1)[0]
+        self.assertNotIn("or self.chat_busy", refresh)
+        self.assertIn("self.chat_queue.append(message)", source)
+        self.assertIn("def _start_next_chat(self)", source)
+
+    def test_settings_exposes_editable_encrypted_memory(self):
+        from pathlib import Path
+        source = Path("src/oblivion/app.py").read_text(encoding="utf-8")
+        for phrase in ('self.memory_kind.addItem("Knowledge"', 'self.memory_kind.addItem("Beliefs"',
+                       'self.memory_kind.addItem("Identity"', "def save_selected_memory(self)",
+                       "def delete_selected_memory(self)", "self.memory.update_knowledge",
+                       "self.memory.remember_belief", "self.memory.revise_identity"):
+            self.assertIn(phrase, source)
+
     def test_screen_commentary_rejects_meta_feedback_template(self):
         answer = (
             "Certainly! Here's a natural way to comment on a screen observation based on the feedback examples provided. "
