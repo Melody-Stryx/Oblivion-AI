@@ -537,12 +537,14 @@ class CodeModEngine:
             pending_failures = []
         if pending_failures:
             architecture_context += (
-                "\\n\\nPENDING AUTOMATIC MOD FAILURES (preserved source is in mods/):\\n"
+                "\\n\\nPENDING AUTOMATIC MOD FAILURES:\\n"
                 + json.dumps(pending_failures, ensure_ascii=False, indent=2)
-                + "\\nRepair the failed mod itself where possible. Its installed project path "
-                  "currently contains the restored upstream file, while mods/<path> contains "
-                  "the failed implementation. Inspect that preserved implementation and the "
-                  "diagnostic before planning the repair."
+                + "\\nFor a normal file override, mods/<path> contains the failed implementation "
+                  "and the installed project path contains the restored upstream file. A path "
+                  "beginning with .delete/ is a deletion tombstone at mods/.delete/<path>, not "
+                  "source code. For a failed deletion, inspect the restored target and its "
+                  "dependencies, then implement a safe alternative instead of treating the "
+                  "tombstone text as code."
             )
         plan = self._plan(request, model, inventory, architecture_context)
 
