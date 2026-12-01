@@ -183,15 +183,25 @@ class AnalysisThread(QThread):
 class ChatThread(QThread):
     completed = Signal(str, str)
     failed = Signal(str)
+    delta = Signal(str)
 
     def __init__(self, companion, message, route):
         super().__init__()
         self.companion, self.message, self.route = companion, message, route
+        self.cancelled = threading.Event()
+
+    def cancel(self):
+        self.cancelled.set()
 
     def run(self):
         try:
-            route, answer = self.companion.respond(self.message, self.route)
+            route, answer = self.companion.respond(
+                self.message, self.route, on_delta=self.delta.emit,
+                cancel_event=self.cancelled,
+            )
             self.completed.emit(route, answer)
+        except InterruptedError:
+            return
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -353,6 +363,9 @@ class OblivionWindow(QMainWindow):
         self.voice_enrollment_samples = []
         self.voice_profile = None
         self.current_speech_text = ""
+        self.chat_stream_started = False
+        self.chat_stream_text = ""
+        self.stream_speech_buffer = ""
         self.chat_busy = False
         self.pending_message = None
         self.chat_queue = []
@@ -1244,21 +1257,50 @@ class OblivionWindow(QMainWindow):
         self.send_button.setEnabled(True)
         self.chat_input.setEnabled(True)
         self.status.setText(f"Thinking ({route.upper()})…")
+        self.chat_stream_started = False
+        self.chat_stream_text = ""
+        self.stream_speech_buffer = ""
         self.chat_thread = ChatThread(self.companion, message, route)
+        self.chat_thread.delta.connect(self.on_chat_delta)
         self.chat_thread.completed.connect(self.on_chat_response)
         self.chat_thread.failed.connect(self.on_chat_error)
         self.chat_thread.finished.connect(self.on_chat_finished)
         self.chat_thread.start()
 
+    def on_chat_delta(self, token):
+        if not token:
+            return
+        if not self.chat_stream_started:
+            self.chat_output.append("<b>Oblivion:</b>")
+            self.chat_stream_started = True
+        self.chat_output.insertPlainText(token)
+        self.chat_stream_text += token
+        if self.speech_enabled:
+            self.stream_speech_buffer += token
+            while True:
+                match = re.search(r"(?<=[.!?])(?:\\s+|$)", self.stream_speech_buffer)
+                if not match:
+                    break
+                sentence = self.stream_speech_buffer[:match.end()].strip()
+                self.stream_speech_buffer = self.stream_speech_buffer[match.end():].lstrip()
+                if sentence:
+                    self.queue_speech(sentence)
+
     def on_chat_response(self, route, answer):
-        self.chat_output.append(f"<b>Oblivion:</b> {self._html(answer)}")
+        if not self.chat_stream_started:
+            self.chat_output.append(f"<b>Oblivion:</b> {self._html(answer)}")
         self.show_notification(answer)
         self.queue_learning("conversation", "\n".join(
             f"{turn['role']}: {turn['content']}" for turn in self.memory.recent_turns(2)
         ))
         self.status.setText(f"Here. Last response used {route.upper()} inference.")
         if self.speech_enabled:
-            self.queue_speech(answer)
+            if self.chat_stream_started:
+                if self.stream_speech_buffer.strip():
+                    self.queue_speech(self.stream_speech_buffer.strip())
+                self.stream_speech_buffer = ""
+            else:
+                self.queue_speech(answer)
 
     def show_notification(self, message):
         text = " ".join((message or "").split())
@@ -1288,6 +1330,9 @@ class OblivionWindow(QMainWindow):
         if self.chat_thread:
             self.chat_thread.deleteLater()
             self.chat_thread = None
+        self.chat_stream_started = False
+        self.chat_stream_text = ""
+        self.stream_speech_buffer = ""
         if self.voice_enabled and self.voice_listener and self.voice_listener.isRunning() and not (self.speech_thread and self.speech_thread.isRunning()):
             self.voice_listener.resume()
         if self._close_pending:
