@@ -98,6 +98,12 @@ class EmbeddedInferenceTests(unittest.TestCase):
         self.assertTrue(model.closed)
         self.assertFalse(runtime.loaded)
 
+    def test_bundled_engine_exposes_qwen35_multimodal_handler(self):
+        from llama_cpp import Llama
+        from llama_cpp.llama_multimodal import Qwen35ChatHandler
+        self.assertTrue(callable(Llama))
+        self.assertTrue(callable(Qwen35ChatHandler))
+
     def test_runtime_does_not_create_or_call_a_local_http_server(self):
         from pathlib import Path
         source = Path("src/oblivion/inference.py").read_text(encoding="utf-8").casefold()
