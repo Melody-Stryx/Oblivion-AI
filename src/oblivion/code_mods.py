@@ -50,7 +50,8 @@ def is_code_change_request(text: str) -> bool:
         r"task execution|web research|internet access|browser)\b",
         text, re.IGNORECASE,
     )
-    return bool(action and target)
+    mod_target = re.search(r"\\b(mod|mods|override|overrides)\\b", text, re.IGNORECASE)
+    return bool(action and (target or mod_target))
 
 
 def is_ui_change_request(text: str) -> bool:
@@ -607,6 +608,12 @@ class CodeModEngine:
             except OSError:
                 pass
             raise
+
+        try:
+            from oblivion.mod_health import ModHealth
+            ModHealth(self.project_root).clear_failures([path.as_posix() for path in changes])
+        except Exception:
+            pass
 
         log_path = data_directory() / "code_mod_history.json"
         try:
