@@ -263,9 +263,10 @@ class ChatConfigTests(unittest.TestCase):
 
     def test_legacy_game_interval_migrates_to_user_requested_2_5_seconds(self):
         from oblivion.app import apply_legacy_runtime_defaults
-        with patch.dict(os.environ, {"OBLIVION_GAME_INTERVAL_SECONDS": "6"}, clear=True):
-            apply_legacy_runtime_defaults()
-            self.assertEqual(os.environ["OBLIVION_GAME_INTERVAL_SECONDS"], "2.5")
+        for legacy_value in ("6", "8.0"):
+            with patch.dict(os.environ, {"OBLIVION_GAME_INTERVAL_SECONDS": legacy_value}, clear=True):
+                apply_legacy_runtime_defaults()
+                self.assertEqual(os.environ["OBLIVION_GAME_INTERVAL_SECONDS"], "2.5")
         with patch.dict(os.environ, {
             "OBLIVION_GAME_INTERVAL_SECONDS": "4.0",
             "OBLIVION_ANALYSIS_COOLDOWN_SECONDS": "3.5",
