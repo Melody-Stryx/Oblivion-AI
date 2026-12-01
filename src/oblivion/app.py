@@ -185,6 +185,7 @@ class ChatWindow(QMainWindow):
         self.worker: GenerationWorker | None = None
         self.learning_thread: QThread | None = None
         self.learning_worker: MemoryWorker | None = None
+        self._closing = False
         self.self_improvement_engine = SelfImprovementEngine()
         self.self_improvement_thread: QThread | None = None
         self.self_improvement_worker: SelfImprovementWorker | None = None
@@ -774,11 +775,13 @@ class ChatWindow(QMainWindow):
     def _memory_processing_finished(self) -> None:
         self.learning_thread = None
         self.learning_worker = None
-        self._maybe_start_self_improvement()
+        if not self._closing:
+            self._maybe_start_self_improvement()
 
     def _maybe_start_self_improvement(self) -> None:
         if (
-            not self.model.loaded
+            self._closing
+            or not self.model.loaded
             or self.thread is not None
             or self.learning_thread is not None
             or self.self_improvement_thread is not None
@@ -836,6 +839,7 @@ class ChatWindow(QMainWindow):
             self._set_status("Stopping generation…")
 
     def closeEvent(self, event) -> None:
+        self._closing = True
         self.self_improvement_timer.stop()
         self._stop()
         if self.self_improvement_thread is not None:
