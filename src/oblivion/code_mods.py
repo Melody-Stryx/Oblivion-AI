@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from oblivion.config import Settings, data_directory
+from oblivion.self_knowledge import ArchitectureMap
 
 
 _TARGET = Path("src/oblivion/app.py")
@@ -76,6 +77,10 @@ class CodeModEngine:
         self.project_root = project_root or Path(__file__).resolve().parents[2]
 
     def apply_ui_request(self, request: str, model: Any) -> dict[str, Any]:
+        architecture = ArchitectureMap(self.project_root)
+        architecture.refresh()
+        impact = architecture.impact(["app"])
+        architecture_context = architecture.context()
         source_path = self.project_root / _TARGET
         mod_path = self.project_root / "mods" / _TARGET
         if not source_path.is_file():
@@ -111,8 +116,9 @@ class CodeModEngine:
                     "Do not select methods unrelated to the requested change."
                 )},
                 {"role": "user", "content": (
-                    f"REQUEST:\n{request}\n\nAVAILABLE METHODS:\n"
-                    + "\n".join(signatures)
+                    f"REQUEST:\n{request}\n\nSELF-KNOWLEDGE:\n{architecture_context}"
+                    f"\n\nDEPENDENCY IMPACT FOR app:\n{json.dumps(impact, ensure_ascii=False)}"
+                    f"\n\nAVAILABLE METHODS:\n" + "\n".join(signatures)
                 )},
             ],
             max_tokens=250, temperature=0.0,
@@ -142,7 +148,9 @@ class CodeModEngine:
                     "Keep unrelated behaviour intact. Never emit an em dash."
                 )},
                 {"role": "user", "content": (
-                    f"REQUEST:\n{request}\n\nEXISTING METHODS (JSON):\n"
+                    f"REQUEST:\n{request}\n\nSELF-KNOWLEDGE:\n{architecture_context}"
+                    f"\n\nDEPENDENCY IMPACT FOR app:\n{json.dumps(impact, ensure_ascii=False)}"
+                    f"\n\nEXISTING METHODS (JSON):\n"
                     + json.dumps(
                         [{"name": name, "source": originals[name]} for name in names],
                         ensure_ascii=False,
@@ -252,7 +260,11 @@ class CodeModEngine:
             "request": request[:1000],
             "file": _TARGET.as_posix(),
             "methods": names,
+            "impact": impact,
             "result": "created",
         })
         log_path.write_text(json.dumps(history[-100:], ensure_ascii=False, indent=2), encoding="utf-8")
-        return {"file": _TARGET.as_posix(), "methods": names, "mod_path": mod_path}
+        return {
+            "file": _TARGET.as_posix(), "methods": names, "mod_path": mod_path,
+            "impact": impact,
+        }
