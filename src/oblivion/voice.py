@@ -185,8 +185,11 @@ class VoiceListener(QThread):
     transcript = Signal(str)
     status = Signal(str)
     failed = Signal(str)
+    speaker_sample = Signal(object)
+    speaker_rejected = Signal(float)
+    speaker_accepted = Signal(float)
 
-    def __init__(self) -> None:
+    def __init__(self, speaker_profile: dict | None = None, enrollment_mode: bool = False) -> None:
         super().__init__()
         self._stop = threading.Event()
         self._paused = threading.Event()
@@ -197,6 +200,8 @@ class VoiceListener(QThread):
         self.frame_samples = 480
         self.threshold = int(os.getenv("OBLIVION_VOICE_THRESHOLD", "450"))
         self.model_name = os.getenv("OBLIVION_WHISPER_MODEL", "base")
+        self.speaker_profile = speaker_profile
+        self.enrollment_mode = bool(enrollment_mode)
 
     def pause(self) -> None:
         self._paused.set()
@@ -231,6 +236,12 @@ class VoiceListener(QThread):
             import sounddevice as sd
             from faster_whisper import WhisperModel
 
+            verifier = None
+            if self.enrollment_mode or self.speaker_profile:
+                from oblivion.speaker import SpeakerVerifier
+                verifier = SpeakerVerifier(self.status)
+                self.status.emit("Loading local speaker recognition…")
+                _ = verifier.embed(np.zeros(self.sample_rate * 2, dtype=np.float32))
             self.status.emit(f"Loading local speech recognition ({self.model_name})…")
             model = WhisperModel(
                 self.model_name, device="cpu", compute_type="int8",
@@ -240,7 +251,8 @@ class VoiceListener(QThread):
             silence_frames = speech_frames = 0
             recording = []
             max_frames = int(12 * self.sample_rate / self.frame_samples)
-            silence_limit = int(0.72 * self.sample_rate / self.frame_samples)
+            silence_limit = int(0.38 * self.sample_rate / self.frame_samples)
+            minimum_speech_frames = int(1.5 * self.sample_rate / self.frame_samples)
 
             with sd.InputStream(
                 samplerate=self.sample_rate, channels=1, dtype="int16",
@@ -267,9 +279,23 @@ class VoiceListener(QThread):
                     if recording and (
                         silence_frames >= silence_limit or len(recording) >= max_frames
                     ):
-                        if speech_frames >= 12 and not self._paused.is_set():
+                        if speech_frames >= minimum_speech_frames and not self._paused.is_set():
                             audio = np.concatenate(recording, axis=0).reshape(-1).astype(np.float32) / 32768.0
                             try:
+                                if verifier is not None:
+                                    embedding = verifier.embed(audio)
+                                    if self.enrollment_mode:
+                                        self.speaker_sample.emit(embedding.tolist())
+                                        recording.clear()
+                                        speech_frames = silence_frames = 0
+                                        continue
+                                    accepted, score = verifier.verify_embedding(embedding, self.speaker_profile)
+                                    if not accepted:
+                                        self.speaker_rejected.emit(score)
+                                        recording.clear()
+                                        speech_frames = silence_frames = 0
+                                        continue
+                                    self.speaker_accepted.emit(score)
                                 segments, _ = model.transcribe(
                                     audio, beam_size=1, best_of=1, vad_filter=True,
                                     condition_on_previous_text=False,
