@@ -92,6 +92,27 @@ class OblivionCore:
                         CHECK(confidence >= 0.0 AND confidence <= 1.0),
                     created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS core_memories (
+                    id TEXT PRIMARY KEY,
+                    category TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    evidence TEXT NOT NULL,
+                    evidence_type TEXT NOT NULL
+                        CHECK(evidence_type IN ('explicit','inferred')),
+                    confidence REAL NOT NULL
+                        CHECK(confidence >= 0.0 AND confidence <= 1.0),
+                    source_conversation_id TEXT NOT NULL,
+                    source_message_id INTEGER NOT NULL,
+                    source_created_at TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'active'
+                        CHECK(status IN ('active','superseded','needs_review')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_core_memories_status
+                    ON core_memories(status, updated_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_core_memories_source
+                    ON core_memories(source_conversation_id, source_message_id);
                 """
             )
             now = self._now()
@@ -216,6 +237,127 @@ class OblivionCore:
                 ),
             )
         return experience_id
+
+    def remember(
+        self, *, category: str, content: str, evidence: str,
+        evidence_type: str, confidence: float, source_conversation_id: str,
+        source_message_id: int, source_created_at: str,
+        supersedes: list[str] | None = None,
+    ) -> str | None:
+        """Store a source-grounded memory and preserve any explicitly corrected record."""
+        allowed_categories = {
+            "fact", "preference", "relationship", "project", "decision",
+            "correction", "goal", "boundary", "other",
+        }
+        category = category.strip().lower()
+        content = " ".join(content.split())[:600]
+        evidence = " ".join(evidence.split())[:600]
+        if category not in allowed_categories or not content or not evidence:
+            return None
+        if evidence_type not in {"explicit", "inferred"}:
+            return None
+        confidence = max(0.0, min(1.0, float(confidence)))
+        if evidence_type == "inferred":
+            confidence = min(confidence, 0.55)
+        memory_id = str(uuid.uuid4())
+        now = self._now()
+        with self._connect() as db:
+            duplicate = db.execute(
+                """
+                SELECT id FROM core_memories
+                WHERE status='active' AND category=? AND lower(content)=lower(?)
+                LIMIT 1
+                """,
+                (category, content),
+            ).fetchone()
+            if duplicate:
+                return duplicate[0]
+            if supersedes:
+                valid_ids = [
+                    item[0] for item in db.execute(
+                        "SELECT id FROM core_memories WHERE status='active' AND id IN ({})".format(
+                            ",".join("?" for _ in supersedes)
+                        ),
+                        tuple(supersedes),
+                    ).fetchall()
+                ] if supersedes else []
+                if valid_ids:
+                    db.execute(
+                        "UPDATE core_memories SET status='superseded',updated_at=? "
+                        "WHERE id IN ({})".format(",".join("?" for _ in valid_ids)),
+                        (now, *valid_ids),
+                    )
+            db.execute(
+                """
+                INSERT INTO core_memories(
+                    id,category,content,evidence,evidence_type,confidence,
+                    source_conversation_id,source_message_id,source_created_at,
+                    status,created_at,updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,'active',?,?)
+                """,
+                (
+                    memory_id, category, content, evidence, evidence_type,
+                    confidence, source_conversation_id, int(source_message_id),
+                    source_created_at, now, now,
+                ),
+            )
+        return memory_id
+
+    def active_memories(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT id,category,content,evidence,evidence_type,confidence,
+                       source_conversation_id,source_message_id,source_created_at,
+                       status,created_at,updated_at
+                FROM core_memories WHERE status='active'
+                ORDER BY updated_at DESC LIMIT ?
+                """,
+                (max(1, min(int(limit), 500)),),
+            ).fetchall()
+        keys = (
+            "id", "category", "content", "evidence", "evidence_type", "confidence",
+            "source_conversation_id", "source_message_id", "source_created_at",
+            "status", "created_at", "updated_at",
+        )
+        return [dict(zip(keys, row)) for row in rows]
+
+    def memory_context(self, query: str, limit: int = 8) -> str:
+        """Return source-labelled memories ranked by lexical overlap with the query."""
+        import re
+
+        terms = {
+            token.lower() for token in re.findall(r"[\\w']{3,}", query)
+        }
+        if not terms:
+            return ""
+        memories = self.active_memories(limit=300)
+        ranked = []
+        for item in memories:
+            haystack = (item["category"] + " " + item["content"]).lower()
+            score = sum(1 for term in terms if term in haystack)
+            if score:
+                ranked.append((score, item))
+        ranked.sort(key=lambda pair: (pair[0], pair[1]["updated_at"]), reverse=True)
+        if not ranked:
+            return ""
+        lines = []
+        for _, item in ranked[:max(1, min(limit, 20))]:
+            lines.append(
+                f"- [{item['category']} | {item['evidence_type']} | "
+                f"confidence {item['confidence']:.2f} | source conversation "
+                f"{item['source_conversation_id']} message {item['source_message_id']} | "
+                f"{item['status']}] {item['content']} "
+                f"(evidence: {item['evidence']})"
+            )
+        return (
+            "SOURCE-AWARE LONG-TERM MEMORIES\n"
+            "These records are extracted from specific user messages. Explicit records "
+            "have direct textual evidence; inferred records are tentative and must not "
+            "be presented as facts. Newer explicit corrections take precedence. "
+            "If evidence is insufficient or memories conflict, ask rather than guess.\n"
+            + "\n".join(lines)
+        )
 
     def system_context(self) -> str:
         """Render compact, factual core state for the local model's context."""
