@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import textwrap
 from pathlib import Path
 from typing import Any
 
@@ -163,7 +164,8 @@ class CodeModEngine:
         line_offsets = []
         lines = source.splitlines(keepends=True)
         for name, code in replacement_map.items():
-            parsed = ast.parse(code)
+            code = textwrap.indent(textwrap.dedent(code.strip("\\n")), "    ") + "\\n"
+            parsed = ast.parse(textwrap.dedent(code))
             if len(parsed.body) != 1 or not isinstance(parsed.body[0], ast.FunctionDef):
                 raise ValueError(f"Replacement for {name} is not one regular method.")
             new_method = parsed.body[0]
@@ -172,6 +174,22 @@ class CodeModEngine:
                 raise ValueError(f"Replacement for {name} changed its signature.")
             if new_method.decorator_list or new_method.returns is not None:
                 raise ValueError(f"Replacement for {name} added unsupported declarations.")
+            forbidden_attributes = {
+                "unlink", "write_text", "write_bytes", "read_bytes", "rmdir",
+                "mkdir", "rename", "replace", "chmod", "chown", "symlink_to",
+                "hardlink_to", "open", "system", "popen", "kill", "terminate",
+            }
+            if any(
+                isinstance(node, ast.Attribute) and node.attr in forbidden_attributes
+                for node in ast.walk(new_method)
+            ):
+                raise ValueError(f"Replacement for {name} contains a forbidden operation.")
+            if any(
+                isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id in {"eval", "exec", "compile", "open", "__import__"}
+                for node in ast.walk(new_method)
+            ):
+                raise ValueError(f"Replacement for {name} contains a forbidden call.")
             if any(isinstance(node, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal,
                                      ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
                    for node in ast.walk(new_method) if node is not new_method):
