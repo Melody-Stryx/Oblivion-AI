@@ -43,7 +43,7 @@ def stop_legacy_model_server() -> None:
         "Stop-Process -Id $item.ProcessId -Force -ErrorAction SilentlyContinue }"
     )
     try:
-        subprocess.run(
+        result = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
              "-Command", script],
             stdin=subprocess.DEVNULL,
@@ -53,6 +53,9 @@ def stop_legacy_model_server() -> None:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             check=False,
         )
+        if result.returncode == 0:
+            retired_log = legacy_log.with_name("ollama-serve.log.retired")
+            legacy_log.replace(retired_log)
     except (OSError, subprocess.SubprocessError):
         pass
 
