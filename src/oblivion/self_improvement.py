@@ -86,9 +86,10 @@ class SelfImprovementEngine:
         evidence = item.get("evidence")
         if not math.isfinite(confidence) or confidence < self.MIN_CONFIDENCE or confidence > 1 or not finding or not request or not verify or not isinstance(evidence, list) or not evidence:
             return {"status": "rejected", "reason": "insufficient confidence or evidence"}
-        allowed = {row["path"] for row in files}
-        allowed |= {f"feedback:{row['id']}" for row in feedback}
-        allowed |= {f"mod_failure:{row['path']}" for row in failures}
+        file_index = {row["path"]: row for row in files}
+        feedback_index = {f"feedback:{row['id']}": row for row in feedback}
+        failure_index = {f"mod_failure:{row['path']}": row for row in failures}
+        allowed = set(file_index) | set(feedback_index) | set(failure_index)
         checked = []
         for entry in evidence:
             if not isinstance(entry, dict):
@@ -97,6 +98,21 @@ class SelfImprovementEngine:
             note = str(entry.get("observation", "")).strip()
             if source not in allowed or not note:
                 return {"status": "rejected", "reason": "unverifiable evidence"}
+            if source in file_index:
+                row = file_index[source]
+                grounded = " ".join(
+                    [str(row.get("summary", "")), " ".join(row.get("symbols", []))]
+                ).casefold()
+            elif source in feedback_index:
+                row = feedback_index[source]
+                grounded = " ".join(
+                    [str(row.get("lesson", "")), str(row.get("feedback_quote", ""))]
+                ).casefold()
+            else:
+                row = failure_index[source]
+                grounded = str(row.get("reason", "")).casefold()
+            if note.casefold() not in grounded:
+                return {"status": "rejected", "reason": "evidence observation is not an exact source excerpt"}
             checked.append({"source": source, "observation": note[:500]})
         return {"status": "candidate", "confidence": confidence, "finding": finding,
                 "request": request, "verification": verify, "evidence": checked}
@@ -147,7 +163,7 @@ class SelfImprovementEngine:
             "be reversible through mods/ and have a concrete test. Return JSON only: "
             '{"decision":"no_change","confidence":0,"finding":"","evidence":[],"request":"","verification":""}. '
             "For improve, cite exact project paths, feedback:<id>, or mod_failure:<path>. "
-            "Evidence entries are {source,observation}. Request is an implementation instruction.\\n\\n"
+            "Evidence observations must be exact short excerpts from the cited inventory summary/symbol, feedback lesson/quote, or mod failure reason. Entries are {source,observation}. Request is an implementation instruction.\\n\\n"
             + json.dumps(context, ensure_ascii=False, indent=2)[:16000]
         )
         try:
