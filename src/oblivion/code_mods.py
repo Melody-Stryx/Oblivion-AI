@@ -520,6 +520,7 @@ class CodeModEngine:
             )
 
         written: list[tuple[Path, bytes | None]] = []
+        temporary_paths: list[Path] = []
         settings = Settings.load()
         previous_disabled = list(settings.disabled_mods)
         try:
@@ -529,6 +530,7 @@ class CodeModEngine:
                 previous = mod_path.read_bytes() if mod_path.exists() else None
                 written.append((mod_path, previous))
                 temporary = mod_path.with_name(mod_path.name + ".oblivion-tmp")
+                temporary_paths.append(temporary)
                 temporary.write_text(content, encoding="utf-8")
                 temporary.replace(mod_path)
             changed_paths = {path.as_posix() for path in changes}
@@ -538,6 +540,8 @@ class CodeModEngine:
             if settings.disabled_mods != previous_disabled:
                 settings.save()
         except Exception:
+            for temporary in temporary_paths:
+                temporary.unlink(missing_ok=True)
             for path, previous in reversed(written):
                 if previous is None:
                     path.unlink(missing_ok=True)
