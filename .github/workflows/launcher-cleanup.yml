@@ -1,0 +1,38 @@
+name: Build one-time legacy-service cleanup launcher
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'bootstrap.py'
+      - '.github/workflows/launcher-cleanup.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-launcher:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install launcher builder
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+      - name: Build permanent launcher
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name Oblivion bootstrap.py
+      - name: Publish one-time launcher replacement
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.8
+          target_commitish: main
+          name: Oblivion permanent launcher v0.2.8
+          make_latest: false
+          body: |
+            One-time permanent launcher replacement.
+
+            This build removes Ollama startup and retires the server process left behind by older Oblivion launchers. It downloads Qwen3.5 GGUF weights directly and uses the embedded inference runtime. Future application updates continue to update runtime files only.
+          files: dist/Oblivion.exe
