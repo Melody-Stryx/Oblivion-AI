@@ -17,7 +17,6 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QForm
 from oblivion.capture import ScreenCapture
 from oblivion.companion import ChatConfig, Companion, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_CHAT_MODEL, IDENTITY
 from oblivion.memory import EncryptedMemory
-from oblivion.maintenance import SelfMaintenanceManager
 from oblivion.providers import ModelRouter, ProviderConfig, get_cloud_api_key
 import keyring
 from oblivion.resource_manager import ResourceManager
@@ -438,15 +437,8 @@ class OblivionWindow(QMainWindow):
         self.notification_toast = None
         self.update_manager = RuntimeUpdateManager(Path.cwd())
         self.update_thread = None
-        self.maintenance_manager = None
+        self.maintenance_manager = self.companion.self_maintenance if self.companion else None
         self.maintenance_thread = None
-        if self.companion:
-            self.maintenance_manager = SelfMaintenanceManager(
-                self.companion.self_modification.root,
-                self.companion.self_modification.data_root,
-                self.companion.self_modification,
-                install_root=Path.cwd(),
-            )
 
         root = QWidget()
         layout = QVBoxLayout(root)
