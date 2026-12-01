@@ -26,7 +26,7 @@ When a new user message follows an assistant response, a separate local reflecti
 
 Conversation retrieval combines SQLite FTS5/BM25 lexical search with semantic embeddings from the local FastEmbed model `BAAI/bge-small-en-v1.5`. Embeddings are generated locally, persisted per message, and reused. The embedding model is downloaded to `%LOCALAPPDATA%\\Oblivion\\embedding-models` on first semantic retrieval; if it is unavailable, memory falls back to lexical search and chat continues. Existing history is indexed incrementally in batches. Retrieved excerpts are supplied as historical context with their conversation title and timestamp.
 
-Autonomous outcome verification, independent web research, voice, screen observation, autonomous task execution, and self-modification are not implemented yet. Reflection currently depends on explicit user feedback; it does not infer success from silence or independently verify results.
+Independent web research, voice, screen observation, and autonomous external task execution are not implemented yet. Reflection currently depends on explicit user feedback; it does not infer success from silence or independently verify results. The current code-mod generator is a narrow UI-only prototype, not a general self-editing system.
 
 ## Requirements
 
@@ -55,6 +55,10 @@ pytest
 The project is being rebuilt in verified stages. The acceptance criterion for the first stage is a repeatable local chat session: load a selected model, send a message, receive streamed text, stop generation, close and reopen the app, and retain the conversation.
 
 
-## Conversational UI code mods
+## Self-knowledge and code mods
 
-Oblivion can recognise explicit UI-change requests in chat and use the active local model to generate a reversible override for `src/oblivion/app.py`. The first version edits only an allowlist of existing `ChatWindow` UI methods. It preserves method signatures and class structure, rejects selected dangerous operations, and compiles the complete candidate file before writing it under `mods/`. The upstream source remains unchanged in Git. The launcher applies the mod on the next start, and Settings → Manage mods can disable it. This is a constrained first step, not unrestricted self-modification: it does not yet edit inference, memory, storage, launcher, or other application modules, and syntax validation does not guarantee correct runtime behaviour.
+At startup, Oblivion builds a source-grounded architecture inventory from the installed Python package. It records modules, top-level classes and functions, docstring summaries, internal imports, and reverse dependencies. A capability register distinguishes implemented, partial, and not-yet-implemented features. This inventory is injected into the model's system context so Oblivion has concrete information about how its current installation is structured and what it can actually do.
+
+The dependency map supports transitive impact analysis: if a module changes, Oblivion can identify which modules depend on it and which critical subsystems are affected. Criticality is impact information, not a prohibition on editing. The intended development workflow is to inspect source and tests, trace dependencies and data contracts, plan a reversible change under `mods/`, run relevant checks, and report verified results and remaining uncertainty.
+
+The current conversational code-mod generator remains a narrow prototype. It recognises explicit UI-change requests and edits an allowlist of existing `ChatWindow` methods in `src/oblivion/app.py`, writing the override under `mods/`. It preserves method signatures and class structure, rejects selected dangerous operations, and compiles the candidate file before writing. The launcher applies the mod on the next start, and Settings → Manage mods can disable it. General multi-module editing, automated runtime regression tests, and automatic rollback after failed runtime checks are not implemented yet. Syntax validation does not guarantee correct runtime behaviour.
