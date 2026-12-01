@@ -13,7 +13,39 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from oblivion.config import Settings, data_directory
+def _data_directory() -> Path:
+    base = os.environ.get("LOCALAPPDATA")
+    root = Path(base) if base else Path.home() / ".local" / "share"
+    path = root / "Oblivion"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _settings_path() -> Path:
+    return _data_directory() / "settings.json"
+
+
+def _disabled_mods() -> list[str]:
+    try:
+        raw = json.loads(_settings_path().read_text(encoding="utf-8"))
+        values = raw.get("disabled_mods", []) if isinstance(raw, dict) else []
+        return [str(item).replace("\\\\", "/").strip("/") for item in values if isinstance(item, str)]
+    except (OSError, ValueError):
+        return []
+
+
+def _save_disabled_mods(paths: list[str]) -> None:
+    target = _settings_path()
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raw = {}
+    except (OSError, ValueError):
+        raw = {}
+    raw["disabled_mods"] = sorted(set(paths))
+    temporary = target.with_suffix(".tmp")
+    temporary.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(target)
 
 
 class ModHealth:
@@ -22,8 +54,8 @@ class ModHealth:
         self.mod_root = self.project_root / "mods"
         self.base_root = self.project_root / ".oblivion-mod-bases"
         self.new_files_root = self.base_root / ".new-files"
-        self.report_path = data_directory() / "mod_failures.json"
-        self.state_path = data_directory() / "mod_health_state.json"
+        self.report_path = _data_directory() / "mod_failures.json"
+        self.state_path = _data_directory() / "mod_health_state.json"
 
     def _entries(self) -> list[tuple[str, Path]]:
         if not self.mod_root.is_dir():
@@ -39,7 +71,7 @@ class ModHealth:
         return entries
 
     def _active_entries(self) -> list[tuple[str, Path]]:
-        disabled = set(Settings.load().disabled_mods)
+        disabled = set(_disabled_mods())
         return [(key, path) for key, path in self._entries() if key not in disabled]
 
     def _signature(self, entries: list[tuple[str, Path]]) -> str:
@@ -114,11 +146,10 @@ class ModHealth:
         elif new_marker.is_file():
             destination.unlink(missing_ok=True)
 
-        settings = Settings.load()
-        if key not in settings.disabled_mods:
-            settings.disabled_mods.append(key)
-            settings.disabled_mods.sort()
-            settings.save()
+        disabled = _disabled_mods()
+        if key not in disabled:
+            disabled.append(key)
+            _save_disabled_mods(disabled)
         self._record_failure(key, reason)
 
     def _isolated_env(
