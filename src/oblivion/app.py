@@ -27,6 +27,7 @@ from oblivion.model_manager import ModelManager
 from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
 from oblivion.self_knowledge import ArchitectureMap
+from oblivion.text_policy import OutputSanitizer
 
 
 class MessageComposer(QTextEdit):
@@ -88,14 +89,20 @@ class GenerationWorker(QObject):
                             + f"{type(exc).__name__}: {exc}"
                         ),
                     })
+            sanitizer = OutputSanitizer()
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
                 temperature=self.settings.temperature, cancel=self.cancel,
             ):
-                # Save before emitting to the UI. A crash or Stop still leaves
-                # every generated fragment in the conversation log.
-                self.store.append_message_content(self.assistant_message_id, part)
-                self.chunk.emit(part)
+                safe_part = sanitizer.feed(part)
+                if safe_part:
+                    # Enforce the prose rule before display and durable logging.
+                    self.store.append_message_content(self.assistant_message_id, safe_part)
+                    self.chunk.emit(safe_part)
+            final_part = sanitizer.finish()
+            if final_part:
+                self.store.append_message_content(self.assistant_message_id, final_part)
+                self.chunk.emit(final_part)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
@@ -238,9 +245,6 @@ class ChatWindow(QMainWindow):
         memories_button = QPushButton("Correct memories")
         memories_button.clicked.connect(self._manage_memories)
         layout.addWidget(memories_button)
-        development_button = QPushButton("Self-development experiments")
-        development_button.clicked.connect(self._manage_development)
-        layout.addWidget(development_button)
         mods_button = QPushButton("Manage mods")
         mods_button.clicked.connect(self._manage_mods)
         layout.addWidget(mods_button)
@@ -300,178 +304,6 @@ class ChatWindow(QMainWindow):
 
         save_button.clicked.connect(save_mods)
         cancel_button.clicked.connect(dialog.reject)
-        dialog.exec()
-
-    def _manage_development(self) -> None:
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Oblivion self-development")
-        dialog.setMinimumSize(760, 540)
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel(
-            "Review proposals grounded in explicit feedback. Experiments require an "
-            "implemented change, a recorded baseline, observations, and an evidence-backed "
-            "human evaluation. Oblivion does not modify its own code here."
-        ))
-        proposal_list = QListWidget()
-        layout.addWidget(proposal_list, 1)
-        details = QLabel("Select a proposal to inspect its rationale and success criteria.")
-        details.setWordWrap(True)
-        layout.addWidget(details)
-
-        def proposals():
-            return self.core.development_proposals(limit=50)
-
-        def selected():
-            item = proposal_list.currentItem()
-            if item is None:
-                return None
-            proposal_id = item.data(Qt.ItemDataRole.UserRole)
-            return next((p for p in proposals() if p["id"] == proposal_id), None)
-
-        def active_experiment(proposal_id):
-            return next(
-                (run for run in self.core.development_experiments(proposal_id, limit=20)
-                 if run["status"] == "active"),
-                None,
-            )
-
-        def refresh():
-            current_id = (
-                proposal_list.currentItem().data(Qt.ItemDataRole.UserRole)
-                if proposal_list.currentItem() else None
-            )
-            proposal_list.clear()
-            for proposal in proposals():
-                item = QListWidgetItem(
-                    f"[{proposal['status'].upper()}] {proposal['title']}"
-                )
-                item.setData(Qt.ItemDataRole.UserRole, proposal["id"])
-                proposal_list.addItem(item)
-                if proposal["id"] == current_id:
-                    proposal_list.setCurrentItem(item)
-            if proposal_list.currentItem() is None and proposal_list.count():
-                proposal_list.setCurrentRow(0)
-            show_details()
-
-        def show_details(*_args):
-            proposal = selected()
-            if proposal is None:
-                details.setText("No proposals recorded yet.")
-                return
-            runs = self.core.development_experiments(proposal["id"], limit=5)
-            run = next((entry for entry in runs if entry["status"] == "active"), None)
-            if run:
-                observations = "\n".join(
-                    f"- {entry['at']}: {entry['text']}" for entry in run["observations"]
-                ) or "No observations recorded yet."
-                run_text = (
-                    f"\n\nActive baseline: {run['baseline']}"
-                    f"\nObservations:\n{observations}"
-                )
-            elif runs:
-                latest = runs[0]
-                run_text = (
-                    f"\n\nLatest experiment: {latest['outcome']} "
-                    f"({latest['completed_at']})"
-                    f"\nEvaluation: {latest['evaluation']}"
-                    f"\nEvidence: {latest['evidence']}"
-                )
-            else:
-                run_text = "\n\nNo experiment has been run."
-            details.setText(
-                f"{proposal['title']}\nStatus: {proposal['status']}\n\n"
-                f"Rationale: {proposal['rationale']}\n\n"
-                f"Experiment: {proposal['experiment']}\n\n"
-                f"Success criteria: {proposal['success_criteria']}{run_text}"
-            )
-
-        proposal_list.currentItemChanged.connect(show_details)
-        actions = QHBoxLayout()
-        accept_button = QPushButton("Accept")
-        reject_button = QPushButton("Reject")
-        implemented_button = QPushButton("Mark implemented")
-        start_button = QPushButton("Start experiment")
-        observe_button = QPushButton("Add observation")
-        evaluate_button = QPushButton("Evaluate")
-        close_button = QPushButton("Close")
-        for button in (accept_button, reject_button, implemented_button,
-                       start_button, observe_button, evaluate_button, close_button):
-            actions.addWidget(button)
-        layout.addLayout(actions)
-
-        def change_status(status):
-            proposal = selected()
-            if proposal is None:
-                return
-            if self.core.update_development_proposal(proposal["id"], status):
-                refresh()
-
-        def start_run():
-            proposal = selected()
-            if proposal is None:
-                return
-            baseline, ok = QInputDialog.getMultiLineText(
-                dialog, "Experiment baseline",
-                "Record the current behaviour or measured baseline:",
-            )
-            if not ok:
-                return
-            if not self.core.start_development_experiment(proposal["id"], baseline):
-                QMessageBox.warning(
-                    dialog, "Cannot start experiment",
-                    "The proposal must be marked implemented and have no active experiment.",
-                )
-                return
-            refresh()
-
-        def add_observation():
-            proposal = selected()
-            run = active_experiment(proposal["id"]) if proposal else None
-            if run is None:
-                QMessageBox.information(dialog, "No active experiment", "Start an experiment first.")
-                return
-            observation, ok = QInputDialog.getMultiLineText(
-                dialog, "Record observation", "What happened during the experiment?",
-            )
-            if ok and self.core.record_experiment_observation(run["id"], observation):
-                refresh()
-
-        def evaluate():
-            proposal = selected()
-            run = active_experiment(proposal["id"]) if proposal else None
-            if run is None:
-                QMessageBox.information(dialog, "No active experiment", "There is no active experiment to evaluate.")
-                return
-            outcome, ok = QInputDialog.getItem(
-                dialog, "Experiment outcome", "Choose the observed outcome:",
-                ["success", "failure", "inconclusive"], 0, False,
-            )
-            if not ok:
-                return
-            evaluation, ok = QInputDialog.getMultiLineText(
-                dialog, "Evaluation", "Explain how the observations compare with the success criteria:",
-            )
-            if not ok:
-                return
-            evidence, ok = QInputDialog.getMultiLineText(
-                dialog, "Evidence", "Record concrete evidence supporting this evaluation:",
-            )
-            if not ok:
-                return
-            if not self.core.evaluate_development_experiment(
-                run["id"], outcome=outcome, evaluation=evaluation, evidence=evidence,
-            ):
-                QMessageBox.warning(dialog, "Evaluation not saved", "Evaluation and evidence are required.")
-            refresh()
-
-        accept_button.clicked.connect(lambda: change_status("accepted"))
-        reject_button.clicked.connect(lambda: change_status("rejected"))
-        implemented_button.clicked.connect(lambda: change_status("implemented"))
-        start_button.clicked.connect(start_run)
-        observe_button.clicked.connect(add_observation)
-        evaluate_button.clicked.connect(evaluate)
-        close_button.clicked.connect(dialog.accept)
-        refresh()
         dialog.exec()
 
     def _change_chat_name(self, parent: QWidget) -> None:
@@ -768,9 +600,9 @@ class ChatWindow(QMainWindow):
                 "understanding when warranted. Do not blindly accept corrections or defend errors. Never pretend "
                 "to remember something that is not available to you.\n\n"
                 "OUTPUT CONSTRAINTS\n"
-                "Never emit the em dash character (Unicode U+2014) in any generated text. This applies "
-                "to prose, headings, lists, dialogue, and code comments. Use commas, colons, parentheses, "
-                "or a standard hyphen instead. Treat this as a strict style rule.\n\n"
+                "Never use the em dash character (Unicode U+2014) in prose, headings, lists, or dialogue. "
+                "Use commas, colons, parentheses, or a standard hyphen instead. It is permitted inside "
+                "literal code and code examples only. The output pipeline enforces this rule.\\n\\n"
                 "THINKING AND HONESTY\n"
                 "For complex tasks, identify the real problem, break it down, consider alternatives, test "
                 "assumptions, and check that conclusions follow from evidence. Verify facts when reliable sources "
