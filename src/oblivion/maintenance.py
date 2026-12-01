@@ -39,8 +39,10 @@ class SelfMaintenanceManager:
     MIN_TEMP_AGE_SECONDS = 7 * 24 * 60 * 60
 
     def __init__(self, installation_root: Path, data_root: Path,
-                 self_modification: SelfModificationManager | None = None) -> None:
+                 self_modification: SelfModificationManager | None = None,
+                 install_root: Path | None = None) -> None:
         self.root = Path(installation_root).resolve()
+        self.install_root = Path(install_root or installation_root).resolve()
         self.data_root = Path(data_root).resolve()
         self.self_modification = self_modification or SelfModificationManager(self.root, self.data_root)
         self.report_dir = self.data_root / "self_maintenance" / "reports"
@@ -54,14 +56,23 @@ class SelfMaintenanceManager:
             parts.pop()
         return ".".join(parts)
 
-    def _source_root(self) -> Path:
-        package = self.root / "src" / "oblivion"
-        return package if package.is_dir() else self.root
+    def _package_dir(self) -> Path:
+        source_package = self.root / "src" / "oblivion"
+        installed_package = self.root / "oblivion"
+        if source_package.is_dir():
+            return source_package
+        if installed_package.is_dir():
+            return installed_package
+        return self.root
+
+    def _module_root(self) -> Path:
+        package = self._package_dir()
+        return package.parent if package.name == "oblivion" else package
 
     def _source_inventory(self) -> list[Path]:
-        source_root = self._source_root()
+        package_dir = self._package_dir()
         return sorted(
-            path for path in source_root.rglob("*.py")
+            path for path in package_dir.rglob("*.py")
             if path.is_file()
             and not any(part in SelfModificationManager.EXCLUDED_PARTS for part in path.parts)
         )
@@ -105,7 +116,9 @@ class SelfMaintenanceManager:
                     elif isinstance(node.func, ast.Attribute) and node.func.attr in {"import_module", "exec_module"}:
                         dynamic_imports = True
         # Text/config references are evidence too; do not retire a module named in a manifest or docs.
-        for path in self.root.rglob("*"):
+        text_paths = list(self._package_dir().rglob("*"))
+        text_paths.extend(path for path in self.install_root.iterdir() if path.is_file())
+        for path in text_paths:
             if not path.is_file() or path.suffix.lower() not in self.TEXT_SUFFIXES:
                 continue
             try:
@@ -122,7 +135,7 @@ class SelfMaintenanceManager:
 
     def audit_source(self) -> tuple[list[str], list[str], int]:
         files = self._source_inventory()
-        source_root = self._source_root()
+        source_root = self._module_root()
         references, dynamic_imports = self._references(files, source_root)
         orphaned: list[str] = []
         if not dynamic_imports:
@@ -150,7 +163,7 @@ class SelfMaintenanceManager:
 
     def _remove_stale_temporary_items(self, now: float) -> list[str]:
         removed: list[str] = []
-        for path in self.root.iterdir():
+        for path in self.install_root.iterdir():
             if not path.name.startswith(self.STALE_TEMP_PREFIXES):
                 continue
             try:
