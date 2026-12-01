@@ -67,6 +67,10 @@ class GenerationWorker(QObject):
             repair_followup = bool(
                 pending_mod_failures
                 and re.search(r"\b(fix|repair|restore|correct)\b", latest_user, re.IGNORECASE)
+                and re.search(
+                    r"\b(it|this|that|the mod|the failed one|the broken one)\b",
+                    latest_user, re.IGNORECASE,
+                )
             )
             if is_code_change_request(latest_user) or repair_followup:
                 try:
