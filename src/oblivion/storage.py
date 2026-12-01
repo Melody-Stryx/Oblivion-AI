@@ -102,11 +102,19 @@ class ConversationStore:
             )
         return conversation_id
 
-    def list_conversations(self) -> list[tuple[str, str]]:
+    def list_conversations(self) -> list[tuple[str, str, str]]:
+        """Return conversations newest-first with the timestamp of their last message."""
         with self._connect() as db:
             return db.execute(
-                "SELECT id,title FROM conversations ORDER BY updated_at DESC"
+                "SELECT id,title,updated_at FROM conversations ORDER BY updated_at DESC"
             ).fetchall()
+
+    def conversation_title(self, conversation_id: str) -> str | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT title FROM conversations WHERE id=?", (conversation_id,)
+            ).fetchone()
+        return row[0] if row else None
 
     def add_message(self, conversation_id: str, role: str, content: str) -> None:
         if role not in {"system", "user", "assistant"}:
@@ -134,10 +142,14 @@ class ConversationStore:
         ]
 
     def rename_conversation(self, conversation_id: str, title: str) -> None:
+        clean_title = " ".join(title.split())[:120]
+        if not clean_title:
+            raise ValueError("Conversation name cannot be empty.")
+        # Renaming must not change updated_at: it represents the last message time.
         with self._connect() as db:
             db.execute(
-                "UPDATE conversations SET title=?,updated_at=? WHERE id=?",
-                (title[:120], self._now(), conversation_id),
+                "UPDATE conversations SET title=? WHERE id=?",
+                (clean_title, conversation_id),
             )
 
     def search_messages(
