@@ -44,49 +44,56 @@ class GenerationWorker(QObject):
 
     def __init__(
         self, model: LocalModel, messages: list[dict[str, str]], settings: Settings,
-        cancel: Event, core: OblivionCore, store: ConversationStore,
-        conversation_id: str, source_message_id: int, user_text: str,
+        cancel: Event, store: ConversationStore, assistant_message_id: int,
     ):
         super().__init__()
         self.model, self.messages, self.settings, self.cancel = model, messages, settings, cancel
-        self.core, self.store = core, store
-        self.conversation_id = conversation_id
-        self.source_message_id, self.user_text = source_message_id, user_text
+        self.store, self.assistant_message_id = store, assistant_message_id
 
     def run(self) -> None:
         try:
-            reply_parts = []
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
                 temperature=self.settings.temperature, cancel=self.cancel,
             ):
-                reply_parts.append(part)
+                # Save before emitting to the UI. A crash or Stop still leaves
+                # every generated fragment in the conversation log.
+                self.store.append_message_content(self.assistant_message_id, part)
                 self.chunk.emit(part)
-
-            # Analyse the previous exchange only after answering the current message.
-            if reply_parts and not self.cancel.is_set():
-                learner = MemoryLearner()
-                try:
-                    learner.reflect_on_previous_exchange(
-                        model=self.model, core=self.core, store=self.store,
-                        conversation_id=self.conversation_id,
-                        message_id=self.source_message_id, user_text=self.user_text,
-                    )
-                except Exception:
-                    pass
-                try:
-                    learner.learn_from_message(
-                        model=self.model, core=self.core, store=self.store,
-                        conversation_id=self.conversation_id,
-                        message_id=self.source_message_id, user_text=self.user_text,
-                    )
-                except Exception:
-                    # Memory formation is optional and cannot break ordinary chat.
-                    pass
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
             self.finished.emit()
+
+
+class MemoryWorker(QObject):
+    finished = Signal()
+
+    def __init__(self, model: LocalModel, core: OblivionCore, store: ConversationStore,
+                 conversation_id: str, message_id: int, user_text: str):
+        super().__init__()
+        self.model, self.core, self.store = model, core, store
+        self.conversation_id, self.message_id, self.user_text = conversation_id, message_id, user_text
+
+    def run(self) -> None:
+        learner = MemoryLearner()
+        try:
+            learner.reflect_on_previous_exchange(
+                model=self.model, core=self.core, store=self.store,
+                conversation_id=self.conversation_id,
+                message_id=self.message_id, user_text=self.user_text,
+            )
+        except Exception:
+            pass
+        try:
+            learner.learn_from_message(
+                model=self.model, core=self.core, store=self.store,
+                conversation_id=self.conversation_id,
+                message_id=self.message_id, user_text=self.user_text,
+            )
+        except Exception:
+            pass
+        self.finished.emit()
 
 
 class ChatWindow(QMainWindow):
@@ -104,6 +111,8 @@ class ChatWindow(QMainWindow):
         self.cancel_event: Event | None = None
         self.thread: QThread | None = None
         self.worker: GenerationWorker | None = None
+        self.learning_thread: QThread | None = None
+        self.learning_worker: MemoryWorker | None = None
         self._build_ui()
         self._refresh_conversations()
         conversations = self.store.list_conversations()
