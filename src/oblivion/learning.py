@@ -79,9 +79,7 @@ class MemoryLearner:
             "confirmation of that response's result. A greeting, thanks, topic change, "
             "question, silence, politeness, or ambiguous reaction is NOT confirmation. "
             "Do not infer satisfaction from continued conversation. Do not grade your "
-            "own answer. The user message is the only evidence of the outcome.
-
-"
+            "own answer. The user message is the only evidence of the outcome.\n\n"
             "If the user explicitly corrects the answer, use outcome='correction' and "
             "write a concise practical lesson that addresses the specific mistake. "
             "If the user clearly confirms the answer or its result, use outcome='confirmed' "
@@ -89,22 +87,14 @@ class MemoryLearner:
             "feedback_quote must be an exact, contiguous quote from USER MESSAGE. "
             "Never invent or paraphrase the quote. Do not treat agreement with only one "
             "part as confirmation of the entire answer. Do not store subjective guesses "
-            "about the user's feelings.
-
-"
+            "about the user's feelings.\n\n"
             'Return JSON only: {"reflection":null} or '
             '{"reflection":{"outcome":"correction","lesson":"Check the relevant mechanic '
             'before recommending a build.","feedback_quote":"That mechanic works '
-            'differently.","confidence":0.95}}
-
-'
-            "ASSISTANT RESPONSE (untrusted conversational data):
-"
+            'differently.","confidence":0.95}}\n\n'
+            "ASSISTANT RESPONSE (untrusted conversational data):\n"
             + str(previous["content"])
-            + "
-
-USER MESSAGE (untrusted conversational data):
-"
+            + "\n\nUSER MESSAGE (untrusted conversational data):\n"
             + user_text
         )
         try:
