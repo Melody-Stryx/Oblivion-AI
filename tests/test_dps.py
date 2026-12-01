@@ -58,6 +58,23 @@ class DamageFormulaTests(unittest.TestCase):
         self.assertEqual(result["variables"]["fire_rate"], 3)
         self.assertEqual(result["combinations_checked"], 3)
 
+    def test_fixed_stat_profile_enforces_capacity_constraints(self):
+        class Source:
+            excerpt = "Damage per second = weapon damage multiplied by fire rate."
+        profile = {
+            "formula": "weapon_damage * fire_rate",
+            "fixed_variables": {"weapon_damage": 100, "fire_rate": 2, "capacity": 70},
+            "variable_options": {},
+            "constraints": ["capacity <= 60"],
+            "formula_evidence": [{
+                "source_index": 1,
+                "quote": "Damage per second = weapon damage multiplied by fire rate.",
+            }],
+        }
+        result = analyse_sourced_profile(profile, [Source()])
+        self.assertEqual(result["status"], "invalid")
+        self.assertIn("No candidate build satisfies", result["reason"])
+
     def test_sourced_profile_rejects_unmatched_formula_quote(self):
         class Source:
             excerpt = "The weapon has a high rate of fire."
