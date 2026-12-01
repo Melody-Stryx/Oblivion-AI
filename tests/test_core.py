@@ -12,9 +12,9 @@ def test_core_identity_and_self_model_persist(tmp_path):
 
     reopened = OblivionCore(path)
     assert reopened.get_state("identity")["purpose"] == "A continuing partnership."
-    assert "Local language-model inference" in reopened.get_state("self_model")[
-        "implemented_capabilities"
-    ]
+    capabilities = reopened.get_state("self_model")["implemented_capabilities"]
+    assert "Local language-model inference" in capabilities
+    assert "Automatic source-grounded memory extraction using the active local model" in capabilities
 
 
 def test_core_goals_and_experiences(tmp_path):
