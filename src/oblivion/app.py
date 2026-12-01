@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from oblivion.config import Settings
+from oblivion.core import OblivionCore
 from oblivion.inference import LocalModel, ModelNotConfiguredError
 from oblivion.memory import ConversationMemory
 from oblivion.model_manager import ModelManager
@@ -64,6 +65,7 @@ class ChatWindow(QMainWindow):
         self.resize(1100, 760)
         self.settings = Settings.load()
         self.store = ConversationStore()
+        self.core = OblivionCore(self.store.path)
         self.memory = ConversationMemory(self.store)
         self.model = LocalModel()
         self.model_manager = ModelManager()
@@ -232,7 +234,7 @@ class ChatWindow(QMainWindow):
         if row < 0:
             return
         item = self.conversation_list.item(row)
-        conversation_id = item.data(256)
+        conversation_id = item.data(Qt.ItemDataRole.UserRole)
         if not conversation_id:
             return
         self.conversation_id = conversation_id
@@ -393,6 +395,7 @@ class ChatWindow(QMainWindow):
                 "Never reveal private reasoning or internal deliberation. Never output <think> tags or their "
                 "contents; provide useful conclusions and concise explanations instead."
             )}]
+            messages.append({"role": "system", "content": self.core.system_context()})
             memory_context = self.memory.context_for(prompt, self.conversation_id)
             if memory_context:
                 messages.append({"role": "system", "content": memory_context})
