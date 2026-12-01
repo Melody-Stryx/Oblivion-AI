@@ -442,8 +442,10 @@ class OblivionWindow(QMainWindow):
         self.maintenance_thread = None
         if self.companion:
             self.maintenance_manager = SelfMaintenanceManager(
-                Path.cwd(), self.companion.self_modification.data_root,
+                self.companion.self_modification.root,
+                self.companion.self_modification.data_root,
                 self.companion.self_modification,
+                install_root=Path.cwd(),
             )
 
         root = QWidget()
