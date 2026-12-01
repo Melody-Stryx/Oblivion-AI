@@ -1,6 +1,11 @@
 name: Build permanent Oblivion launcher
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'bootstrap.py'
+      - '.github/workflows/launcher.yml'
   workflow_dispatch:
 
 permissions:
