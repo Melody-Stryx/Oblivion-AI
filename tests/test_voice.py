@@ -4,9 +4,26 @@ import unittest
 from unittest.mock import Mock, patch
 
 import oblivion.voice as voice
+from oblivion.speaker import SpeakerVerifier, SpeakerVerificationError
 
 from oblivion.voice import DEFAULT_VOICE, DEFAULT_VOICE_STYLE, available_speech_voices, voice_speed, _speech_chunks, _limit_speech_length
 
+
+class SpeakerVerificationTests(unittest.TestCase):
+    def test_profile_uses_multiple_samples_and_verifies_matching_voice(self):
+        profile = SpeakerVerifier.build_profile([[1.0, 0.0, 0.0], [0.98, 0.02, 0.0], [0.99, 0.0, 0.01]])
+        accepted, score = SpeakerVerifier.verify_embedding([1.0, 0.0, 0.0], profile)
+        self.assertTrue(accepted)
+        self.assertGreater(score, 0.99)
+        rejected, other_score = SpeakerVerifier.verify_embedding([0.0, 1.0, 0.0], profile)
+        self.assertFalse(rejected)
+        self.assertLess(other_score, profile['threshold'])
+
+    def test_profile_requires_three_samples_and_validates_dimensions(self):
+        with self.assertRaises(SpeakerVerificationError):
+            SpeakerVerifier.build_profile([[1.0, 0.0]])
+        with self.assertRaises(SpeakerVerificationError):
+            SpeakerVerifier.build_profile([[1.0, 0.0], [1.0, 0.0], [1.0]])
 
 class VoiceConfigurationTests(unittest.TestCase):
     def test_voice_choices_are_feminine_and_english(self):
