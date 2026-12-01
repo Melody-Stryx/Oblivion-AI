@@ -106,7 +106,16 @@ class ConversationStore:
         """Return conversations newest-first with the timestamp of their last message."""
         with self._connect() as db:
             return db.execute(
-                "SELECT id,title,updated_at FROM conversations ORDER BY updated_at DESC"
+                """
+                SELECT c.id,c.title,
+                       COALESCE(
+                           (SELECT MAX(m.created_at) FROM messages AS m
+                            WHERE m.conversation_id=c.id),
+                           c.created_at
+                       ) AS last_message_at
+                FROM conversations AS c
+                ORDER BY c.updated_at DESC
+                """
             ).fetchall()
 
     def conversation_title(self, conversation_id: str) -> str | None:
