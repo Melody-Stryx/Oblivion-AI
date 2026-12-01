@@ -50,6 +50,7 @@ class LocalModelRuntime:
         ) else self.model_directory / self.vision_filename
         self._model = None
         self._vision_handler = None
+        self.context_size = max(4096, int(os.getenv("OBLIVION_CHAT_CONTEXT", "8192")))
         self._lock = threading.RLock()
 
     @property
@@ -108,7 +109,7 @@ class LocalModelRuntime:
                 "Oblivion's embedded llama.cpp runtime is unavailable. Update the application runtime."
             ) from exc
 
-        context_size = int(os.getenv("OBLIVION_CHAT_CONTEXT", "8192"))
+        context_size = self.context_size
         batch_size = int(os.getenv("OBLIVION_GPU_BATCH", "128"))
         configured_layers = os.getenv("OBLIVION_GPU_LAYERS", "auto").strip().casefold()
         if configured_layers == "auto":
@@ -152,6 +153,68 @@ class LocalModelRuntime:
             f"Last error: {type(last_error).__name__}: {last_error}"
         ) from last_error
 
+    def _content_text_and_image_tokens(self, content: object) -> tuple[str, int]:
+        if isinstance(content, str):
+            return content, 0
+        if not isinstance(content, list):
+            return str(content or ""), 0
+        text_parts = []
+        image_tokens = 0
+        for item in content:
+            if not isinstance(item, dict):
+                text_parts.append(str(item))
+                continue
+            if item.get("type") == "text":
+                text_parts.append(str(item.get("text", "")))
+            elif item.get("type") in {"image_url", "input_image"}:
+                image_tokens += int(os.getenv("OBLIVION_IMAGE_MAX_TOKENS", "256"))
+        return "\\n".join(text_parts), image_tokens
+
+    def _message_token_count(self, messages: list[dict]) -> int:
+        total = 32 + 12 * len(messages)
+        for message in messages:
+            text, image_tokens = self._content_text_and_image_tokens(message.get("content", ""))
+            tokenizer = getattr(self._model, "tokenize", None)
+            if callable(tokenizer):
+                try:
+                    total += len(tokenizer(text.encode("utf-8"), add_bos=False, special=False))
+                except TypeError:
+                    total += len(tokenizer(text.encode("utf-8")))
+                except Exception:
+                    total += max(1, (len(text) + 2) // 3)
+            else:
+                total += max(1, (len(text) + 2) // 3) if text else 0
+            total += image_tokens
+        return total
+
+    def _fit_messages_to_context(self, messages: list[dict], max_tokens: int) -> tuple[list[dict], int]:
+        """Trim oldest complete conversation turns before M-RoPE reaches its hard context limit."""
+        fitted = [dict(message) for message in messages]
+        if not fitted:
+            raise ValueError("Inference needs at least one message.")
+        output_tokens = max(64, min(int(max_tokens), self.context_size // 3))
+        prompt_budget = self.context_size - output_tokens - 96
+        while self._message_token_count(fitted) > prompt_budget:
+            removable = [
+                index for index, message in enumerate(fitted)
+                if message.get("role") != "system" and index != len(fitted) - 1
+            ]
+            if not removable:
+                break
+            # Remove the oldest user/assistant pair together whenever possible.
+            first = removable[0]
+            del fitted[first]
+            if first < len(fitted) and fitted[first].get("role") == "assistant" and first != len(fitted) - 1:
+                del fitted[first]
+        prompt_tokens = self._message_token_count(fitted)
+        if prompt_tokens > prompt_budget:
+            raise RuntimeError(
+                "The current system instructions and latest message exceed Oblivion's "
+                f"{self.context_size}-token context. Reduce the prompt or increase OBLIVION_CHAT_CONTEXT."
+            )
+        output_tokens = min(output_tokens, max(64, self.context_size - prompt_tokens - 96))
+        return fitted, output_tokens
+
     def complete(
         self,
         messages: list[dict],
@@ -178,9 +241,10 @@ class LocalModelRuntime:
             if cancel_event and cancel_event.is_set():
                 raise InterruptedError("Inference was cancelled.")
             self._load()
+            request_messages, bounded_max_tokens = self._fit_messages_to_context(request_messages, max_tokens)
             options = {
                 "messages": request_messages,
-                "max_tokens": max(1, int(max_tokens)),
+                "max_tokens": bounded_max_tokens,
                 "temperature": float(temperature),
                 "stream": bool(on_delta),
             }
