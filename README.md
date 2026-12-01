@@ -23,15 +23,9 @@ This clean foundation includes a desktop chat window, a llama.cpp adapter, local
 
 ## Setup
 
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -e ".[dev]"
-python -m oblivion
-```
+Install Python 3.11 or newer, clone/download this repository, then double-click `Launch Oblivion.bat`. The launcher creates the virtual environment, installs or refreshes dependencies when `pyproject.toml` changes, and starts the application. You can also run `launch.ps1` from PowerShell.
 
-Open Settings and select a local `.gguf` model. The model remains on disk and is never copied into the application package. The initial backend uses llama.cpp through `llama-cpp-python`; CPU inference is the baseline. GPU acceleration depends on installing a compatible llama-cpp-python build for the user's hardware.
+On first launch, open Settings and select a local `.gguf` model. The model remains on disk and is never copied into the application package. The initial backend uses llama.cpp through `llama-cpp-python`; CPU inference is the baseline. GPU acceleration depends on installing a compatible llama-cpp-python build for the user's hardware.
 
 ## Data
 
