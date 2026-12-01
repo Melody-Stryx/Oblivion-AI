@@ -9,27 +9,36 @@ function Stop-WithMessage([string]$Message) {
     exit 1
 }
 
-# Prefer the Python launcher so the required version is selected explicitly.
+# Use the Python launcher when available, but don't assume Python 3.11 is installed.
+# Run version probes through cmd.exe so a missing runtime's stderr cannot abort this script.
 $PythonCommand = $null
 $PythonArgs = @()
+$VersionText = ""
 
 if (Get-Command py -ErrorAction SilentlyContinue) {
-    & py -3.11 --version *> $null
-    if ($LASTEXITCODE -eq 0) {
-        $PythonCommand = "py"
-        $PythonArgs = @("-3.11")
+    $VersionText = (& cmd.exe /d /c "py -3 --version 2>&1" | Out-String).Trim()
+    if ($VersionText -match "Python 3\.(\d+)") {
+        $MinorVersion = [int]$Matches[1]
+        if ($MinorVersion -ge 11) {
+            $PythonCommand = "py"
+            $PythonArgs = @("-3")
+        }
     }
 }
 
 if (-not $PythonCommand -and (Get-Command python -ErrorAction SilentlyContinue)) {
-    $VersionText = & python --version 2>&1
-    if ($VersionText -match "Python 3\.(1[1-9]|[2-9][0-9])") {
-        $PythonCommand = "python"
+    $VersionText = (& cmd.exe /d /c "python --version 2>&1" | Out-String).Trim()
+    if ($VersionText -match "Python 3\.(\d+)") {
+        $MinorVersion = [int]$Matches[1]
+        if ($MinorVersion -ge 11) {
+            $PythonCommand = "python"
+            $PythonArgs = @()
+        }
     }
 }
 
 if (-not $PythonCommand) {
-    Stop-WithMessage "Python 3.11 or newer was not found. Install it from https://www.python.org/downloads/ and enable the Python launcher."
+    Stop-WithMessage "Python 3.11 or newer was not found. Install it from https://www.python.org/downloads/ and try again."
 }
 
 $VenvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
