@@ -39,9 +39,10 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Persistent conversation history",
             "Local lexical and semantic retrieval of previous conversations",
             "Local GGUF model selection and management",
+            "Automatic source-grounded memory extraction using the active local model",
         ],
         "not_yet_implemented": [
-            "Automatic fact extraction into structured memories",
+            "Reflective evaluation of outcomes and autonomous self-improvement",
             "Independent background research",
             "Screen and application awareness",
             "Voice interaction",
@@ -120,6 +121,29 @@ class OblivionCore:
                 db.execute(
                     "INSERT OR IGNORE INTO core_state(key,value,updated_at) VALUES(?,?,?)",
                     (key, json.dumps(value, ensure_ascii=False), now),
+                )
+            # Add newly implemented capabilities without overwriting user-edited identity.
+            row = db.execute(
+                "SELECT value FROM core_state WHERE key='self_model'"
+            ).fetchone()
+            if row:
+                current = json.loads(row[0])
+                implemented = current.setdefault("implemented_capabilities", [])
+                not_yet = current.setdefault("not_yet_implemented", [])
+                capability = (
+                    "Automatic source-grounded memory extraction using the active local model"
+                )
+                if capability not in implemented:
+                    implemented.append(capability)
+                old_capability = "Automatic fact extraction into structured memories"
+                if old_capability in not_yet:
+                    not_yet.remove(old_capability)
+                new_pending = "Reflective evaluation of outcomes and autonomous self-improvement"
+                if new_pending not in not_yet:
+                    not_yet.append(new_pending)
+                db.execute(
+                    "UPDATE core_state SET value=?,updated_at=? WHERE key='self_model'",
+                    (json.dumps(current, ensure_ascii=False), now),
                 )
 
     def _connect(self) -> sqlite3.Connection:
