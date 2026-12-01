@@ -183,12 +183,12 @@ function Apply-OblivionMods {
     }
 
     $DisabledMods = @()
-    $SettingsPath = Join-Path $env:LOCALAPPDATA "Oblivion\\settings.json"
+    $SettingsPath = Join-Path $env:LOCALAPPDATA "Oblivion\settings.json"
     if (Test-Path -LiteralPath $SettingsPath) {
         try {
             $SavedSettings = Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json
             if ($null -ne $SavedSettings.disabled_mods) {
-                $DisabledMods = @($SavedSettings.disabled_mods | ForEach-Object { ([string]$_).Replace("\\", "/").Trim("/") })
+                $DisabledMods = @($SavedSettings.disabled_mods | ForEach-Object { ([string]$_).Replace("\", "/").Trim("/") })
             }
         }
         catch {
@@ -200,7 +200,7 @@ function Apply-OblivionMods {
     $Disabled = 0
     foreach ($ModFile in Get-ChildItem -LiteralPath $ModRoot -File -Recurse -Force) {
         $RelativePath = $ModFile.FullName.Substring($ModRoot.Length).TrimStart([char[]]"\\/")
-        $RelativeKey = $RelativePath.Replace("\\", "/")
+        $RelativeKey = $RelativePath.Replace("\", "/")
         $DestinationPath = Join-Path $PSScriptRoot $RelativePath
         $DestinationDirectory = Split-Path -Parent $DestinationPath
         New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
