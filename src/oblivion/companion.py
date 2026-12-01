@@ -235,7 +235,11 @@ class Companion:
         source_root = module_path.parents[2]
         if not (source_root / "pyproject.toml").is_file():
             source_root = module_path.parents[1]
-        self.self_modification = SelfModificationManager(source_root, memory.directory)
+        data_root = getattr(memory, "directory", None)
+        if not isinstance(data_root, (str, os.PathLike)):
+            import tempfile
+            data_root = Path(tempfile.gettempdir()) / "oblivion-self-modification"
+        self.self_modification = SelfModificationManager(source_root, Path(data_root))
         self.pending_research_queries: list[str] = []
 
     def inspect_self(self, relative_path: str):
