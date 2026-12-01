@@ -268,7 +268,7 @@ class ChatConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             env_path = Path(directory) / ".env"
             env_path.write_text(
-                "OBLIVION_CHAT_CONTEXT=4096\\nOBLIVION_USER_NAME=Melody\\n",
+                "OBLIVION_CHAT_CONTEXT=4096\nOBLIVION_USER_NAME=Melody\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"OBLIVION_CHAT_CONTEXT": "4096"}, clear=True):
