@@ -62,7 +62,7 @@ function Update-Oblivion {
             }
         }
 
-        $ExcludedDirectories = @(".git", ".venv", "venv", "models", "__pycache__", ".pytest_cache", "build", "dist", ".oblivion-local-overrides")
+        $ExcludedDirectories = @(".git", ".venv", "venv", "models", "mods", "__pycache__", ".pytest_cache", "build", "dist", ".oblivion-local-overrides")
         $PreservedCount = 0
         foreach ($File in Get-ChildItem -LiteralPath $SourceRoot.FullName -File -Recurse -Force) {
             $RelativePath = $File.FullName.Substring($SourceRoot.FullName.Length).TrimStart([char[]]"\/")
@@ -146,7 +146,42 @@ function Update-Oblivion {
         Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+function Apply-OblivionMods {
+    $ModRoot = Join-Path $PSScriptRoot "mods"
+    $LegacyOverrideRoot = Join-Path $PSScriptRoot ".oblivion-local-overrides"
+
+    # Migrate files protected by older updater versions into the permanent mod overlay.
+    if (Test-Path -LiteralPath $LegacyOverrideRoot) {
+        foreach ($LegacyFile in Get-ChildItem -LiteralPath $LegacyOverrideRoot -File -Recurse -Force) {
+            $RelativePath = $LegacyFile.FullName.Substring($LegacyOverrideRoot.Length).TrimStart([char[]]"\\/")
+            $ModPath = Join-Path $ModRoot $RelativePath
+            $ModDirectory = Split-Path -Parent $ModPath
+            New-Item -ItemType Directory -Force -Path $ModDirectory | Out-Null
+            Copy-Item -LiteralPath $LegacyFile.FullName -Destination $ModPath -Force
+        }
+        Remove-Item -LiteralPath $LegacyOverrideRoot -Recurse -Force
+        Write-Host "Migrated protected local changes into the mods folder."
+    }
+
+    if (-not (Test-Path -LiteralPath $ModRoot)) {
+        New-Item -ItemType Directory -Force -Path $ModRoot | Out-Null
+        return
+    }
+
+    $Applied = 0
+    foreach ($ModFile in Get-ChildItem -LiteralPath $ModRoot -File -Recurse -Force) {
+        $RelativePath = $ModFile.FullName.Substring($ModRoot.Length).TrimStart([char[]]"\\/")
+        $DestinationPath = Join-Path $PSScriptRoot $RelativePath
+        $DestinationDirectory = Split-Path -Parent $DestinationPath
+        New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
+        Copy-Item -LiteralPath $ModFile.FullName -Destination $DestinationPath -Force
+        $Applied++
+    }
+    Write-Host "Applied $Applied local mod override(s) from the mods folder."
+}
+
 Update-Oblivion
+Apply-OblivionMods
 
 # The pinned CUDA wheel is built for CPython 3.11 on Windows x64.
 $PythonCommand = $null
