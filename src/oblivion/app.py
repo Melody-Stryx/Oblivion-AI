@@ -517,6 +517,13 @@ class OblivionWindow(QMainWindow):
         self.voice_profile_status.setWordWrap(True)
         self.voice_profile_status.setObjectName("mutedLabel")
         voice_layout.addWidget(self.voice_profile_status)
+        voice_privacy_hint = QLabel(
+            "First enrolment downloads an 84 MB speaker model. Voice samples stay in memory and are discarded; "
+            "only your encrypted voiceprint is stored locally."
+        )
+        voice_privacy_hint.setWordWrap(True)
+        voice_privacy_hint.setObjectName("mutedLabel")
+        voice_layout.addWidget(voice_privacy_hint)
         enrollment_row = QHBoxLayout()
         self.enroll_voice_button = QPushButton("Learn my voice")
         self.enroll_voice_button.clicked.connect(self.start_voice_enrollment)
