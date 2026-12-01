@@ -67,3 +67,25 @@ def test_deleted_conversation_disappears_from_memory_search(tmp_path):
 
     store.delete_conversation(old_id)
     assert store.search_messages("hippocampus") == []
+
+
+
+def test_semantic_failure_falls_back_to_lexical_and_disables_retry(tmp_path):
+    from oblivion.semantic_memory import SemanticIndex
+
+    class UnavailableEmbedder:
+        def embed(self, texts):
+            raise RuntimeError("Embedding model unavailable.")
+
+    store = ConversationStore(tmp_path / "fallback.sqlite3")
+    old_id = store.create_conversation("Local inference")
+    current_id = store.create_conversation("Current")
+    store.add_message(old_id, "user", "We selected local inference for privacy.")
+
+    semantic = SemanticIndex(store.path, embedder=UnavailableEmbedder())
+    memory = ConversationMemory(store, semantic_index=semantic)
+    context = memory.context_for("What did we choose for local inference?", current_id)
+
+    assert "Local inference" in context
+    assert memory.last_retrieval_mode == "lexical"
+    assert memory.semantic is None
