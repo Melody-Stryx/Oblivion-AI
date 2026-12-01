@@ -174,7 +174,7 @@ class ChatWindow(QMainWindow):
             who = self.settings.username if message["role"] == "user" else "Oblivion"
             timestamp = escape(self._format_timestamp(message.get("created_at")))
             safe_name = escape(who)
-            safe = escape(message["content"]).replace("\n", "<br>")
+            safe = escape(message["content"].lstrip()).replace("\n", "<br>")
             blocks.append(
                 f"<div style='margin:0 0 10px 0'><b>[{timestamp}] {safe_name}</b><br>{safe}</div>"
             )
@@ -254,6 +254,8 @@ class ChatWindow(QMainWindow):
             self.transcript.insertHtml(
                 f"<div style='margin:0 0 10px 0'><b>[{timestamp}] Oblivion</b><br>"
             )
+            self._current_reply = ""
+            self._reply_started = False
             self.cancel_event = Event()
             self.thread = QThread()
             self.worker = GenerationWorker(self.model, messages, self.settings, self.cancel_event)
@@ -272,6 +274,11 @@ class ChatWindow(QMainWindow):
             QMessageBox.warning(self, "Cannot send message", str(exc))
 
     def _append_chunk(self, text: str) -> None:
+        if not self._reply_started:
+            text = text.lstrip()
+            if not text:
+                return
+            self._reply_started = True
         cursor = self.transcript.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
         cursor.insertText(text)
@@ -285,8 +292,9 @@ class ChatWindow(QMainWindow):
         self._set_status(f"Generation failed: {error}")
 
     def _generation_finished(self) -> None:
-        reply = getattr(self, "_current_reply", "")
+        reply = getattr(self, "_current_reply", "").strip()
         self._current_reply = ""
+        self._reply_started = False
         if reply:
             self.store.add_message(self.conversation_id, "assistant", reply)
         self.thread = None
