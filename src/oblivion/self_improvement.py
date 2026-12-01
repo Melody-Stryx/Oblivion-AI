@@ -84,7 +84,7 @@ class SelfImprovementEngine:
         request = str(item.get("request", "")).strip()[:3000]
         verify = str(item.get("verification", "")).strip()[:1000]
         evidence = item.get("evidence")
-        if not math.isfinite(confidence) or confidence < self.MIN_CONFIDENCE or confidence > 1 or not finding or not request or not verify or not isinstance(evidence, list) or not evidence:
+        if not math.isfinite(confidence) or confidence < self.MIN_CONFIDENCE or confidence > 1 or not finding or not request or not verify or not isinstance(evidence, list) or not evidence or len(evidence) > 8:
             return {"status": "rejected", "reason": "insufficient confidence or evidence"}
         file_index = {row["path"]: row for row in files}
         feedback_index = {f"feedback:{row['id']}": row for row in feedback}
