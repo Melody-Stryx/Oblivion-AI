@@ -93,30 +93,42 @@ class LocalModelRuntime:
                 "Oblivion's embedded llama.cpp runtime is unavailable. Update the application runtime."
             ) from exc
 
-        handler = Qwen35ChatHandler(
-            mmproj_path=str(self.vision_path),
-            use_gpu=True,
-            image_max_tokens=int(os.getenv("OBLIVION_IMAGE_MAX_TOKENS", "256")),
-            enable_thinking=False,
-            verbose=False,
-        )
-        try:
-            model = Llama(
-                model_path=str(self.model_path),
-                chat_handler=handler,
-                n_ctx=int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096")),
-                n_batch=int(os.getenv("OBLIVION_GPU_BATCH", "128")),
-                n_gpu_layers=os.getenv("OBLIVION_GPU_LAYERS", "auto"),
-                n_threads=max(2, (os.cpu_count() or 4) - 2),
+        context_size = int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096"))
+        batch_size = int(os.getenv("OBLIVION_GPU_BATCH", "128"))
+        configured_layers = os.getenv("OBLIVION_GPU_LAYERS", "auto")
+        last_error = None
+        for gpu_layers, projector_gpu in ((configured_layers, True), (0, False)):
+            handler = Qwen35ChatHandler(
+                mmproj_path=str(self.vision_path),
+                use_gpu=projector_gpu,
+                image_max_tokens=int(os.getenv("OBLIVION_IMAGE_MAX_TOKENS", "256")),
+                enable_thinking=False,
                 verbose=False,
             )
-        except Exception:
-            close = getattr(handler, "close", None)
-            if callable(close):
-                close()
-            raise
-        self._vision_handler = handler
-        self._model = model
+            try:
+                model = Llama(
+                    model_path=str(self.model_path),
+                    chat_handler=handler,
+                    n_ctx=context_size,
+                    n_batch=batch_size,
+                    n_gpu_layers=gpu_layers,
+                    n_threads=max(2, (os.cpu_count() or 4) - 2),
+                    verbose=False,
+                )
+                self._vision_handler = handler
+                self._model = model
+                return
+            except Exception as exc:
+                last_error = exc
+                close = getattr(handler, "close", None)
+                if callable(close):
+                    close()
+                if gpu_layers == 0:
+                    break
+        raise RuntimeError(
+            "Oblivion could not load the embedded model using GPU or CPU inference. "
+            f"Last error: {type(last_error).__name__}: {last_error}"
+        ) from last_error
 
     def complete(
         self,
