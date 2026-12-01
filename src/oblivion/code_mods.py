@@ -530,6 +530,20 @@ class CodeModEngine:
     def apply_request(self, request: str, model: Any) -> dict[str, Any]:
         inventory = self._project_inventory()
         architecture_context, _ = self._architecture_context([])
+        try:
+            from oblivion.mod_health import ModHealth
+            pending_failures = ModHealth(self.project_root).pending_failures()
+        except Exception:
+            pending_failures = []
+        if pending_failures:
+            architecture_context += (
+                "\\n\\nPENDING AUTOMATIC MOD FAILURES (preserved source is in mods/):\\n"
+                + json.dumps(pending_failures, ensure_ascii=False, indent=2)
+                + "\\nRepair the failed mod itself where possible. Its installed project path "
+                  "currently contains the restored upstream file, while mods/<path> contains "
+                  "the failed implementation. Inspect that preserved implementation and the "
+                  "diagnostic before planning the repair."
+            )
         plan = self._plan(request, model, inventory, architecture_context)
 
         paths = [Path(entry["path"]) for entry in plan]
