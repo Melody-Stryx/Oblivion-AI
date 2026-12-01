@@ -459,6 +459,15 @@ $ModelsPath = Join-Path $PSScriptRoot "models"
 New-Item -ItemType Directory -Force -Path $ModelsPath | Out-Null
 # Model discovery and downloads are handled inside the Local Model Library.
 
+# Validate enabled mods after dependencies are installed. Failed individual
+# overrides are disabled and their clean upstream files are restored. The mod
+# sources remain available for Oblivion to inspect and repair.
+Write-Host "Checking local mods..."
+& $VenvPython -m oblivion.mod_health
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "The mod health check could not complete. Continuing with the current installation." -ForegroundColor Yellow
+}
+
 Write-Host "Starting Oblivion..."
 & $VenvPython -m oblivion
 $AppExitCode = $LASTEXITCODE
