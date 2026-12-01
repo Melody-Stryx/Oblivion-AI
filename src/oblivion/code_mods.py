@@ -88,10 +88,12 @@ class CodeModEngine:
             raise ValueError(f"Refusing unsafe project path: {value!r}")
         if any(part.lower() in _RESERVED_DIRS for part in pure.parts):
             raise ValueError(f"Refusing to edit a protected runtime directory: {value}")
-        if pure.parts[0].startswith(".oblivion-") or pure.parts[0].lower() in {
-            ".env", ".env.local", ".env.production", ".env.development",
-            "secrets", "credentials", "id_rsa", "id_ed25519",
-        } or Path(pure.parts[-1]).suffix.lower() in _PROTECTED_SUFFIXES:
+        first_name = pure.parts[0].lower()
+        if (first_name.startswith(".oblivion-")
+                or first_name == ".env"
+                or (first_name.startswith(".env.") and first_name != ".env.example")
+                or first_name in {"secrets", "credentials", "id_rsa", "id_ed25519"}
+                or Path(pure.parts[-1]).suffix.lower() in _PROTECTED_SUFFIXES):
             raise ValueError(f"Refusing to edit local runtime or secret material: {value}")
         relative = Path(*pure.parts)
         destination = self.project_root / relative
@@ -119,10 +121,11 @@ class CodeModEngine:
                 continue
             if relative.parts[0].startswith(".oblivion-"):
                 continue
-            if relative.parts[0].lower() in {
-                ".env", ".env.local", ".env.production", ".env.development",
-                "secrets", "credentials", "id_rsa", "id_ed25519",
-            } or path.suffix.lower() in _PROTECTED_SUFFIXES:
+            first_name = relative.parts[0].lower()
+            if (first_name == ".env"
+                    or (first_name.startswith(".env.") and first_name != ".env.example")
+                    or first_name in {"secrets", "credentials", "id_rsa", "id_ed25519"}
+                    or path.suffix.lower() in _PROTECTED_SUFFIXES):
                 continue
             if path.stat().st_size > _MAX_SOURCE_BYTES:
                 continue
