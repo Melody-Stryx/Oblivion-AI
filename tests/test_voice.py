@@ -15,6 +15,7 @@ class SpeakerVerificationTests(unittest.TestCase):
         accepted, score = SpeakerVerifier.verify_embedding([1.0, 0.0, 0.0], profile)
         self.assertTrue(accepted)
         self.assertGreater(score, 0.99)
+        self.assertTrue(SpeakerVerifier.validate_profile(profile))
         rejected, other_score = SpeakerVerifier.verify_embedding([0.0, 1.0, 0.0], profile)
         self.assertFalse(rejected)
         self.assertLess(other_score, profile['threshold'])
