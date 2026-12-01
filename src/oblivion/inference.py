@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import base64
+import os
+import shutil
+import threading
+from pathlib import Path
+from typing import Callable
+
+
+MODEL_REPOSITORY = "gguf/Qwen3.5-9B-GGUF"
+MODEL_FILENAME = "qwen3.5-9b-Q4_K_M.gguf"
+VISION_FILENAME = "mmproj-qwen3.5-9b-F16.gguf"
+
+
+class LocalModelRuntime:
+    """In-process GGUF inference. No HTTP endpoint or model server is created."""
+
+    def __init__(
+        self,
+        model_path: str | Path | None = None,
+        vision_path: str | Path | None = None,
+        model_directory: str | Path | None = None,
+    ) -> None:
+        root = Path(model_directory or os.getenv(
+            "OBLIVION_MODEL_DIRECTORY",
+            Path(os.getenv("LOCALAPPDATA") or Path.home()) / "Oblivion" / "models" / "qwen3.5-9b",
+        )).expanduser()
+        self.model_directory = root.resolve()
+        self.model_path = Path(model_path or os.getenv("OBLIVION_MODEL_PATH", "")).expanduser() if (
+            model_path or os.getenv("OBLIVION_MODEL_PATH")
+        ) else self.model_directory / MODEL_FILENAME
+        self.vision_path = Path(vision_path or os.getenv("OBLIVION_MMPROJ_PATH", "")).expanduser() if (
+            vision_path or os.getenv("OBLIVION_MMPROJ_PATH")
+        ) else self.model_directory / VISION_FILENAME
+        self._model = None
+        self._vision_handler = None
+        self._lock = threading.RLock()
+
+    @property
+    def loaded(self) -> bool:
+        return self._model is not None
+
+    def _download_model_files(self) -> None:
+        if self.model_path.is_file() and self.vision_path.is_file():
+            return
+        try:
+            from huggingface_hub import hf_hub_download
+            from huggingface_hub.utils import disable_progress_bars
+        except ImportError as exc:
+            raise RuntimeError(
+                "The local model downloader is missing. Update Oblivion's runtime first."
+            ) from exc
+
+        self.model_directory.mkdir(parents=True, exist_ok=True)
+        free_bytes = shutil.disk_usage(self.model_directory).free
+        required_bytes = int(7.5 * 1024 ** 3)
+        if free_bytes < required_bytes:
+            raise RuntimeError(
+                "Oblivion needs approximately 7.5 GiB of free space to download "
+                "her local language model and vision projector."
+            )
+        disable_progress_bars()
+        if not self.model_path.is_file():
+            self.model_path = Path(hf_hub_download(
+                repo_id=MODEL_REPOSITORY,
+                filename=MODEL_FILENAME,
+                local_dir=str(self.model_directory),
+            ))
+        if not self.vision_path.is_file():
+            self.vision_path = Path(hf_hub_download(
+                repo_id=MODEL_REPOSITORY,
+                filename=VISION_FILENAME,
+                local_dir=str(self.model_directory),
+            ))
+
+    def _load(self) -> None:
+        if self._model is not None:
+            return
+        self._download_model_files()
+        if not self.model_path.is_file() or not self.vision_path.is_file():
+            raise RuntimeError("The local language model or its vision projector is missing.")
+        try:
+            from llama_cpp import Llama
+            from llama_cpp.llama_multimodal import Qwen35ChatHandler
+        except ImportError as exc:
+            raise RuntimeError(
+                "Oblivion's embedded llama.cpp runtime is unavailable. Update the application runtime."
+            ) from exc
+
+        handler = Qwen35ChatHandler(
+            mmproj_path=str(self.vision_path),
+            use_gpu=True,
+            image_max_tokens=int(os.getenv("OBLIVION_IMAGE_MAX_TOKENS", "256")),
+            enable_thinking=False,
+            verbose=False,
+        )
+        try:
+            model = Llama(
+                model_path=str(self.model_path),
+                chat_handler=handler,
+                n_ctx=int(os.getenv("OBLIVION_CHAT_CONTEXT", "4096")),
+                n_batch=int(os.getenv("OBLIVION_GPU_BATCH", "128")),
+                n_gpu_layers=os.getenv("OBLIVION_GPU_LAYERS", "auto"),
+                n_threads=max(2, (os.cpu_count() or 4) - 2),
+                verbose=False,
+            )
+        except Exception:
+            close = getattr(handler, "close", None)
+            if callable(close):
+                close()
+            raise
+        self._vision_handler = handler
+        self._model = model
+
+    def complete(
+        self,
+        messages: list[dict],
+        *,
+        max_tokens: int = 512,
+        temperature: float = 0.7,
+        json_mode: bool = False,
+        image_bytes: bytes | None = None,
+        on_delta: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> str:
+        request_messages = list(messages)
+        if image_bytes is not None:
+            encoded = base64.b64encode(image_bytes).decode("ascii")
+            last = dict(request_messages[-1])
+            text = str(last.get("content", ""))
+            last["content"] = [
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}},
+                {"type": "text", "text": text},
+            ]
+            request_messages[-1] = last
+
+        with self._lock:
+            if cancel_event and cancel_event.is_set():
+                raise InterruptedError("Inference was cancelled.")
+            self._load()
+            options = {
+                "messages": request_messages,
+                "max_tokens": max(1, int(max_tokens)),
+                "temperature": float(temperature),
+                "stream": bool(on_delta),
+            }
+            if json_mode:
+                options["response_format"] = {"type": "json_object"}
+            result = self._model.create_chat_completion(**options)
+            if not on_delta:
+                return str(result["choices"][0]["message"].get("content", "")).strip()
+
+            parts: list[str] = []
+            try:
+                for event in result:
+                    if cancel_event and cancel_event.is_set():
+                        raise InterruptedError("Inference was cancelled.")
+                    choices = event.get("choices", [])
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta", {})
+                    token = delta.get("content", "")
+                    if token:
+                        token = str(token)
+                        parts.append(token)
+                        on_delta(token)
+            finally:
+                close = getattr(result, "close", None)
+                if callable(close):
+                    close()
+            return "".join(parts).strip()
+
+    def close(self) -> None:
+        with self._lock:
+            model, handler = self._model, self._vision_handler
+            self._model = None
+            self._vision_handler = None
+            if model is not None:
+                close = getattr(model, "close", None)
+                if callable(close):
+                    close()
+            if handler is not None:
+                close = getattr(handler, "close", None)
+                if callable(close):
+                    close()
