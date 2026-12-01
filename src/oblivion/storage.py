@@ -1,4 +1,4 @@
-"""SQLite-backed conversation persistence."""
+""""SQLite-backed conversation persistence."""
 
 from __future__ import annotations
 
@@ -77,10 +77,13 @@ class ConversationStore:
     def messages(self, conversation_id: str) -> list[dict[str, str]]:
         with self._connect() as db:
             rows = db.execute(
-                "SELECT role,content FROM messages WHERE conversation_id=? ORDER BY id",
+                "SELECT role,content,created_at FROM messages WHERE conversation_id=? ORDER BY id",
                 (conversation_id,),
             ).fetchall()
-        return [{"role": role, "content": content} for role, content in rows]
+        return [
+            {"role": role, "content": content, "created_at": created_at}
+            for role, content, created_at in rows
+        ]
 
     def rename_conversation(self, conversation_id: str, title: str) -> None:
         with self._connect() as db:
