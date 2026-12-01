@@ -188,6 +188,9 @@ class OblivionCore:
                 if proposal_capability not in implemented:
                     implemented.append(proposal_capability)
                 new_pending = "Autonomous implementation and empirical evaluation of improvements; independent outcome verification"
+                old_pending = "Autonomous self-improvement and independent outcome verification"
+                if old_pending in not_yet:
+                    not_yet.remove(old_pending)
                 if new_pending not in not_yet:
                     not_yet.append(new_pending)
                 old_pending = "Reflective evaluation of outcomes and autonomous self-improvement"
