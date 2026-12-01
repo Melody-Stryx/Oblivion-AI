@@ -239,22 +239,24 @@ class Companion:
             f"- Expressiveness: {traits['verbosity']}/100. Higher means more elaboration; lower means concise answers."
         )
 
-    def _knowledge_context(self) -> str:
-        items = self.memory.learned_knowledge(16)
-        beliefs = self.memory.learned_beliefs(limit=30)
+    def _knowledge_context(self, active_context: str = "") -> str:
+        items = self.memory.relevant_knowledge(active_context, 12)
+        beliefs = self.memory.relevant_beliefs(active_context, 20)
         sections = []
         if items:
-            sections.append("\n".join(
-                f"- [{item['category']}; confidence {item['confidence']:.2f}; source: {item['source']}] {item['content']}"
+            sections.append("RELEVANT LONG-TERM KNOWLEDGE (ranked against the active context):\n" + "\n".join(
+                f"- [{item['category']}; confidence {item['confidence']:.2f}; provenance: {item['source']}; last updated: {item['updated_at']}] {item['content']}"
                 for item in items
             ))
         if beliefs:
-            sections.append("REVISABLE UNDERSTANDING (domain / subject / relation / value / confidence / status / evidence):\n" + "\n".join(
+            sections.append("RELEVANT REVISABLE UNDERSTANDING (domain / subject / relation / value / confidence / status / provenance / evidence):\n" + "\n".join(
                 f"- {item['domain']} / {item['subject']} / {item['relation']} = {item['value']} "
-                f"[{item['confidence']:.2f}; {item['status']}; {item['source']}] Evidence: {item['evidence']}"
+                f"[{item['confidence']:.2f}; {item['status']}; {item['source']}; updated {item['updated_at']}] "
+                f"Evidence: {item['evidence']}"
+                + (f" Previous revisions retained: {len(item.get('history', []))}." if item.get("history") else "")
                 for item in beliefs
             ))
-        return "\n\n".join(sections) if sections else "No extracted long-term knowledge or structured beliefs yet."
+        return "\n\n".join(sections) if sections else "No long-term memory is sufficiently relevant to the active context. Do not fill the gap with unrelated memories."
 
     def respond(self, user_text: str, route: str = "local", *, screen_observation: str | None = None) -> tuple[str, str]:
         text = user_text.strip()
@@ -265,17 +267,35 @@ class Companion:
             "\n\nCONTEXTUAL REASONING AND CORRECTION (high priority):\n"
             "Interpret the user's latest message in relation to the actual preceding exchange, not in isolation. "
             "Resolve pronouns, ownership, references and implied corrections from that context. "
-            "If the user says your interpretation is wrong, explicitly rejects it, or supplies a replacement explanation, "
-            "discard the rejected interpretation immediately. Treat the user's correction as the best available evidence "
-            "about their intended meaning. Do not defend, repeat, soften, or repackage the rejected guess. "
-            "Acknowledge the specific mistake briefly, update your understanding, and continue from the corrected context. "
+            "Classify what kind of correction is being made before updating your understanding. "
+            "For the user's own intent, identity, preferences, ownership, personal context, or what they are visibly doing, "
+            "their explicit correction is primary evidence; replace the mistaken interpretation immediately. "
+            "For external factual claims, game mechanics, or technical explanations, treat the correction as important evidence "
+            "but verify it independently when reliable sources or direct tests are available. Do not blindly accept or reject it. "
+            "Preserve the previous claim, the new evidence, and why the conclusion changed. "
+            "Do not defend, repeat, soften, or repackage a rejected interpretation. Acknowledge the specific mistake briefly "
+            "and continue from the corrected context. "
             "Do not ask the user to explain information they have already supplied. If the correction is clear, act as though "
             "it is clear. If it is genuinely ambiguous, ask one precise question rather than inventing another interpretation. "
             "Before replying, check: what did the user actually say, what does it refer to in the preceding exchange, "
             "what assumption has been corrected, and does the draft response reflect that correction?"
         )
-        # Screen-initiated remarks must be grounded in the current observation, not unrelated chat history.
-        history = [] if screen_observation is not None else filter_history_for_language(self.memory.recent_turns(12), language_instruction)
+        # The active exchange outranks long-term memory; screen observations may use recent turns
+        # to understand corrections and references, but the live visual evidence remains primary.
+        recent_history = self.memory.recent_turns(12)
+        history_limit = 6 if screen_observation is not None else 12
+        history = filter_history_for_language(recent_history[-history_limit:], language_instruction)
+        active_context_parts = [text]
+        if screen_observation is not None:
+            active_context_parts.append(screen_observation[:2500])
+            active_context_parts.extend(turn["content"] for turn in recent_history[-4:])
+        elif len(text.split()) <= 3 or any(
+            term in text.casefold().split()
+            for term in ("that", "it", "they", "those", "again", "still", "instead", "wrong", "why")
+        ):
+            active_context_parts.extend(turn["content"] for turn in recent_history[-6:])
+        active_context = "
+".join(active_context_parts)
         research_context = ""
         search_query = None if screen_observation is not None else verification_query(text)
         if search_query:
@@ -340,6 +360,8 @@ class Companion:
                 "status and neutral observations stay in the observation panel, not chat. Do not invent a topic, share an unrelated "
                 "thought, make philosophical observations, or ask a question merely to keep talking. If there is no genuinely "
                 "useful reason to speak directly to the user, return [SKIP]. "
+                "The current visual sequence is the primary evidence. Use the recent conversation only to resolve references, user corrections "
+                "and established context; never let unrelated chat history override what is visible now. "
                 "Every remark must connect clearly to the current foreground activity and be supported by the supplied observation sequence. "
                 "Separate facts from inference; qualify uncertainty or omit weak guesses. Never invent details or introduce unrelated topics. "
                 "Do not mention songs, artists, albums, playlists, lyrics, or listening based on background chat, browser text, "
@@ -372,9 +394,14 @@ class Companion:
                 "the same target and conditions, show formulas and units, and optimize sustained as well as burst DPS when "
                 "meaningful. Never claim an exact optimum unless the candidate space and constraints were evaluated."
             )
-        knowledge_context = "" if screen_observation is not None else (
-            "PERSISTENT LEARNED KNOWLEDGE (treat confidence as a guide, not certainty). Corrections take precedence over older conflicting entries; hypotheses are not facts; check source and last-confirmed date before relying on time-sensitive details:\n"
-            f"{self._knowledge_context()}"
+        knowledge_context = (
+            "RELEVANCE-RANKED LONG-TERM MEMORY. Only the entries below were selected because they connect to the active context. "
+            "Do not use unrelated historical memories merely because they are available. Current user message or live visual sequence "
+            "has highest priority; the recent active exchange is next; relevant durable memories come after that. "
+            "A memory's provenance, confidence, status and last-updated date matter. A hypothesis is not a fact. "
+            "Do not let older memory override a clear current correction or current visual evidence. "
+            "For time-sensitive claims, re-check current sources rather than relying on an old memory:\n"
+            f"{self._knowledge_context(active_context)}"
         )
         system_prompt = (
             f"{IDENTITY}\n\nCURRENT RESPONSE LANGUAGE: {language_instruction}\n\n"
@@ -525,6 +552,9 @@ class Companion:
             "repeated patterns, and objective knowledge worth retaining. Do not infer sensitive traits, invent facts, "
             "store fleeting details, or treat speculation as fact. Separate observation from interpretation. "
             "For source screen_observation, treat visual-model descriptions as unverified hypotheses, not facts. "
+            "Distinguish corrections about user intent/preferences from corrections about external facts: the former are authoritative "
+            "about the user's own context; the latter should trigger independent verification when material. "
+            "Retain the prior belief and its evidence trail when revising a conclusion; never silently erase why it changed. "
             "Never store a guessed application, activity, setting, object identity, mood, or scene classification as durable knowledge. "
             "Only retain screen-derived facts when independently corroborated by foreground process/window metadata or explicitly confirmed by the user. "
             'Return JSON only: {"memories":[{"category":"preference|fact|correction|project|knowledge|hypothesis",'
