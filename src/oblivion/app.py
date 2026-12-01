@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sys
 from datetime import datetime
-from html import escape
 from pathlib import Path
 from threading import Event
 
@@ -213,13 +212,22 @@ class ChatWindow(QMainWindow):
             if message["role"] == "system":
                 continue
             who = self.settings.username if message["role"] == "user" else "Oblivion"
-            timestamp = escape(self._format_timestamp(message.get("created_at")))
-            safe_name = escape(who)
-            safe = escape(message["content"].strip()).replace("\n", "<br>")
+            timestamp = self._format_timestamp(message.get("created_at"))
+            content = message["content"].strip()
+            blocks.append(f"[{timestamp}] {who}:\\n{content}\\n\\n")
+
+        if getattr(self, "_stream_active", False):
+            timestamp = self._stream_timestamp
             blocks.append(
-                f"<div style='margin:0 0 1em 0'><b>[{timestamp}] {safe_name}:</b><br>{safe}</div>"
+                f"[{timestamp}] Oblivion:\\n"
+                f"{getattr(self, '_current_reply', '')}\\n\\n"
             )
-        self.transcript.setHtml("".join(blocks))
+
+        self.transcript.setPlainText("".join(blocks))
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        self.transcript.setTextCursor(cursor)
+        self.transcript.ensureCursorVisible()
 
     def _manage_models(self) -> None:
         if self.thread is not None:
@@ -288,15 +296,10 @@ class ChatWindow(QMainWindow):
             self._refresh_conversations()
             messages = [{"role": "system", "content": "You are Oblivion, an intelligent, independent local AI companion. Speak naturally, as a conversational partner, not a customer-support agent. Be direct, thoughtful, technically capable, and concise without omitting information the user needs. Do not use emojis. Do not use scripted service language, generic offers of assistance, or phrases such as 'How can I assist you today?'. Respond to the actual conversational context; a simple greeting needs only a simple greeting. Do not reveal or print private reasoning, internal deliberation, or analysis. Never output <think> tags or their contents. Provide only the response intended for the user. Be accurate, distinguish facts from uncertainty, and never invent information. Do not merely agree with the user: correct errors plainly and explain why when useful."}]
             messages.extend(self.store.messages(self.conversation_id))
-            timestamp = escape(self._format_timestamp())
-            cursor = self.transcript.textCursor()
-            cursor.movePosition(cursor.MoveOperation.End)
-            self.transcript.setTextCursor(cursor)
-            self.transcript.insertHtml(
-                f"<div style='margin:1em 0 1em 0'><b>[{timestamp}] Oblivion:</b><br>"
-            )
             self._current_reply = ""
-            self._reply_started = False
+            self._stream_timestamp = self._format_timestamp()
+            self._stream_active = True
+            self._render_history()
             self.cancel_event = Event()
             self.thread = QThread()
             self.worker = GenerationWorker(self.model, messages, self.settings, self.cancel_event)
@@ -315,19 +318,8 @@ class ChatWindow(QMainWindow):
             QMessageBox.warning(self, "Cannot send message", str(exc))
 
     def _append_chunk(self, text: str) -> None:
-        if not self._reply_started:
-            text = text.lstrip()
-            if not text:
-                return
-            self._reply_started = True
-        cursor = self.transcript.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
-        cursor.insertHtml(escape(text).replace("\\n", "<br>"))
-        self.transcript.setTextCursor(cursor)
-        self.transcript.ensureCursorVisible()
-        if not hasattr(self, "_current_reply"):
-            self._current_reply = ""
         self._current_reply += text
+        self._render_history()
 
     def _generation_failed(self, error: str) -> None:
         self._set_status(f"Generation failed: {error}")
@@ -335,13 +327,10 @@ class ChatWindow(QMainWindow):
     def _generation_finished(self) -> None:
         reply = getattr(self, "_current_reply", "").strip()
         self._current_reply = ""
-        self._reply_started = False
-        cursor = self.transcript.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
-        cursor.insertHtml("</div>")
-        self.transcript.setTextCursor(cursor)
+        self._stream_active = False
         if reply:
             self.store.add_message(self.conversation_id, "assistant", reply)
+        self._render_history()
         self.thread = None
         self.worker = None
         self.cancel_event = None
