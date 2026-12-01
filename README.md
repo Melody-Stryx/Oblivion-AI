@@ -144,4 +144,4 @@ Training is deliberately separate from normal companion use. Install the optiona
 
 ## Third-party licenses
 
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for notices covering Kokoro, Kokoro-ONNX, ONNX Runtime, eSpeak NG and phonemizer. The Kokoro model and voice pack are downloaded separately on first use. Check the upstream model and dependency licenses before redistributing model files or modified application bundles.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for notices covering llama.cpp, llama-cpp-python, Qwen3.5, Kokoro, ONNX Runtime, eSpeak NG and phonemizer. The Qwen3.5 model/projector and Kokoro model/voice pack are downloaded separately. Check the upstream model and dependency licenses before redistributing model files or modified application bundles.
