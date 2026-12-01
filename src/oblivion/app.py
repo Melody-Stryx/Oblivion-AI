@@ -18,6 +18,7 @@ from oblivion.capture import ScreenCapture
 from oblivion.companion import ChatConfig, Companion, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_CHAT_MODEL, IDENTITY
 from oblivion.memory import EncryptedMemory
 from oblivion.providers import ModelRouter, ProviderConfig, get_cloud_api_key
+from oblivion.inference import LocalModelRuntime
 import keyring
 from oblivion.resource_manager import ResourceManager
 from oblivion.speaker import SpeakerVerifier, SpeakerVerificationError
@@ -28,33 +29,23 @@ from oblivion.voice import (
 )
 
 def migrate_builtin_model_defaults(env_path: Path) -> bool:
-    """Persist the new bundled model only when the old built-in default is still selected.
-
-    Keep plain KEY=value syntax because the permanent launcher reads this file
-    directly. The current process keeps its already-loaded model configuration;
-    the launcher downloads the new model on the next start. Custom models survive.
-    """
+    """Remove obsolete Ollama settings and select the embedded GGUF model."""
     lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.is_file() else []
+    cleaned = []
     changed = False
-    for key in ("OBLIVION_OLLAMA_MODEL", "OBLIVION_CHAT_MODEL"):
-        value = os.getenv(key, "").strip()
-        if value in {"", LEGACY_DEFAULT_CHAT_MODEL}:
-            replacement = f"{key}={DEFAULT_CHAT_MODEL}"
-            for index, line in enumerate(lines):
-                existing_key, separator, _existing_value = line.partition("=")
-                if separator and existing_key.strip() == key:
-                    lines[index] = replacement
-                    break
-            else:
-                lines.append(replacement)
-            # load_dotenv() has already populated os.environ. Updating only the
-            # file leaves this process using the legacy model until another launch.
-            os.environ[key] = DEFAULT_CHAT_MODEL
+    for line in lines:
+        key, separator, _value = line.partition("=")
+        if separator and key.strip() in {"OBLIVION_OLLAMA_URL", "OBLIVION_OLLAMA_MODEL", "OBLIVION_CHAT_MODEL"}:
             changed = True
+            continue
+        cleaned.append(line)
+    if not os.getenv("OBLIVION_MODEL_ID", "").strip():
+        cleaned.append(f"OBLIVION_MODEL_ID={DEFAULT_CHAT_MODEL}")
+        os.environ["OBLIVION_MODEL_ID"] = DEFAULT_CHAT_MODEL
+        changed = True
     if changed:
-        env_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+        env_path.write_text("\n".join(cleaned).rstrip() + "\n", encoding="utf-8")
     return changed
-
 
 PROMPT = (
     # Screen alerts are usually one short sentence, ideally 5-12 words.
@@ -369,7 +360,8 @@ class OblivionWindow(QMainWindow):
         self.resize(800, 900)
         self.resources = ResourceManager()
         self.config = ProviderConfig.from_environment()
-        self.router = ModelRouter(self.config)
+        self.local_runtime = LocalModelRuntime()
+        self.router = ModelRouter(self.config, self.local_runtime)
         self.chat_config = ChatConfig.from_environment()
         self.chat_thread = None
         self.analysis_thread = None
@@ -411,7 +403,7 @@ class OblivionWindow(QMainWindow):
         self.memory_error = ""
         try:
             self.memory = EncryptedMemory()
-            self.companion = Companion(self.chat_config, self.memory)
+            self.companion = Companion(self.chat_config, self.memory, self.local_runtime)
             self.self_tuner = self.companion.self_tuner
             saved_profile = self.memory.get_secure_setting("speaker_profile")
             if saved_profile:
@@ -1612,7 +1604,7 @@ class OblivionWindow(QMainWindow):
         if mode == "local" and not self.config.local_available:
             mode = "cloud" if self.config.cloud_available else "local"
         if mode == "local" and not self.config.local_available:
-            self.status.setText("Monitoring is active, but no vision model is configured. Set OBLIVION_OLLAMA_MODEL.")
+            self.status.setText("Monitoring is active, but the embedded local vision model is unavailable.")
             return
         now = time.monotonic()
         if now - self.last_analysis < decision.analysis_cooldown:
@@ -1767,6 +1759,7 @@ class OblivionWindow(QMainWindow):
             return
         if self.update_manager.pending_dir.is_dir():
             self.update_manager.schedule_activation_after_exit(os.getpid())
+        self.local_runtime.close()
         event.accept()
 
 
