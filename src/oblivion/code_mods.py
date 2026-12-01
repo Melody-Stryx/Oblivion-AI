@@ -272,7 +272,7 @@ class CodeModEngine:
             "\"action\":\"update\",\"focus\":[\"Class.method\"],"
             "\"reason\":\"...\"}]}. For Python updates, focus must name the exact "
             "existing class, function, class.method, or module constant to inspect and edit. "
-            "Use action update for existing files and create for new files. Paths must be "
+            "Use action update to edit, create to add, and delete to remove files. Paths must be "
             "project-relative, use forward slashes, and must not point into mods/, models/, "
             "virtual environments, caches, or user data. If no code change is actually "
             "required, return an empty files array. Never invent existing files."
