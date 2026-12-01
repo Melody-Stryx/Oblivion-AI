@@ -197,34 +197,29 @@ class OblivionCore:
                 )
                 if reflection_capability not in implemented:
                     implemented.append(reflection_capability)
-                proposal_capability = (
-                    "Evidence-grounded generation and persistent tracking of reviewable self-development proposals"
+                obsolete_capabilities = {
+                    "Evidence-grounded generation and persistent tracking of reviewable self-development proposals",
+                    "Human-reviewed baseline, observation, and evidence-backed evaluation of self-development experiments",
+                    "Constrained local generation and syntax validation of reversible UI code mods",
+                }
+                implemented[:] = [item for item in implemented if item not in obsolete_capabilities]
+                implemented_capability = (
+                    "Project-wide reversible self-editing with source inspection, dependency analysis, "
+                    "staged validation, and regression testing"
                 )
-                if proposal_capability not in implemented:
-                    implemented.append(proposal_capability)
-                ui_mod_capability = (
-                    "Constrained local generation and syntax validation of reversible UI code mods"
-                )
-                if ui_mod_capability not in implemented:
-                    implemented.append(ui_mod_capability)
+                if implemented_capability not in implemented:
+                    implemented.append(implemented_capability)
                 pending_code_editing = "Self-modification and autonomous software development"
                 if pending_code_editing in not_yet:
                     not_yet.remove(pending_code_editing)
-                experiment_capability = (
-                    "Human-reviewed baseline, observation, and evidence-backed evaluation "
-                    "of self-development experiments"
-                )
-                if experiment_capability not in implemented:
-                    implemented.append(experiment_capability)
-                new_pending = "Autonomous experiment execution; independent outcome verification"
-                old_pending = "Autonomous self-improvement and independent outcome verification"
-                if old_pending in not_yet:
-                    not_yet.remove(old_pending)
-                if new_pending not in not_yet:
-                    not_yet.append(new_pending)
-                old_pending = "Reflective evaluation of outcomes and autonomous self-improvement"
-                if old_pending in not_yet:
-                    not_yet.remove(old_pending)
+                not_yet[:] = [
+                    item for item in not_yet
+                    if item not in {
+                        "Autonomous experiment execution; independent outcome verification",
+                        "Autonomous self-improvement and independent outcome verification",
+                        "Reflective evaluation of outcomes and autonomous self-improvement",
+                    }
+                ]
                 db.execute(
                     "UPDATE core_state SET value=?,updated_at=? WHERE key='self_model'",
                     (json.dumps(current, ensure_ascii=False), now),
