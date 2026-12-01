@@ -63,7 +63,12 @@ class GenerationWorker(QObject):
                  if item.get("role") == "user"),
                 "",
             )
-            if is_code_change_request(latest_user):
+            pending_mod_failures = ModHealth().pending_failures()
+            repair_followup = bool(
+                pending_mod_failures
+                and re.search(r"\\b(fix|repair|restore|correct)\\b", latest_user, re.IGNORECASE)
+            )
+            if is_code_change_request(latest_user) or repair_followup:
                 try:
                     result = CodeModEngine().apply_request(latest_user, self.model)
                     self.messages.append({
