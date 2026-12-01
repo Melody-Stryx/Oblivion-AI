@@ -42,6 +42,28 @@ def verification_query(user_text: str) -> str | None:
         "is it true", "is that true", "canon", "lore", "continuity", "accurate",
         "historically", "according to", "what episode", "which episode",
     )
+    factual_question_starts = (
+        "who is ", "who was ", "who owns ", "who created ", "who invented ",
+        "what is ", "what are ", "what was ", "what were ", "what does ", "what did ",
+        "what causes ", "what happened ", "what changed ", "what year ",
+        "when is ", "when was ", "when did ", "where is ", "where are ", "where was ",
+        "where did ", "which ", "how does ", "how do ", "how did ", "how much ",
+        "how many ", "how long ", "why does ", "why do ", "why did ",
+        "what's the difference ", "what's the current ", "what's the latest ",
+    )
+    social_or_identity_questions = (
+        "who are you", "what are you", "what do you think", "what's on your mind",
+        "how are you", "what's up", "what do you want",
+    )
+    current_fact_terms = (
+        "current version", "latest version", "latest release", "release date",
+        "compatibility", "compatible with", "supported by", "system requirements",
+        "official announcement", "current price", "recent update", "patch notes",
+        "law in ", "regulation in ",
+    )
+
+    if any(term in text for term in social_or_identity_questions):
+        return None
 
     if any(term in text for term in buffy_terms):
         return f"Buffy the Vampire Slayer canon and Buffyverse Wiki: {user_text}"
@@ -50,6 +72,8 @@ def verification_query(user_text: str) -> str | None:
     if any(term in text for term in epic_terms):
         return f"Epic Seven official game information and reliable game database: {user_text}"
     if any(term in text for term in explicit_terms):
+        return user_text
+    if text.startswith(factual_question_starts) or any(term in text for term in current_fact_terms):
         return user_text
     return None
 
