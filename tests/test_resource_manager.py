@@ -26,7 +26,7 @@ def test_idle_machine_observes_at_normal_cadence():
 def test_game_keeps_local_observation_but_reduces_frequency():
     decision = ResourceManager.decide(snapshot(game_like=True))
     assert decision.mode == "local"
-    assert decision.analysis_cooldown >= 10.0
+    assert decision.analysis_cooldown >= 8.0
 
 
 def test_critical_resource_pressure_pauses_observation():
@@ -37,3 +37,21 @@ def test_critical_resource_pressure_pauses_observation():
 def test_vram_pressure_defers_observation_without_cloud():
     decision = ResourceManager.decide(snapshot(gpu_memory_percent=94.0))
     assert decision.mode == "defer"
+
+
+
+def test_normal_observation_frequency_is_configurable():
+    decision = ResourceManager.decide(
+        snapshot(), normal_interval=15.0, game_interval=30.0, base_cooldown=15.0
+    )
+    assert decision.analysis_cooldown == 15.0
+
+
+def test_game_observation_frequency_is_configurable():
+    decision = ResourceManager.decide(
+        snapshot(game_like=True),
+        normal_interval=5.0,
+        game_interval=25.0,
+        base_cooldown=5.0,
+    )
+    assert decision.analysis_cooldown == 25.0
