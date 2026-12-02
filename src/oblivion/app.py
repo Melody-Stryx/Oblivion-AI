@@ -16,7 +16,7 @@ from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QCheckBox, QDialog, QInputDialog, QMainWindow, QMessageBox, QPushButton, QTextBrowser,
-    QTextEdit, QVBoxLayout, QWidget, QSpinBox,
+    QTextEdit, QVBoxLayout, QWidget, QSpinBox, QDoubleSpinBox,
 )
 
 from oblivion.config import Settings
@@ -473,6 +473,15 @@ class ChatWindow(QMainWindow):
         game_interval.setValue(self.settings.game_observation_interval_seconds)
         layout.addWidget(game_interval)
 
+        layout.addWidget(QLabel("Automatically accept observations at or above this confidence"))
+        confidence_threshold = QDoubleSpinBox()
+        confidence_threshold.setRange(0.0, 1.0)
+        confidence_threshold.setDecimals(2)
+        confidence_threshold.setSingleStep(0.05)
+        confidence_threshold.setSuffix(" confidence")
+        confidence_threshold.setValue(self.settings.observation_auto_accept_threshold)
+        layout.addWidget(confidence_threshold)
+
         memories_button = QPushButton("Correct memories")
         memories_button.clicked.connect(self._manage_memories)
         layout.addWidget(memories_button)
@@ -491,6 +500,7 @@ class ChatWindow(QMainWindow):
         def save_settings() -> None:
             self.settings.observation_interval_seconds = normal_interval.value()
             self.settings.game_observation_interval_seconds = game_interval.value()
+            self.settings.observation_auto_accept_threshold = confidence_threshold.value()
             self.settings.save()
             self._next_observation_at = 0.0
             dialog.accept()
@@ -630,7 +640,8 @@ class ChatWindow(QMainWindow):
         self._last_observation_summary = summary
         process, _, title = foreground.partition(" | ")
         self.core.add_observation(
-            summary, details, process, title, confidence
+            summary, details, process, title, confidence,
+            auto_accept_threshold=self.settings.observation_auto_accept_threshold,
         )
         self._refresh_learning_button()
 
@@ -679,9 +690,13 @@ class ChatWindow(QMainWindow):
         actions = QHBoxLayout()
         agree_button = QPushButton("Agree")
         disagree_button = QPushButton("Disagree")
+        agree_all_button = QPushButton("Agree All")
+        disagree_all_button = QPushButton("Disagree All")
         close_button = QPushButton("Close")
         actions.addWidget(agree_button)
         actions.addWidget(disagree_button)
+        actions.addWidget(agree_all_button)
+        actions.addWidget(disagree_all_button)
         actions.addStretch(1)
         actions.addWidget(close_button)
         layout.addLayout(actions)
@@ -722,8 +737,24 @@ class ChatWindow(QMainWindow):
             refresh()
             self._refresh_learning_button()
 
+        def review_all(agree: bool) -> None:
+            if not agree:
+                answer = QMessageBox.question(
+                    dialog, "Disagree with all observations",
+                    "Reject every observation currently awaiting review?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+            self.core.review_all_observations(agree=agree)
+            refresh()
+            self._refresh_learning_button()
+
         agree_button.clicked.connect(lambda: review(True))
         disagree_button.clicked.connect(lambda: review(False))
+        agree_all_button.clicked.connect(lambda: review_all(True))
+        disagree_all_button.clicked.connect(lambda: review_all(False))
         close_button.clicked.connect(dialog.accept)
         refresh()
         dialog.exec()
