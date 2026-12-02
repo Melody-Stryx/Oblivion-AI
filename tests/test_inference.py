@@ -195,8 +195,35 @@ def test_complete_also_bounds_prompt_to_model_context():
 def test_adaptive_reasoning_reserves_deep_budget_for_complex_tasks():
     runtime = LocalModel()
     assert runtime._reasoning_budget([{"role": "user", "content": "Hello"}]) == 0
-    assert runtime._reasoning_budget([{"role": "user", "content": "Debug this traceback"}]) == 256
-    assert runtime._reasoning_budget([{"role": "user", "content": "Please implement and refactor this module"}]) == 256
+    assert runtime._reasoning_budget([{"role": "user", "content": "Debug this traceback"}]) == 384
+    assert runtime._reasoning_budget([{"role": "user", "content": "Please implement and refactor this module"}]) == 384
+
+
+def test_adaptive_reasoning_recognises_buffy_canon_and_lore_questions():
+    runtime = LocalModel()
+    messages = [
+        {"role": "user", "content": "Let's play a Buffy game."},
+        {"role": "assistant", "content": "All right."},
+        {"role": "user", "content": "How does the resurrection spell work in canon?"},
+    ]
+    assert runtime._reasoning_budget(messages) == 384
+
+
+def test_routine_replies_stay_on_fast_path_even_in_a_complex_conversation():
+    runtime = LocalModel()
+    messages = [
+        {"role": "user", "content": "We're discussing Buffy canon and timelines."},
+        {"role": "assistant", "content": "Understood."},
+        {"role": "user", "content": "Okay."},
+    ]
+    assert runtime._reasoning_budget(messages) == 0
+
+
+def test_adaptive_reasoning_uses_medium_budget_for_open_ended_questions():
+    runtime = LocalModel()
+    assert runtime._reasoning_budget([
+        {"role": "user", "content": "Can you explain how this works?"}
+    ]) == 128
 
 
 def test_token_count_cache_reuses_unchanged_prompt_tokens():
