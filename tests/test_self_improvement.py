@@ -16,7 +16,14 @@ def test_review_runs_after_one_new_user_message(tmp_path, monkeypatch):
     store.add_message(conversation, "user", "A new message")
     assert engine.should_run(store)
 
-    engine._save({"last_review_user_count": 1})
+    from datetime import datetime, timezone
+
+    recent = datetime.now(timezone.utc).isoformat()
+    engine._save({
+        "last_review_user_count": 1,
+        "last_self_evaluation_attempt_at": recent,
+        "last_opinion_review_attempt_at": recent,
+    })
     assert not engine.should_run(store)
 
     store.add_message(conversation, "user", "Another new message")
