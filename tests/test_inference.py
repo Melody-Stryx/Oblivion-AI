@@ -80,6 +80,7 @@ def test_complete_uses_non_streaming_local_completion_and_filters_reasoning():
     result = runtime.complete([{"role": "user", "content": "Extract memories"}])
 
     assert fake.kwargs["stream"] is True
+    assert fake.kwargs["reasoning_budget"] == 128
     assert result == '{"memories":[]}'
 
 
