@@ -585,9 +585,9 @@ class SelfImprovementEngine:
             "code_understanding": code_understanding,
             "latest_code_study": code_study,
             "self_evaluation_scope": (
-                "provisional" if study_engine.has_pending() else "current"
+                "provisional" if getattr(study_engine, "has_pending", lambda: False)() else "current"
             ),
-            "source_study_pending": study_engine.has_pending(),
+            "source_study_pending": bool(getattr(study_engine, "has_pending", lambda: False)()),
             "files": [{"path": x["path"], "summary": x.get("summary", ""),
                        "symbols": x.get("symbols", "")} for x in files[:100]],
             "explicit_feedback": feedback, "experiences": experiences,
