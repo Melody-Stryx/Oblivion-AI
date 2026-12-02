@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 from oblivion.config import Settings
 from oblivion.code_mods import CodeModEngine, resolve_code_change_request
 from oblivion.core import OblivionCore
-from oblivion.inference import LocalModel, ModelNotConfiguredError
+from oblivion.inference import LocalModel, ModelNotConfiguredError, InferenceInterruptedError
 from oblivion.learning import MemoryLearner
 from oblivion.memory import ConversationMemory
 from oblivion.model_manager import ModelManager
@@ -208,6 +208,7 @@ class GenerationWorker(QObject):
 class MemoryWorker(QObject):
     finished = Signal()
     status = Signal(str)
+    interrupted = Signal()
 
     def __init__(self, model: LocalModel, core: OblivionCore, store: ConversationStore,
                  conversation_id: str, message_id: int, user_text: str,
@@ -222,9 +223,13 @@ class MemoryWorker(QObject):
         outcomes: dict[str, object] = {}
         failures: list[str] = []
 
-        def execute(name: str, operation) -> None:
+        def execute(name: str, operation) -> bool:
             try:
                 outcomes[name] = operation()
+                return True
+            except InferenceInterruptedError:
+                self.interrupted.emit()
+                return False
             except Exception as exc:
                 detail = f"{name}: {type(exc).__name__}: {exc}"[:1200]
                 failures.append(detail)
@@ -240,24 +245,36 @@ class MemoryWorker(QObject):
                     failures.append(
                         f"failure logging: {type(record_error).__name__}: {record_error}"[:500]
                     )
+                return True
 
-        execute("response_reflection", lambda: learner.reflect_on_previous_exchange(
-            model=self.model, core=self.core, store=self.store,
-            conversation_id=self.conversation_id,
-            message_id=self.message_id, user_text=self.user_text,
-        ))
-        execute("memory_extraction", lambda: learner.learn_from_message(
-            model=self.model, core=self.core, store=self.store,
-            conversation_id=self.conversation_id,
-            message_id=self.message_id, user_text=self.user_text,
-        ))
-        execute("knowledge_reconciliation", lambda: learner.consolidate_if_due(
-            model=self.model, core=self.core
-        ))
+        steps = [
+            ("response_reflection", lambda: learner.reflect_on_previous_exchange(
+                model=self.model, core=self.core, store=self.store,
+                conversation_id=self.conversation_id,
+                message_id=self.message_id, user_text=self.user_text,
+            )),
+            ("memory_extraction", lambda: learner.learn_from_message(
+                model=self.model, core=self.core, store=self.store,
+                conversation_id=self.conversation_id,
+                message_id=self.message_id, user_text=self.user_text,
+            )),
+            ("knowledge_reconciliation", lambda: learner.consolidate_if_due(
+                model=self.model, core=self.core
+            )),
+        ]
+        for name, operation in steps:
+            if not execute(name, operation):
+                self.status.emit("Learning paused for foreground chat; the same message is queued for retry.")
+                self.finished.emit()
+                return
         # Historical embeddings are maintained incrementally after the reply,
         # never synchronously in the user's send path.
-        if self.semantic_index is not None:
-            execute("semantic_indexing", self.semantic_index.index_missing_batch)
+        if self.semantic_index is not None and not execute(
+            "semantic_indexing", self.semantic_index.index_missing_batch
+        ):
+            self.status.emit("Semantic indexing paused for foreground chat; the message is queued for retry.")
+            self.finished.emit()
+            return
 
         if failures:
             self.status.emit(
@@ -398,6 +415,9 @@ class ChatWindow(QMainWindow):
         self.worker: GenerationWorker | None = None
         self.learning_thread: QThread | None = None
         self.learning_worker: MemoryWorker | None = None
+        self._pending_memory_jobs: list[tuple[str, int, str]] = []
+        self._active_memory_job: tuple[str, int, str] | None = None
+        self._memory_worker_interrupted = False
         self.semantic_warmup_thread: QThread | None = None
         self.semantic_warmup_worker: SemanticWarmupWorker | None = None
         self._closing = False
