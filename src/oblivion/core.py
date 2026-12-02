@@ -106,7 +106,7 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Observable learning pipeline failures and persistent diagnostics",
         ],
         "not_yet_implemented": [
-            "Independent background research",
+            "Proactive background research and independent initiative",
             "Voice interaction",
             "Autonomous task execution",
         ],
