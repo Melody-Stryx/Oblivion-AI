@@ -46,7 +46,8 @@ class SelfImprovementEngine:
                     "last_self_evaluation_attempt_learning_count",
                     state.get("last_self_evaluation_learning_count", -1),
                 ))
-                if attempted != core.learning_observation_count():
+                current = core.learning_observation_count()
+                if attempted < 0 or current - attempted >= 6:
                     return True
             except Exception:
                 return True
@@ -124,6 +125,9 @@ class SelfImprovementEngine:
         learning_count = core.learning_observation_count()
         state = self._state()
         if int(state.get("last_self_evaluation_learning_count", -1)) == learning_count:
+            return None
+        attempted = int(state.get("last_self_evaluation_attempt_learning_count", -1))
+        if attempted >= 0 and learning_count - attempted < 6:
             return None
         state["last_self_evaluation_attempt_learning_count"] = learning_count
         state["last_self_evaluation_status"] = "running"
@@ -353,6 +357,8 @@ class SelfImprovementEngine:
                 state["last_result"] = candidate["status"]
                 self._save(state)
                 candidate["code_study"] = code_study
+                candidate["self_evaluation"] = self_evaluation
+                candidate["knowledge_reconciliation_updates"] = consolidation_updates
                 return candidate
             task = (
                 "AUTONOMOUS SELF-IMPROVEMENT. Implement this evidence-backed task with "
@@ -373,7 +379,9 @@ class SelfImprovementEngine:
             self._save(state)
             return {"status": "change_staged", "finding": candidate["finding"],
                     "files": applied["files"], "checks": applied["checks"],
-                    "code_study": code_study}
+                    "code_study": code_study,
+                    "self_evaluation": self_evaluation,
+                    "knowledge_reconciliation_updates": consolidation_updates}
         except InferenceInterruptedError:
             return {"status": "interrupted"}
         except Exception as exc:
