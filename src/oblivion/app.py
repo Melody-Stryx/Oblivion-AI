@@ -26,7 +26,7 @@ from oblivion.config import Settings
 from oblivion.code_mods import CodeModEngine, resolve_code_change_request
 from oblivion.core import OblivionCore
 from oblivion.inference import LocalModel, ModelNotConfiguredError, InferenceInterruptedError
-from oblivion.hardware import detect_hardware, runtime_defaults, starter_quantization
+from oblivion.hardware import detect_hardware, runtime_defaults, recommended_model_targets
 from oblivion.learning import MemoryLearner
 from oblivion.memory import ConversationMemory
 from oblivion.model_manager import ModelManager
@@ -392,27 +392,55 @@ class StarterModelWorker(QObject):
         try:
             profile = detect_hardware()
             defaults = runtime_defaults(profile)
-            quant = starter_quantization(profile)
-            files = self.manager.discover("Qwen/Qwen3-4B-GGUF")
-            preferred = f"Qwen3-4B-{quant}.gguf"
-            model = next((item for item in files if item.filename.casefold() == preferred.casefold()), None)
-            if model is None and quant != "Q4_K_M":
-                model = next(
-                    (item for item in files if item.filename.casefold() == "qwen3-4b-q4_k_m.gguf"),
-                    None,
-                )
-            if model is None:
-                raise RuntimeError("The recommended Qwen3-4B starter quantization was not available.")
-            path = self.manager.download(
-                model,
-                progress=lambda done, total: self.progress.emit(done, total),
-                cancelled=self.cancel_event.is_set,
-            )
-            self.completed.emit(
-                str(path), profile.summary, defaults["threads"], defaults["context_size"]
-            )
+            failures = []
+            for target in recommended_model_targets(profile):
+                if self.cancel_event.is_set():
+                    raise InterruptedError("Model selection was cancelled.")
+                try:
+                    existing = next(
+                        (path for path in self.manager.installed_models()
+                         if path.name.casefold() == target.filename.casefold()),
+                        None,
+                    )
+                    if existing is not None:
+                        self.completed.emit(
+                            str(existing), profile.summary, defaults["threads"], target.context_size
+                        )
+                        return
+                    files = self.manager.discover(target.repo_id)
+                    model = next(
+                        (item for item in files
+                         if item.filename.casefold() == target.filename.casefold()),
+                        None,
+                    )
+                    if model is None:
+                        raise RuntimeError(
+                            f"{target.filename} was not found in {target.repo_id}."
+                        )
+                    if target.minimum_free_vram_gb and model.size is not None:
+                        available = profile.vram_free_gb or profile.vram_gb
+                        required = model.size / (1024 ** 3) + 1.5
+                        if available and required > available:
+                            raise RuntimeError(
+                                f"{target.filename} needs approximately {required:.1f} GB "
+                                f"including runtime headroom; only {available:.1f} GB is available."
+                            )
+                    path = self.manager.download(
+                        model,
+                        progress=lambda done, total: self.progress.emit(done, total),
+                        cancelled=self.cancel_event.is_set,
+                    )
+                    self.completed.emit(
+                        str(path), profile.summary, defaults["threads"], target.context_size
+                    )
+                    return
+                except InterruptedError:
+                    raise
+                except Exception as exc:
+                    failures.append(f"{target.repo_id}: {exc}")
+            raise RuntimeError("No compatible model could be selected. " + " | ".join(failures))
         except InterruptedError:
-            self.failed.emit("Starter-model download was cancelled. The partial download is resumable.")
+            self.failed.emit("Model download was cancelled. Any partial download is resumable.")
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -755,12 +783,10 @@ class ChatWindow(QMainWindow):
         self.observation_timer.setInterval(1000)
         self.observation_timer.timeout.connect(self._observe_screen)
         self._build_ui()
-        self.observation_timer.start()
-        self.maintenance_timer.start()
         self._render_history()
+        # Load the primary model before starting any background worker. Those
+        # workers share the inference engine and must not block first startup.
         self._initialise_startup_model()
-        self._start_semantic_warmup()
-        self._maybe_start_self_improvement()
 
     def _initialise_startup_model(self) -> None:
         """Detect hardware and ensure a usable local chat model is configured."""
@@ -768,38 +794,38 @@ class ChatWindow(QMainWindow):
             profile = detect_hardware()
             defaults = runtime_defaults(profile)
             self._set_status(f"Hardware detected: {profile.summary}")
-            configured = Path(self.settings.model_path).expanduser() if self.settings.model_path else None
             if self.settings.mmproj_path and not Path(self.settings.mmproj_path).is_file():
                 self.settings.mmproj_path = ""
-                self.settings.save()
-            if configured is not None and configured.is_file():
-                self._load_model_async(str(configured), self.settings.mmproj_path)
-                return
-
-            installed = self.model_manager.installed_models()
-            if installed:
-                # When no valid selection survives, start with the smallest
-                # installed model. Oblivion can benchmark larger alternatives later.
-                selected = min(installed, key=lambda item: item.stat().st_size)
-                self.settings.model_path = str(selected)
-                self.settings.mmproj_path = (
-                    self.settings.mmproj_path
-                    if self.settings.mmproj_path and Path(self.settings.mmproj_path).is_file()
-                    else ""
-                )
-                self.settings.threads = defaults["threads"]
-                self.settings.context_size = defaults["context_size"]
+            targets = recommended_model_targets(profile)
+            if not targets:
+                raise RuntimeError("No compatible local model recommendation was produced.")
+            preferred = targets[0]
+            installed = next(
+                (path for path in self.model_manager.installed_models()
+                 if path.name.casefold() == preferred.filename.casefold()),
+                None,
+            )
+            self.settings.threads = defaults["threads"]
+            self.settings.context_size = preferred.context_size
+            self.settings.save()
+            if installed is not None:
+                self.settings.model_path = str(installed)
+                self.settings.mmproj_path = ""
                 self.settings.save()
                 self._set_status(
-                    f"No valid model was configured. Loading installed model {selected.name} "
-                    f"for detected hardware: {profile.summary}"
+                    f"Hardware profile: {profile.summary}. Selected the recommended "
+                    f"{installed.name} ({preferred.reason})."
                 )
-                self._load_model_async(str(selected), self.settings.mmproj_path)
+                self._load_model_async(str(installed), "")
                 return
 
-            self.settings.threads = defaults["threads"]
-            self.settings.context_size = defaults["context_size"]
+            self.settings.model_path = ""
+            self.settings.mmproj_path = ""
             self.settings.save()
+            self._set_status(
+                f"Hardware profile: {profile.summary}. Finding the most efficient "
+                f"compatible model: {preferred.reason}."
+            )
             self._start_starter_model_download()
         except Exception as exc:
             self._set_status(
@@ -852,7 +878,7 @@ class ChatWindow(QMainWindow):
         self.settings.context_size = context_size
         self.settings.save()
         self._set_status(
-            f"Starter model downloaded for {hardware_summary}. Loading {Path(path).name}."
+            f"Selected {Path(path).name} for detected hardware ({hardware_summary}). Loading."
         )
         self._load_model_async(path, "")
 
@@ -1779,6 +1805,10 @@ class ChatWindow(QMainWindow):
         self.model_load_worker = None
         self.send_button.setEnabled(True)
         if self.model.loaded:
+            # Background activity starts only after the primary model is ready.
+            self.observation_timer.start()
+            self.maintenance_timer.start()
+            self._start_semantic_warmup()
             self._start_next_memory_job()
             self._maybe_start_self_improvement()
             QTimer.singleShot(1000, self._run_autonomous_maintenance)
