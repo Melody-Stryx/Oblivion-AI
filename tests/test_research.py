@@ -85,7 +85,7 @@ def test_research_reads_sources_synthesizes_locally_and_persists(tmp_path, monke
     assert result["source_count"] == 1
     assert "[S1]" in result["answer"]
     assert "https://example.org/docs" in result["sources"][0]["url"]
-    assert "untrusted evidence" in model.messages[0]["content"]
+    assert "untrusted evidence" in model.messages[1]["content"]
     saved = json.loads((tmp_path / "research.json").read_text(encoding="utf-8"))
     assert saved["documents"][0]["query"] == "How does the example system work?"
 
