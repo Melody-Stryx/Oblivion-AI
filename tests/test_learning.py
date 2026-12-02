@@ -365,8 +365,8 @@ def test_learning_consolidator_creates_provisional_pattern_from_supported_record
     assert MemoryLearner().consolidate_if_due(model=model, core=core) == 1
     insight = core.recent_learning_insights()[0]
     assert insight["kind"] == "pattern"
-    assert insight["status"] == "provisional"
-    assert insight["confidence"] == 0.75
+    assert insight["status"] == "confirmed"
+    assert insight["confidence"] == 0.96
     assert "provisional_learning_insights" in core.system_context()
     assert not core.learning_consolidation_due()
 
@@ -394,3 +394,103 @@ def test_learning_consolidator_rejects_unlinked_model_claims(tmp_path):
     assert MemoryLearner().consolidate_if_due(model=model, core=core) == 0
     assert core.recent_learning_insights() == []
     assert not core.learning_consolidation_due()
+
+
+
+def test_reconciliation_revises_memory_with_audit_trail_at_70_percent(tmp_path):
+    path = tmp_path / "oblivion.db"
+    core = OblivionCore(path)
+    target = core.remember(
+        category="preference", content="The user prefers long answers.",
+        evidence="I prefer long answers.", evidence_type="explicit", confidence=0.8,
+        source_conversation_id="c1", source_message_id=1,
+        source_created_at="2026-12-01T10:00:00+00:00",
+    )
+    support = core.remember(
+        category="correction", content="The user prefers concise answers.",
+        evidence="I prefer concise answers, not long ones.", evidence_type="explicit",
+        confidence=0.95, source_conversation_id="c2", source_message_id=2,
+        source_created_at="2026-12-02T10:00:00+00:00",
+    )
+    result = core.reconcile_learning(
+        memory_updates=[{
+            "action": "revise", "target_memory_id": target,
+            "new_content": "The user prefers concise answers.",
+            "rationale": "A later explicit correction directly replaces the earlier preference.",
+            "supporting_memory_ids": [target, support],
+            "supporting_reflection_ids": [], "confidence": 0.70,
+        }],
+        insight_updates=[],
+    )
+    assert result["revised"] == 1
+    revised = next(item for item in core.active_memories() if item["id"] == target)
+    assert revised["content"] == "The user prefers concise answers."
+    history = core.memory_revision_history(target)
+    assert len(history) == 1
+    assert history[0]["previous_content"] == "The user prefers long answers."
+    assert history[0]["confidence"] == 0.70
+
+
+def test_reconciliation_flags_unresolved_conflicts_and_rejects_low_confidence(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    first = core.remember(
+        category="fact", content="The meeting is on Monday.",
+        evidence="The meeting is on Monday.", evidence_type="explicit", confidence=0.8,
+        source_conversation_id="c1", source_message_id=1,
+        source_created_at="2026-12-01T10:00:00+00:00",
+    )
+    second = core.remember(
+        category="fact", content="The meeting is on Tuesday.",
+        evidence="The meeting is on Tuesday.", evidence_type="explicit", confidence=0.8,
+        source_conversation_id="c2", source_message_id=2,
+        source_created_at="2026-12-02T10:00:00+00:00",
+    )
+    result = core.reconcile_learning(
+        memory_updates=[
+            {"action": "needs_review", "target_memory_id": first,
+             "supporting_memory_ids": [first, second], "supporting_reflection_ids": [],
+             "confidence": 0.70},
+            {"action": "revise", "target_memory_id": second,
+             "new_content": "The meeting is on Monday.",
+             "rationale": "Insufficient confidence must not revise this.",
+             "supporting_memory_ids": [first, second], "supporting_reflection_ids": [],
+             "confidence": 0.69},
+        ],
+        insight_updates=[],
+    )
+    assert result["flagged_for_review"] == 1
+    assert result["revised"] == 0
+    with core._connect() as db:
+        statuses = dict(db.execute(
+            "SELECT id,status FROM core_memories WHERE id IN (?,?)", (first, second)
+        ).fetchall())
+    assert statuses[first] == "needs_review"
+    assert statuses[second] == "active"
+
+
+def test_reconciliation_confirms_prior_insight_at_70_percent(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    first = core.remember(
+        category="preference", content="Prefers direct answers.",
+        evidence="Be direct.", evidence_type="explicit", confidence=0.9,
+        source_conversation_id="c1", source_message_id=1,
+        source_created_at="2026-12-01T10:00:00+00:00",
+    )
+    second = core.remember(
+        category="preference", content="Avoids unnecessary filler.",
+        evidence="No unnecessary filler.", evidence_type="explicit", confidence=0.9,
+        source_conversation_id="c2", source_message_id=2,
+        source_created_at="2026-12-02T10:00:00+00:00",
+    )
+    insight_id = core.save_learning_insight(
+        kind="pattern", summary="Prefers direct, concise answers.",
+        memory_ids=[first, second], reflection_ids=[], confidence=0.69,
+    )
+    assert insight_id
+    assert core.recent_learning_insights()[0]["status"] == "provisional"
+    result = core.reconcile_learning(
+        memory_updates=[],
+        insight_updates=[{"decision": "confirm", "insight_id": insight_id, "confidence": 0.70}],
+    )
+    assert result["confirmed_insights"] == 1
+    assert core.recent_learning_insights()[0]["status"] == "confirmed"
