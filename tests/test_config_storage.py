@@ -6,10 +6,11 @@ from oblivion.storage import ConversationStore
 
 def test_settings_round_trip_and_bounds(tmp_path):
     path = tmp_path / "settings.json"
-    settings = Settings(model_path="model.gguf", context_size=8192, max_tokens=500)
+    settings = Settings(model_path="model.gguf", mmproj_path="mmproj.gguf", context_size=8192, max_tokens=500)
     settings.save(path)
     loaded = Settings.load(path)
     assert loaded.model_path == "model.gguf"
+    assert loaded.mmproj_path == "mmproj.gguf"
     assert loaded.context_size == 8192
     assert loaded.max_tokens == 500
     path.write_text(json.dumps({"context_size": 999999, "threads": -10}), encoding="utf-8")
@@ -97,3 +98,20 @@ def test_qt_markdown_renders_bold_italic_and_escaped_asterisks():
     assert format_for("italic").fontItalic()
     assert format_for("both").fontWeight() >= 700
     assert format_for("both").fontItalic()
+
+
+def test_message_attachments_are_persisted_and_retrievable(tmp_path):
+    source = tmp_path / "diagram.png"
+    source.write_bytes(b"image-bytes")
+    store = ConversationStore(tmp_path / "chat.db")
+    conversation_id = store.create_conversation()
+    message_id = store.add_message(conversation_id, "user", "What is this?")
+
+    saved = store.save_message_attachments(message_id, [str(source)])
+
+    assert len(saved) == 1
+    stored_path = __import__("pathlib").Path(saved[0]["path"])
+    assert stored_path.is_file()
+    assert stored_path.read_bytes() == b"image-bytes"
+    assert saved[0]["filename"] == "diagram.png"
+    assert store.attachments_for_message(message_id) == saved
