@@ -92,6 +92,43 @@ class ConversationStore:
     def _now() -> str:
         return datetime.now(timezone.utc).isoformat()
 
+    def get_or_create_continuous_conversation(self) -> str:
+        """Return the sole chat and fold legacy conversations into it without losing messages."""
+        import uuid
+
+        now = self._now()
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT id FROM conversations ORDER BY created_at, id"
+            ).fetchall()
+            if not rows:
+                conversation_id = str(uuid.uuid4())
+                db.execute(
+                    "INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?,?,?,?)",
+                    (conversation_id, "Conversation", now, now),
+                )
+                return conversation_id
+
+            # Keep the oldest conversation ID so existing memory references remain valid.
+            conversation_id = str(rows[0][0])
+            db.execute(
+                "UPDATE messages SET conversation_id=? WHERE conversation_id<>?",
+                (conversation_id, conversation_id),
+            )
+            db.execute(
+                "DELETE FROM conversations WHERE id<>?",
+                (conversation_id,),
+            )
+            latest = db.execute(
+                "SELECT MAX(created_at) FROM messages WHERE conversation_id=?",
+                (conversation_id,),
+            ).fetchone()[0]
+            db.execute(
+                "UPDATE conversations SET title='Conversation', updated_at=? WHERE id=?",
+                (latest or now, conversation_id),
+            )
+        return conversation_id
+
     def create_conversation(self, title: str = "New conversation") -> str:
         conversation_id = str(uuid.uuid4())
         now = self._now()
