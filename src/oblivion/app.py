@@ -854,8 +854,8 @@ class ChatWindow(QMainWindow):
         self.bootstrap_thread.finished.connect(self._starter_model_thread_finished)
         self.send_button.setEnabled(False)
         self._set_status(
-            "No local model is installed. Detecting hardware and downloading a compatible "
-            "Qwen3-4B starter model. This is a one-time setup."
+            "No matching model is installed. Checking current model repositories and "
+            "downloading the best fit for this hardware."
         )
         self.bootstrap_thread.start()
 
