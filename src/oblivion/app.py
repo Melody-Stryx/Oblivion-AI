@@ -322,6 +322,29 @@ class ModelLoadWorker(QObject):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class SelfMaintenanceWorker(QObject):
+    completed = Signal(object)
+
+    def __init__(self, model: LocalModel, request: str, error: BaseException):
+        super().__init__()
+        self.model = model
+        self.request = request
+        self.error = error
+
+    def run(self) -> None:
+        try:
+            from oblivion.self_maintenance import SelfMaintenanceEngine
+            result = SelfMaintenanceEngine().recover(
+                request=self.request, error=self.error, model=self.model
+            )
+        except Exception as exc:
+            result = {
+                "status": "recovery_failed",
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+        self.completed.emit(result)
+
+
 class MemoryWorker(QObject):
     finished = Signal()
     status = Signal(str)
@@ -578,6 +601,11 @@ class ChatWindow(QMainWindow):
         self.self_improvement_engine = SelfImprovementEngine()
         self.self_improvement_thread: QThread | None = None
         self.self_improvement_worker: SelfImprovementWorker | None = None
+        self.maintenance_thread: QThread | None = None
+        self.maintenance_worker: SelfMaintenanceWorker | None = None
+        self.maintenance_timer = QTimer(self)
+        self.maintenance_timer.setInterval(60000)
+        self.maintenance_timer.timeout.connect(self._run_autonomous_maintenance)
         self._active_assistant_message_id: int | None = None
         self._active_generation_conversation_id: str | None = None
         self.conversation_id = self.store.get_or_create_continuous_conversation()
@@ -597,6 +625,7 @@ class ChatWindow(QMainWindow):
         self.observation_timer.timeout.connect(self._observe_screen)
         self._build_ui()
         self.observation_timer.start()
+        self.maintenance_timer.start()
         self._render_history()
         if self.settings.model_path and Path(self.settings.model_path).is_file():
             self._set_status(f"Model ready: {Path(self.settings.model_path).name}")
@@ -604,6 +633,62 @@ class ChatWindow(QMainWindow):
             self._set_status("Open Models to install or select a local GGUF model.")
         self._start_semantic_warmup()
         self._maybe_start_self_improvement()
+
+    def _run_autonomous_maintenance(self) -> None:
+        """Repair high-confidence, previously isolated mod failures while idle."""
+        if (
+            self._closing or not self.model.loaded or self.maintenance_thread is not None
+            or self._model_workers_active()
+        ):
+            return
+        try:
+            failures = ModHealth().pending_failures()
+        except Exception as exc:
+            self._set_status(f"Maintenance diagnostics failed: {type(exc).__name__}: {exc}")
+            return
+        if not failures:
+            return
+        request = (
+            "Autonomously diagnose and repair the following mod failures. Inspect the preserved "
+            "mod source and current project, identify the actual cause, make the smallest safe "
+            "correction, add regression coverage where appropriate, and validate before staging. "
+            "Do not re-enable a mod unless validation passes.\n\n"
+            + json.dumps(failures, ensure_ascii=False, indent=2)[:12000]
+        )
+        self.maintenance_thread = QThread(self)
+        self.maintenance_worker = SelfMaintenanceWorker(
+            self.model, request, RuntimeError("Previously recorded mod startup/regression failure")
+        )
+        self.maintenance_worker.moveToThread(self.maintenance_thread)
+        self.maintenance_thread.started.connect(self.maintenance_worker.run)
+        self.maintenance_worker.completed.connect(self._autonomous_maintenance_completed)
+        self.maintenance_worker.completed.connect(self.maintenance_thread.quit)
+        self.maintenance_worker.completed.connect(self.maintenance_worker.deleteLater)
+        self.maintenance_thread.finished.connect(self.maintenance_thread.deleteLater)
+        self.maintenance_thread.finished.connect(self._autonomous_maintenance_finished)
+        self._set_status("Oblivion detected a recorded mod failure and is investigating it.")
+        self.maintenance_thread.start()
+
+    def _autonomous_maintenance_completed(self, result: dict) -> None:
+        status = result.get("status", "recovery_failed")
+        repair = result.get("repair") or {}
+        if status == "repair_staged":
+            checks = repair.get("checks", {})
+            self._set_status(
+                "Autonomous repair staged. "
+                f"Tests: {checks.get('tests', 'not reported')}. Restart to activate the repair."
+            )
+        elif status == "no_change":
+            self._set_status("Autonomous diagnostics found no safe mod repair; evidence was recorded.")
+        else:
+            self._set_status(
+                "Autonomous maintenance could not complete: "
+                + str(result.get("error") or repair.get("error") or status)[:500]
+            )
+
+    def _autonomous_maintenance_finished(self) -> None:
+        self.maintenance_thread = None
+        self.maintenance_worker = None
 
     def _start_semantic_warmup(self) -> None:
         if (
@@ -1355,7 +1440,7 @@ class ChatWindow(QMainWindow):
             for worker in (
                 self.thread, self.benchmark_thread, self.learning_thread,
                 self.self_improvement_thread, self.observation_thread,
-                self.semantic_warmup_thread,
+                self.semantic_warmup_thread, self.maintenance_thread,
             )
         )
 
@@ -1456,6 +1541,7 @@ class ChatWindow(QMainWindow):
         if self.model.loaded:
             self._start_next_memory_job()
             self._maybe_start_self_improvement()
+            QTimer.singleShot(1000, self._run_autonomous_maintenance)
             if self.composer.toPlainText().strip() or self._pending_images:
                 QTimer.singleShot(0, self._send)
 
@@ -2250,6 +2336,7 @@ class ChatWindow(QMainWindow):
         self._closing = True
         observation_was_active = self.observation_timer.isActive()
         self.observation_timer.stop()
+        self.maintenance_timer.stop()
         self._stop()
 
         # Background inference checks this flag between generated tokens. Stop
@@ -2264,6 +2351,7 @@ class ChatWindow(QMainWindow):
             ("learning", self.learning_thread, 20000),
             ("screen observation", self.observation_thread, 20000),
             ("semantic warm-up", self.semantic_warmup_thread, 20000),
+            ("autonomous maintenance", self.maintenance_thread, 60000),
         )
         for label, worker_thread, timeout_ms in workers:
             if worker_thread is None or not worker_thread.isRunning():
