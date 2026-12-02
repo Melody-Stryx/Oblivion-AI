@@ -975,7 +975,10 @@ class ChatWindow(QMainWindow):
             self._set_status("Background self-improvement paused for chat; it will resume when idle.")
         elif status == "studied":
             study = result.get("code_study", {})
-            self._set_status(f"Studying own source: {study.get('path', 'module')}")
+            self._set_status(
+                f"Studying own source: {study.get('path', 'module')} "
+                f"(chunk {study.get('chunk', 1)}/{study.get('chunks_total', 1)})"
+            )
         elif status == "no_change":
             study = result.get("code_study", {})
             if study.get("status") == "studied":
