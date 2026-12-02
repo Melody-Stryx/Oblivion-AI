@@ -109,20 +109,20 @@ def test_reasoning_filter_does_not_require_final_answer_label():
 
 def test_suppresses_third_person_internal_request_narration():
     source = (
-        "The user is asking me to inspect my architecture.\\n"
-        "First, I need to remember that I am Oblivion.\\n"
-        "1. I should inspect the source.\\n"
-        "A worthwhile optimization is caching the architecture map.\\n"
+        "The user is asking me to inspect my architecture.\n"
+        "First, I need to remember that I am Oblivion.\n"
+        "1. I should inspect the source.\n"
+        "A worthwhile optimization is caching the architecture map.\n"
     )
     assert sanitize_output(source) == (
-        "A worthwhile optimization is caching the architecture map.\\n"
+        "A worthwhile optimization is caching the architecture map.\n"
     )
 
 
 def test_suppresses_internal_narration_without_hiding_direct_answer():
     source = (
-        "The user is asking me a question.\\n"
-        "I should check the evidence.\\n"
-        "The answer is 42.\\n"
+        "The user is asking me a question.\n"
+        "I should check the evidence.\n"
+        "The answer is 42.\n"
     )
-    assert sanitize_output(source) == "The answer is 42.\\n"
+    assert sanitize_output(source) == "The answer is 42.\n"
