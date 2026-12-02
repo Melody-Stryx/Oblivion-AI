@@ -1344,6 +1344,13 @@ class ChatWindow(QMainWindow):
         if dialog.selected_projector:
             self.settings.mmproj_path = dialog.selected_projector
             self.settings.save()
+        if dialog.selected_projector and not dialog.selected_model:
+            QMessageBox.information(
+                self, "Select the matching vision model",
+                "The projector is installed. Select its matching base vision model in the model library "
+                "before loading the pair.",
+            )
+            return
         selected_model = dialog.selected_model or self.settings.model_path
         if selected_model:
             self._load_model_async(
