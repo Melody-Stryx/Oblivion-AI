@@ -269,7 +269,7 @@ class GenerationWorker(QObject):
             ):
                 safe_part = sanitizer.feed(part)
                 if safe_part:
-                    # Enforce the prose rule before display and durable logging.
+                    # Persist and display the exact model output after reasoning filtering.
                     visible_characters += len(safe_part)
                     self.store.append_message_content(self.assistant_message_id, safe_part)
                     self.chunk.emit(safe_part)
@@ -2527,7 +2527,7 @@ class ChatWindow(QMainWindow):
 
         # Learning is queued independently of response generation. If a newer
         # chat pre-empts a background pass, the interrupted message is retried.
-        if self.model.loaded and generation_conversation_id:
+        if self.model.loaded and generation_conversation_id and pending_edit is None:
             messages = self.store.messages_with_ids(generation_conversation_id)
             if len(messages) >= 2 and messages[-1]["role"] == "assistant":
                 previous_user = next(
