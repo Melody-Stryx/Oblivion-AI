@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
-from datetime import datetime, timezone
 from pathlib import Path
 from oblivion.config import data_directory
 from oblivion.code_mods import CodeModEngine
@@ -30,14 +29,6 @@ class SelfImprovementEngine:
         temp = self.path.with_suffix(".json.tmp")
         temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
         temp.replace(self.path)
-
-    @staticmethod
-    def _time(value):
-        try:
-            parsed = datetime.fromisoformat(value)
-            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-        except (TypeError, ValueError):
-            return None
 
     @staticmethod
     def _count(store):
