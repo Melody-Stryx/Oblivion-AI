@@ -1,249 +1,156 @@
-"""Qt dialog for managing local GGUF models."""
+"""Local GGUF model library and Hugging Face downloader."""
 
 from __future__ import annotations
 
-import shutil
+import re
+import json
+import os
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
-from threading import Event
-
-from PySide6.QtCore import QObject, QThread, Signal, Qt
-from PySide6.QtWidgets import (
-    QApplication, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QMessageBox, QProgressDialog, QPushButton, QVBoxLayout,
-    QLineEdit,
-)
-
-from oblivion.model_manager import ModelManager, RemoteGGUF
+from typing import Callable
 
 
-class ModelLibraryWorker(QObject):
-    completed = Signal(object)
-    failed = Signal(str)
-    progress = Signal(int, object)
+@dataclass(frozen=True, slots=True)
+class RemoteGGUF:
+    repo_id: str
+    filename: str
+    size: int | None
 
-    def __init__(self, operation: str, manager: ModelManager, *, repo_id: str = "",
-                 model: RemoteGGUF | None = None, source: str = ""):
-        super().__init__()
-        self.operation = operation
-        self.manager = manager
-        self.repo_id = repo_id
-        self.model = model
-        self.source = source
-        self.cancel_event = Event()
+    @property
+    def display_size(self) -> str:
+        if self.size is None:
+            return "Size unknown"
+        return f"{self.size / (1024 ** 3):.2f} GB"
 
-    def run(self) -> None:
+
+class ModelManager:
+    """Manages local GGUF files and downloads public GGUFs from Hugging Face."""
+
+    def __init__(self, models_dir: Path | None = None) -> None:
+        self.models_dir = models_dir or Path(__file__).resolve().parents[2] / "models"
+        self.models_dir.mkdir(parents=True, exist_ok=True)
+
+    def installed_models(self) -> list[Path]:
+        return sorted(
+            (
+                path for path in self.models_dir.glob("*.gguf")
+                if path.is_file() and not self._is_projector(path)
+            ),
+            key=lambda path: path.name.casefold(),
+        )
+
+    @staticmethod
+    def _is_projector(path: Path) -> bool:
+        name = path.name.casefold()
+        return name.startswith("mmproj") or ".mmproj." in name
+
+    def installed_projectors(self) -> list[Path]:
+        return sorted(
+            (
+                path for path in self.models_dir.glob("*.gguf")
+                if path.is_file() and self._is_projector(path)
+            ),
+            key=lambda path: path.name.casefold(),
+        )
+
+    def discover(self, repo_id: str) -> list[RemoteGGUF]:
+        repo_id = repo_id.strip().strip("/")
+        parts = repo_id.split("/")
+        if (
+            len(parts) != 2
+            or any(not part or part in {".", ".."} or part.strip() != part for part in parts)
+            or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", part) for part in parts)
+        ):
+            raise ValueError("Enter a valid Hugging Face repository ID in owner/repository format.")
+        url = f"https://huggingface.co/api/models/{repo_id}"
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "Oblivion-AI/0.1", "Accept": "application/json"}
+        )
         try:
-            if self.operation == "discover":
-                result = self.manager.discover(self.repo_id)
-            elif self.operation == "download" and self.model is not None:
-                result = self.manager.download(
-                    self.model,
-                    progress=lambda done, total: self.progress.emit(done, total),
-                    cancelled=self.cancel_event.is_set,
-                )
-            elif self.operation == "import":
-                source = Path(self.source)
-                target = self.manager.models_dir / source.name
-                if source.resolve() != target.resolve():
-                    if target.exists():
-                        raise FileExistsError(f"{target.name} is already in the model library.")
-                    shutil.copy2(source, target)
-                result = target
-            else:
-                raise ValueError("Unknown model-library operation.")
-            self.completed.emit(result)
-        except InterruptedError as exc:
-            self.completed.emit(exc)
-        except Exception as exc:
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401 or exc.code == 403:
+                raise RuntimeError("This repository is private or gated. Only public repositories are supported currently.") from exc
+            if exc.code == 404:
+                raise RuntimeError("Hugging Face repository not found.") from exc
+            raise RuntimeError(f"Hugging Face returned HTTP {exc.code}.") from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise RuntimeError(f"Could not reach Hugging Face: {exc}") from exc
 
+        files = []
+        for item in payload.get("siblings", []):
+            name = item.get("rfilename", "")
+            if name.lower().endswith(".gguf"):
+                size = item.get("size")
+                if size is None:
+                    size = (item.get("lfs") or {}).get("size")
+                files.append(RemoteGGUF(repo_id, name, int(size) if size is not None else None))
+        return sorted(files, key=lambda item: (item.size is None, item.size or 0, item.filename.casefold()))
 
-class ModelLibraryDialog(QDialog):
-    def __init__(self, manager: ModelManager, selected_path: str = "", parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Local Model Library")
-        self.resize(700, 540)
-        self.manager = manager
-        self.selected_model = ""
-        self._worker_thread: QThread | None = None
-        self._worker: ModelLibraryWorker | None = None
-        self._progress: QProgressDialog | None = None
-        layout = QVBoxLayout(self)
+    def download(
+        self,
+        model: RemoteGGUF,
+        *,
+        progress: Callable[[int, int | None], None] | None = None,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> Path:
+        filename = Path(model.filename)
+        if filename.is_absolute() or ".." in filename.parts or filename.suffix.lower() != ".gguf":
+            raise ValueError("Invalid GGUF filename.")
+        target = self.models_dir / filename.name
+        partial = target.with_name(target.name + ".partial")
+        target.parent.mkdir(parents=True, exist_ok=True)
 
-        layout.addWidget(QLabel("Installed local models"))
-        self.local = QListWidget()
-        layout.addWidget(self.local, 1)
-        self._refresh_local(selected_path)
+        url = f"https://huggingface.co/{model.repo_id}/resolve/main/{model.filename}"
+        existing = partial.stat().st_size if partial.exists() else 0
+        headers = {"User-Agent": "Oblivion-AI/0.1"}
+        if existing:
+            headers["Range"] = f"bytes={existing}-"
+        request = urllib.request.Request(url, headers=headers)
 
-        row = QHBoxLayout()
-        import_button = QPushButton("Import GGUF…")
-        import_button.clicked.connect(self._import)
-        use_button = QPushButton("Use selected model")
-        use_button.clicked.connect(self._use)
-        row.addWidget(import_button)
-        row.addStretch(1)
-        row.addWidget(use_button)
-        layout.addLayout(row)
+        try:
+            response = urllib.request.urlopen(request, timeout=60)
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"Model download failed with HTTP {exc.code}.") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"Could not start model download: {exc}") from exc
 
-        layout.addWidget(QLabel("Discover downloadable GGUF files"))
-        repo_row = QHBoxLayout()
-        self.repo = QLineEdit("Qwen/Qwen3-14B-GGUF")
-        self.repo.setPlaceholderText("Hugging Face repository: owner/name")
-        find_button = QPushButton("Find models")
-        find_button.clicked.connect(self._discover)
-        repo_row.addWidget(self.repo, 1)
-        repo_row.addWidget(find_button)
-        layout.addLayout(repo_row)
+        with response:
+            status = getattr(response, "status", response.getcode())
+            if existing and status != 206:
+                existing = 0
+                partial.unlink(missing_ok=True)
+            total_header = response.headers.get("Content-Range", "").rsplit("/", 1)
+            total = model.size
+            if len(total_header) == 2 and total_header[1].isdigit():
+                total = int(total_header[1])
+            elif total is None and response.headers.get("Content-Length", "").isdigit():
+                total = existing + int(response.headers["Content-Length"])
+            mode = "ab" if existing else "wb"
+            downloaded = existing
+            with partial.open(mode) as output:
+                while True:
+                    if cancelled and cancelled():
+                        raise InterruptedError("Download cancelled. The partial file was kept so it can resume later.")
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    downloaded += len(chunk)
+                    if progress:
+                        progress(downloaded, total)
+                output.flush()
+                os.fsync(output.fileno())
 
-        self.remote = QListWidget()
-        layout.addWidget(self.remote, 1)
-        actions = QHBoxLayout()
-        download_button = QPushButton("Download selected")
-        download_button.clicked.connect(self._download)
-        close_button = QPushButton("Close")
-        close_button.clicked.connect(self.reject)
-        actions.addStretch(1)
-        actions.addWidget(download_button)
-        actions.addWidget(close_button)
-        layout.addLayout(actions)
-
-    def _refresh_local(self, selected: str = "") -> None:
-        self.local.clear()
-        for path in self.manager.installed_models():
-            item = QListWidgetItem(path.name)
-            item.setData(Qt.ItemDataRole.UserRole, str(path))
-            self.local.addItem(item)
-            if selected and Path(selected).resolve() == path.resolve():
-                self.local.setCurrentItem(item)
-
-    def _import(self) -> None:
-        if self._worker_thread is not None:
-            return
-        chosen, _ = QFileDialog.getOpenFileName(
-            self, "Import a local GGUF", str(Path.home()), "GGUF models (*.gguf)"
-        )
-        if chosen:
-            self._start_worker(
-                ModelLibraryWorker("import", self.manager, source=chosen),
-                "Importing model…",
+        if total is not None and partial.stat().st_size != total:
+            raise RuntimeError(
+                f"Download is incomplete ({partial.stat().st_size} of {total} bytes). "
+                "Run the download again to resume."
             )
-
-    def _use(self) -> None:
-        item = self.local.currentItem()
-        if item is None:
-            QMessageBox.information(self, "Select a model", "Choose an installed model first.")
-            return
-        self.selected_model = item.data(Qt.ItemDataRole.UserRole)
-        self.accept()
-
-    def _start_worker(self, worker: ModelLibraryWorker, label: str) -> None:
-        if self._worker_thread is not None:
-            return
-        self._worker_thread = QThread(self)
-        self._worker = worker
-        worker.moveToThread(self._worker_thread)
-        self._worker_thread.started.connect(worker.run)
-        worker.completed.connect(self._worker_completed)
-        worker.failed.connect(self._worker_failed)
-        worker.progress.connect(self._download_progress)
-        worker.completed.connect(self._worker_thread.quit)
-        worker.failed.connect(self._worker_thread.quit)
-        worker.completed.connect(worker.deleteLater)
-        worker.failed.connect(worker.deleteLater)
-        self._worker_thread.finished.connect(self._worker_thread.deleteLater)
-        self._worker_thread.finished.connect(self._worker_finished)
-        self._set_busy(True)
-        self._progress = QProgressDialog(label, "Cancel", 0, 100, self)
-        self._progress.setWindowTitle("Model library")
-        self._progress.setWindowModality(Qt.WindowModality.WindowModal)
-        self._progress.setMinimumDuration(0)
-        self._progress.setValue(0)
-        self._progress.canceled.connect(worker.cancel_event.set)
-        self._worker_thread.start()
-
-    def _set_busy(self, busy: bool) -> None:
-        for widget in (self.local, self.remote):
-            widget.setEnabled(not busy)
-        for button in self.findChildren(QPushButton):
-            button.setEnabled(not busy)
-
-    def _download_progress(self, done: int, total: object) -> None:
-        if self._progress is None:
-            return
-        if isinstance(total, int) and total > 0:
-            self._progress.setRange(0, 100)
-            self._progress.setValue(min(100, int(done * 100 / total)))
-            self._progress.setLabelText(
-                f"Downloading model…\n{done / (1024 ** 3):.2f} / {total / (1024 ** 3):.2f} GB"
-            )
-        else:
-            self._progress.setRange(0, 0)
-            self._progress.setLabelText(f"Downloading model…\n{done / (1024 ** 3):.2f} GB")
-
-    def _worker_completed(self, result: object) -> None:
-        if isinstance(result, InterruptedError):
-            QMessageBox.information(self, "Download paused", str(result))
-        elif isinstance(result, list):
-            self.remote.clear()
-            for model in result:
-                item = QListWidgetItem(f"{model.filename}  |  {model.display_size}")
-                item.setData(Qt.ItemDataRole.UserRole, model)
-                self.remote.addItem(item)
-            if not result:
-                QMessageBox.information(
-                    self, "No GGUF files",
-                    "No GGUF files were found in that public repository.",
-                )
-        elif isinstance(result, Path):
-            self.selected_model = str(result)
-            self._refresh_local(self.selected_model)
-            QMessageBox.information(self, "Model ready", f"Installed {result.name}")
-        self._finish_progress()
-
-    def _worker_failed(self, error: str) -> None:
-        QMessageBox.warning(self, "Model library operation failed", error)
-        self._finish_progress()
-
-    def _finish_progress(self) -> None:
-        if self._progress is not None:
-            self._progress.close()
-            self._progress = None
-
-    def _worker_finished(self) -> None:
-        self._worker_thread = None
-        self._worker = None
-        self._set_busy(False)
-
-    def _discover(self) -> None:
-        if self._worker_thread is not None:
-            return
-        self.remote.clear()
-        self._start_worker(
-            ModelLibraryWorker("discover", self.manager, repo_id=self.repo.text().strip()),
-            "Searching Hugging Face…",
-        )
-
-    def _download(self) -> None:
-        if self._worker_thread is not None:
-            return
-        item = self.remote.currentItem()
-        if item is None:
-            QMessageBox.information(self, "Select a model", "Choose a GGUF file to download.")
-            return
-        model: RemoteGGUF = item.data(Qt.ItemDataRole.UserRole)
-        self._start_worker(
-            ModelLibraryWorker("download", self.manager, model=model),
-            f"Preparing {model.filename}…",
-        )
-
-    def closeEvent(self, event) -> None:
-        if self._worker_thread is not None and self._worker_thread.isRunning():
-            if self._worker is not None:
-                self._worker.cancel_event.set()
-            QMessageBox.information(
-                self, "Model operation in progress",
-                "The operation is stopping. Close the model library after it finishes.",
-            )
-            event.ignore()
-            return
-        super().closeEvent(event)
+        if target.exists():
+            target = self.models_dir / f"{filename.stem}-{model.repo_id.split('/')[-1]}{filename.suffix}"
+        partial.replace(target)
+        return target
