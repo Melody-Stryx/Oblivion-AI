@@ -636,7 +636,10 @@ class CodeModEngine:
             if not isinstance(content, str) or not content.strip():
                 raise ValueError(f"The repair returned no complete source for {path}.")
             repaired[Path(path)] = content
-        if set(path.as_posix() for path in repaired) != expected:
+        repaired_sources = {
+            path.as_posix() for path, content in repaired.items() if content is not None
+        }
+        if repaired_sources != expected:
             raise ValueError("The repair did not account for every changed source file.")
         return repaired, str(result.get("diagnosis", "")).strip()[:1200]
 
