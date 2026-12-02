@@ -376,3 +376,13 @@ def test_load_configures_native_multimodal_handler(tmp_path, monkeypatch):
     assert runtime.supports_vision
     assert captured["mmproj_path"] == str(projector_path)
     assert "chat_handler" not in captured
+
+
+def test_reasoning_is_visible_only_when_debug_setting_is_enabled():
+    chunks = iter(["Answer ", "<think>private reasoning", "</think>", " done"])
+    assert "".join(_filter_reasoning_chunks(chunks, include_reasoning=True)) == (
+        "Answer private reasoning done"
+    )
+
+    hidden = iter(["Answer ", "<think>private reasoning", "</think>", " done"])
+    assert "".join(_filter_reasoning_chunks(hidden)) == "Answer  done"

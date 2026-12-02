@@ -20,8 +20,10 @@ class InferenceInterruptedError(RuntimeError):
 
 
 
-def _filter_reasoning_chunks(chunks: Iterator[str]) -> Iterator[str]:
-    """Remove Qwen-style private reasoning blocks, including tags split across chunks."""
+def _filter_reasoning_chunks(
+    chunks: Iterator[str], *, include_reasoning: bool = False,
+) -> Iterator[str]:
+    """Hide private reasoning by default; optionally expose its text for debugging."""
     opening = "<think>"
     closing = "</think>"
     buffer = ""
@@ -34,9 +36,14 @@ def _filter_reasoning_chunks(chunks: Iterator[str]) -> Iterator[str]:
             if in_reasoning:
                 end = lowered.find(closing)
                 if end >= 0:
+                    if include_reasoning and buffer[:end]:
+                        yield buffer[:end]
                     buffer = buffer[end + len(closing):]
                     in_reasoning = False
                     continue
+                safe_length = len(buffer) - (len(closing) - 1)
+                if include_reasoning and safe_length > 0:
+                    yield buffer[:safe_length]
                 buffer = buffer[-(len(closing) - 1):]
                 break
 
@@ -56,6 +63,8 @@ def _filter_reasoning_chunks(chunks: Iterator[str]) -> Iterator[str]:
             break
 
     if not in_reasoning and buffer:
+        yield buffer
+    elif in_reasoning and include_reasoning and buffer:
         yield buffer
 
 
@@ -340,6 +349,7 @@ class LocalModel:
         max_tokens: int = 1024,
         temperature: float = 0.7,
         cancel: Event | None = None,
+        show_thinking: bool = False,
     ) -> Iterator[str]:
         with self._lock:
             if self._model is None:
@@ -406,7 +416,7 @@ class LocalModel:
                     )
 
             first_visible = False
-            for visible in _filter_reasoning_chunks(text_chunks()):
+            for visible in _filter_reasoning_chunks(text_chunks(), include_reasoning=show_thinking):
                 if not first_visible:
                     first_visible = True
                     logging.getLogger(__name__).info(

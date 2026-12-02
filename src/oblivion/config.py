@@ -23,6 +23,7 @@ class Settings:
     context_size: int = 8192
     max_tokens: int = 1024
     temperature: float = 0.7
+    show_thinking: bool = False
     threads: int = max(2, min(8, (os.cpu_count() or 4) - 2))
     username: str = "You"
     observation_interval_seconds: int = 4
@@ -43,6 +44,7 @@ class Settings:
                 context_size=_bounded_int(raw.get("context_size"), 8192, 2048, 32768),
                 max_tokens=_bounded_int(raw.get("max_tokens"), 1024, 64, 8192),
                 temperature=_bounded_float(raw.get("temperature"), 0.7, 0.0, 2.0),
+                show_thinking=bool(raw.get("show_thinking", False)),
                 threads=_bounded_int(raw.get("threads"), cls().threads, 1, 64),
                 username=str(raw.get("username", "You")).strip() or "You",
                 observation_interval_seconds=_bounded_int(raw.get("observation_interval_seconds"), 4, 1, 300),

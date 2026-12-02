@@ -264,6 +264,7 @@ class GenerationWorker(QObject):
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
                 temperature=self.settings.temperature, cancel=self.cancel,
+                show_thinking=self.settings.show_thinking,
             ):
                 safe_part = sanitizer.feed(part)
                 if safe_part:
@@ -1115,6 +1116,10 @@ class ChatWindow(QMainWindow):
         confidence_threshold.setValue(self.settings.observation_auto_accept_threshold)
         layout.addWidget(confidence_threshold)
 
+        show_thinking = QCheckBox("Show thinking (development/debugging)")
+        show_thinking.setChecked(self.settings.show_thinking)
+        layout.addWidget(show_thinking)
+
         memories_button = QPushButton("Correct memories")
         memories_button.clicked.connect(self._manage_memories)
         layout.addWidget(memories_button)
@@ -1146,6 +1151,7 @@ class ChatWindow(QMainWindow):
             self.settings.observation_interval_seconds = normal_interval.value()
             self.settings.game_observation_interval_seconds = game_interval.value()
             self.settings.observation_auto_accept_threshold = confidence_threshold.value()
+            self.settings.show_thinking = show_thinking.isChecked()
             self.settings.save()
             self._next_observation_at = 0.0
             dialog.accept()
