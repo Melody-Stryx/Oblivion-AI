@@ -963,6 +963,14 @@ class ChatWindow(QMainWindow):
                     f"{experience.get('summary', '')}\n{experience.get('details', '')}"
                 )
                 learned_items.addItem(label)
+            for reflection in self.core.recent_reflections(limit=100):
+                label = (
+                    f"[Response reflection | {reflection.get('outcome', 'reviewed').title()} | "
+                    f"{float(reflection.get('confidence', 0.0)):.0%}] "
+                    f"{reflection.get('lesson', '')}\\n"
+                    f"Feedback: {reflection.get('feedback_quote', '')}"
+                )
+                learned_items.addItem(label)
             for insight in self.core.recent_learning_insights(limit=30):
                 label = (
                     f"[Insight | {insight.get('status', 'provisional').title()} | "
