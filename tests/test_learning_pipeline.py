@@ -1,5 +1,6 @@
 from oblivion.core import OblivionCore
 from oblivion.learning import MemoryLearner
+from oblivion.storage import ConversationStore
 
 
 def test_screen_observations_enter_knowledge_consolidation(tmp_path):
