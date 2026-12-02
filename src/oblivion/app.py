@@ -506,6 +506,7 @@ class ChatWindow(QMainWindow):
         self._observation_failures = 0
         self._pending_chat_prompt: str | None = None
         self._last_observation_summary = ""
+        self._pending_images: list[str] = []
         self.observation_timer = QTimer(self)
         self.observation_timer.setInterval(1000)
         self.observation_timer.timeout.connect(self._observe_screen)
@@ -572,6 +573,16 @@ class ChatWindow(QMainWindow):
         self.composer.setPlaceholderText("Message Oblivion…")
         self.composer.setFixedHeight(100)
         panel_layout.addWidget(self.composer)
+        attachment_row = QHBoxLayout()
+        self.attach_image_button = QPushButton("Attach images")
+        self.attach_image_button.clicked.connect(self._attach_images)
+        self.attachments_label = QLabel("No images attached")
+        self.clear_images_button = QPushButton("Clear")
+        self.clear_images_button.clicked.connect(self._clear_images)
+        attachment_row.addWidget(self.attach_image_button)
+        attachment_row.addWidget(self.attachments_label, 1)
+        attachment_row.addWidget(self.clear_images_button)
+        panel_layout.addLayout(attachment_row)
         actions = QHBoxLayout()
         self.send_button = QPushButton("Send")
         self.send_button.clicked.connect(self._send)
@@ -585,6 +596,33 @@ class ChatWindow(QMainWindow):
         layout.addWidget(panel)
         self.setCentralWidget(root)
         self._refresh_learning_button()
+
+    def _attach_images(self) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Attach images", str(Path.home()),
+            "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff)",
+        )
+        if paths:
+            supported = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+            self._pending_images = list(dict.fromkeys(
+                self._pending_images + [
+                    path for path in paths
+                    if Path(path).suffix.lower() in supported
+                    and Path(path).is_file()
+                    and Path(path).stat().st_size <= 20 * 1024 * 1024
+                ]
+            ))[:8]
+            self._refresh_attachments_label()
+
+    def _clear_images(self) -> None:
+        self._pending_images.clear()
+        self._refresh_attachments_label()
+
+    def _refresh_attachments_label(self) -> None:
+        names = [Path(path).name for path in self._pending_images]
+        self.attachments_label.setText(
+            f"{len(names)} image(s): " + ", ".join(names) if names else "No images attached"
+        )
 
     def _set_status(self, text: str) -> None:
         self.status.setText(text)
@@ -1237,8 +1275,11 @@ class ChatWindow(QMainWindow):
 
     def _send(self) -> None:
         prompt = self.composer.toPlainText().strip()
+        image_paths = list(self._pending_images)
+        if not prompt and image_paths:
+            prompt = "Please examine the attached image(s) and describe what you can determine."
         if (
-            not prompt or self.thread is not None or self.model_load_thread is not None
+            (not prompt and not image_paths) or self.thread is not None or self.model_load_thread is not None
             or not self.conversation_id or self._pending_chat_prompt is not None
         ):
             return
@@ -1279,7 +1320,12 @@ class ChatWindow(QMainWindow):
                         return
                 if not self.model.loaded:
                     return
-            source_message_id = self.store.add_message(self.conversation_id, "user", prompt)
+            visible_prompt = prompt
+            if image_paths:
+                visible_prompt += "\n\n[Attached image(s): " + ", ".join(Path(p).name for p in image_paths) + "]"
+            source_message_id = self.store.add_message(self.conversation_id, "user", visible_prompt)
+            self._pending_images = []
+            self._refresh_attachments_label()
             self.composer.clear()
             self._render_history()
             if self.store.conversation_title(self.conversation_id) == "New conversation":
@@ -1462,6 +1508,11 @@ class ChatWindow(QMainWindow):
                 if screen_context:
                     messages.append({"role": "system", "content": screen_context})
             messages.extend(self.store.messages(self.conversation_id))
+            if image_paths:
+                for item in reversed(messages):
+                    if item.get("role") == "user":
+                        item["content"] = prompt
+                        break
             assistant_message_id = self.store.add_message(self.conversation_id, "assistant", "")
             self._active_assistant_message_id = assistant_message_id
             self._active_generation_conversation_id = self.conversation_id
@@ -1474,7 +1525,8 @@ class ChatWindow(QMainWindow):
             self.thread = QThread()
             self.worker = GenerationWorker(
                 self.model, messages, self.settings, self.cancel_event,
-                self.store, assistant_message_id,
+                self.store, assistant_message_id, image_paths, self.vision_analyzer,
+                source_message_id if image_paths else None,
             )
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
