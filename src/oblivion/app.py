@@ -417,8 +417,26 @@ class MemoryWorker(QObject):
             return
 
         if failures:
+            recovery_status = "diagnostics recorded"
+            try:
+                from oblivion.self_maintenance import SelfMaintenanceEngine
+                incident = SelfMaintenanceEngine().recover(
+                    request=(
+                        "Autonomously diagnose and repair the failed background learning "
+                        "pipeline while preserving existing memories and conversation data. "
+                        "Failures: " + " | ".join(failures[:8])
+                    ),
+                    error=RuntimeError("Background learning pipeline failed: " + " | ".join(failures[:8])),
+                    model=self.model,
+                )
+                recovery_status = str(incident.get("status", recovery_status))
+            except Exception as maintenance_error:
+                recovery_status = (
+                    "recovery failed: " + f"{type(maintenance_error).__name__}: {maintenance_error}"
+                )
             self.status.emit(
-                "Learning needs attention: " + " | ".join(failures[:3])
+                "Learning encountered errors: " + " | ".join(failures[:3])
+                + f". Autonomous maintenance: {recovery_status}."
             )
         else:
             self.status.emit(
