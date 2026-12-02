@@ -30,6 +30,7 @@ _MODULE_ROLES = {
     "research": ("Public web search, source retrieval, local-model synthesis, citations, and persistent research library.", "high"),
     "text_policy": ("Output-level punctuation enforcement with code exemptions.", "normal"),
     "model_manager": ("Local model discovery, download, and installation.", "medium"),
+    "hardware": ("CPU, RAM, and NVIDIA VRAM discovery with hardware-aware starter-model and runtime recommendations.", "high"),
     "model_library": ("Model library user interface.", "medium"),
 }
 
@@ -49,6 +50,7 @@ _CAPABILITIES = [
     {"name": "General multi-module self-editing", "status": "implemented", "components": ["code_mods"]},
     {"name": "Autonomous evidence-gated self-improvement", "status": "implemented", "components": ["self_improvement", "code_mods", "core"], "detail": "Reviews project structure, explicit feedback, outcomes, failed mods, and change history during idle time. It may stage one high-confidence reversible improvement after validation, or choose no change."},
     {"name": "Independent web research", "status": "implemented", "components": ["research", "app", "inference"], "detail": "Explicit research requests trigger public web search and page retrieval. The configured local model compares sources, synthesizes cited findings, distinguishes uncertainty, and saves durable research notes locally. No cloud inference is used."},
+    {"name": "Hardware-aware starter-model provisioning", "status": "implemented", "components": ["hardware", "model_manager", "app"], "detail": "At startup, detect CPU, RAM, and NVIDIA VRAM. Preserve a valid user model; otherwise select an installed model or download a modest Qwen3-4B GGUF quantization and tune initial context and CPU threads. Downloads are resumable and cancellable."},
     {"name": "Voice and screen observation", "status": "not_implemented", "components": []},
     {"name": "Autonomous external task execution", "status": "not_implemented", "components": []},
 ]
