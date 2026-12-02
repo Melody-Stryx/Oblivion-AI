@@ -8,11 +8,20 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import re
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
 from oblivion.config import data_directory
+
+def is_source_inspection_request(query: str) -> bool:
+    """Recognise requests that require current project source as evidence."""
+    return bool(re.search(
+        r"\b(inspect|review|audit|architecture|optim(?:ize|ise|ization|isation)s?|"
+        r"improvement|your code|source code|codebase)\b",
+        query, re.IGNORECASE,
+    ))
 
 
 _MODULE_ROLES = {
@@ -459,7 +468,7 @@ class CodeStudyEngine:
             if term not in {"your", "this", "that", "with", "from", "current", "identify"}
         }
         architecture_request = bool(re.search(
-            r"\b(architecture|overall|system|optimi[sz]e|improvement|inspect|review)\b",
+            r"\b(architecture|overall|system|optim(?:ize|ise|ization|isation)s?|improvement|inspect|review)\b",
             query, re.IGNORECASE,
         ))
         architecture_priority = {

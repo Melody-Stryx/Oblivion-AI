@@ -1,5 +1,5 @@
 import json
-from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
+from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine, is_source_inspection_request
 
 
 def _project(tmp_path):
@@ -176,3 +176,14 @@ def test_on_demand_source_inspection_reads_current_architecture_files(tmp_path):
     assert "src/oblivion/inference.py" in inspected
     assert "class LocalModel" in inspected
     assert "No project code was executed" in inspected
+
+
+def test_source_inspection_router_recognises_optimization_noun():
+    prompt = "Inspect your current architecture and identify one worthwhile optimization."
+
+    assert is_source_inspection_request(prompt)
+
+
+def test_source_inspection_router_recognises_british_and_american_spellings():
+    assert is_source_inspection_request("Review the architecture for an optimization.")
+    assert is_source_inspection_request("Review the architecture for an optimisation.")

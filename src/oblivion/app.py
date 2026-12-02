@@ -32,7 +32,7 @@ from oblivion.memory import ConversationMemory
 from oblivion.model_manager import ModelManager
 from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
-from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
+from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine, is_source_inspection_request
 from oblivion.text_policy import OutputSanitizer, sanitize_output
 from oblivion.capture import ScreenCapture
 from oblivion.providers import LocalVisionAnalyzer
@@ -2115,11 +2115,7 @@ class ChatWindow(QMainWindow):
             # Project architecture and source-study notes are expensive context.
             # Retrieve them only when the current request actually concerns code,
             # implementation, runtime performance, or the project itself.
-            source_inspection_requested = bool(re.search(
-                r"\b(inspect|review|audit|architecture|optimise|optimize|improvement|"
-                r"your code|source code|codebase)\b",
-                prompt, re.IGNORECASE,
-            ))
+            source_inspection_requested = is_source_inspection_request(prompt)
             project_context_needed = bool(resolve_code_change_request([
                 {"role": "user", "content": prompt}
             ])) or source_inspection_requested or bool(re.search(
