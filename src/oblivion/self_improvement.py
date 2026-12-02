@@ -47,7 +47,7 @@ class SelfImprovementEngine:
                     state.get("last_self_evaluation_learning_count", -1),
                 ))
                 current = core.learning_observation_count()
-                if attempted < 0 or current - attempted >= 6:
+                if attempted < 0 or current - attempted >= 2:
                     return True
             except Exception:
                 return True
@@ -127,7 +127,7 @@ class SelfImprovementEngine:
         if int(state.get("last_self_evaluation_learning_count", -1)) == learning_count:
             return None
         attempted = int(state.get("last_self_evaluation_attempt_learning_count", -1))
-        if attempted >= 0 and learning_count - attempted < 6:
+        if attempted >= 0 and learning_count - attempted < 2:
             return None
         previous_attempt = attempted
         state["last_self_evaluation_attempt_learning_count"] = learning_count
@@ -297,8 +297,8 @@ class SelfImprovementEngine:
         state = self._state()
         learning_count = core.learning_observation_count()
         previous_count = int(state.get("last_opinion_learning_count", -1))
-        if (previous_count < 0 and learning_count < 6) or (
-            previous_count >= 0 and learning_count - previous_count < 6
+        if (previous_count < 0 and learning_count < 2) or (
+            previous_count >= 0 and learning_count - previous_count < 2
         ):
             return {"status": "not_due"}
 
