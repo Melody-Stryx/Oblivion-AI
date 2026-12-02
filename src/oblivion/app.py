@@ -819,7 +819,6 @@ class ChatWindow(QMainWindow):
                 self._load_model_async(str(installed), "")
                 return
 
-            self.settings.model_path = ""
             self.settings.mmproj_path = ""
             self.settings.save()
             self._set_status(
@@ -883,9 +882,27 @@ class ChatWindow(QMainWindow):
         self._load_model_async(path, "")
 
     def _starter_model_failed(self, error: str) -> None:
+        fallback = None
+        configured = Path(self.settings.model_path).expanduser() if self.settings.model_path else None
+        if configured is not None and configured.is_file():
+            fallback = configured
+        else:
+            installed = self.model_manager.installed_models()
+            if installed:
+                fallback = min(installed, key=lambda item: item.stat().st_size)
+        if fallback is not None:
+            self.settings.model_path = str(fallback)
+            self.settings.mmproj_path = ""
+            self.settings.save()
+            self._set_status(
+                f"Recommended model lookup failed ({error}). Falling back to installed "
+                f"model {fallback.name}."
+            )
+            self._load_model_async(str(fallback), "")
+            return
         self._set_status(
-            "Automatic starter-model setup failed: " + error
-            + " Open Models to choose or retry a local GGUF download."
+            "Automatic model setup failed: " + error
+            + " No compatible local model is installed yet."
         )
 
     def _starter_model_thread_finished(self) -> None:
