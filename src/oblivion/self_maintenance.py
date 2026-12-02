@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import platform
+import sqlite3
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,6 +55,46 @@ class SelfMaintenanceEngine:
         except Exception as exc:
             pending_mod_failures = [{"diagnostic_error": f"{type(exc).__name__}: {exc}"}]
 
+        data_root = data_directory()
+        databases: list[dict[str, str]] = []
+        for name in ("conversations.sqlite3", "memory.sqlite3"):
+            database = data_root / name
+            if not database.is_file():
+                databases.append({"path": name, "status": "missing"})
+                continue
+            try:
+                uri = database.resolve().as_uri() + "?mode=ro"
+                with sqlite3.connect(uri, uri=True, timeout=3) as connection:
+                    check = str(connection.execute("PRAGMA quick_check").fetchone()[0])
+                    tables = [row[0] for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+                    )]
+                databases.append({
+                    "path": name, "status": "ok" if check == "ok" else "corrupt",
+                    "quick_check": check, "tables": tables,
+                    "size_bytes": str(database.stat().st_size),
+                })
+            except Exception as exc:
+                databases.append({
+                    "path": name, "status": "inspection_failed",
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+
+        source_root = self.project_root / "src" / "oblivion"
+        source_files = (
+            sorted(path.relative_to(self.project_root).as_posix()
+                   for path in source_root.rglob("*.py") if path.is_file())
+            if source_root.is_dir() else []
+        )
+        settings_path = data_root / "settings.json"
+        settings_status = "missing"
+        if settings_path.is_file():
+            try:
+                settings_data = json.loads(settings_path.read_text(encoding="utf-8"))
+                settings_status = "valid_json" if isinstance(settings_data, dict) else "invalid_shape"
+            except (OSError, ValueError):
+                settings_status = "unreadable_or_invalid_json"
+
         return {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "error": f"{type(error).__name__}: {error}" if isinstance(error, BaseException) else str(error),
@@ -67,6 +108,16 @@ class SelfMaintenanceEngine:
                 "mods_exists": (self.project_root / "mods").is_dir(),
             },
             "pending_mod_failures": pending_mod_failures,
+            "databases": databases,
+            "settings_status": settings_status,
+            "source_inventory": {
+                "python_file_count": len(source_files),
+                "key_files_present": {
+                    name: (self.project_root / name).is_file()
+                    for name in ("pyproject.toml", "Launch Oblivion.bat", "launch.ps1")
+                },
+                "modules": source_files[:250],
+            },
             "logs": logs,
             "recent_incidents": [
                 {"timestamp": item.get("timestamp"), "request": item.get("request"),
