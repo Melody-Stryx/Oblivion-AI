@@ -832,6 +832,7 @@ class ChatWindow(QMainWindow):
         if self.thread is None and self.model.loaded:
             if self.status.text().startswith("Oblivion is reviewing"):
                 self._set_status("Ready")
+            self._maybe_start_self_improvement()
 
     def _stop(self) -> None:
         if self.cancel_event:
