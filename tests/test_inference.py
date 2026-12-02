@@ -115,3 +115,74 @@ def test_foreground_completion_ignores_background_priority_flag():
         [{"role": "user", "content": "Chat"}],
         background=False,
     ) == "foreground answer"
+
+
+
+def test_stream_trims_old_conversation_history_to_fit_context():
+    class FakeModel:
+        def __init__(self):
+            self.messages = None
+
+        def n_ctx(self):
+            return 2048
+
+        def tokenize(self, content, add_bos=False):
+            return content.decode("utf-8").split()
+
+        def detokenize(self, tokens):
+            return " ".join(tokens).encode("utf-8")
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.messages = messages
+            return iter([{"choices": [{"delta": {"content": "Answer"}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    messages = [
+        {"role": "system", "content": "core " * 300},
+        {"role": "user", "content": "old turn " * 500},
+        {"role": "assistant", "content": "old reply " * 500},
+        {"role": "user", "content": "recent turn " * 500},
+        {"role": "assistant", "content": "recent reply " * 500},
+        {"role": "user", "content": "Boo"},
+    ]
+
+    assert "".join(runtime.stream(messages, max_tokens=256)) == "Answer"
+    assert fake.messages[0]["role"] == "system"
+    assert fake.messages[-1]["content"] == "Boo"
+    assert not any("old turn" in item["content"] for item in fake.messages)
+    assert sum(runtime._message_token_count(item) for item in fake.messages) <= 2048 - 256 - 128
+
+
+def test_complete_also_bounds_prompt_to_model_context():
+    class FakeModel:
+        def __init__(self):
+            self.messages = None
+
+        def n_ctx(self):
+            return 2048
+
+        def tokenize(self, content, add_bos=False):
+            return content.decode("utf-8").split()
+
+        def detokenize(self, tokens):
+            return " ".join(tokens).encode("utf-8")
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.messages = messages
+            return iter([{"choices": [{"delta": {"content": "ok"}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    messages = [
+        {"role": "system", "content": "instructions " * 700},
+        {"role": "user", "content": "older " * 700},
+        {"role": "assistant", "content": "newer " * 700},
+        {"role": "user", "content": "latest"},
+    ]
+
+    assert runtime.complete(messages, max_tokens=128) == "ok"
+    assert fake.messages[-1]["content"] == "latest"
+    assert sum(runtime._message_token_count(item) for item in fake.messages) <= 2048 - 128 - 128
