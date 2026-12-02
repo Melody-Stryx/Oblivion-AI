@@ -87,8 +87,8 @@ class ModelLibraryDialog(QDialog):
         layout.addLayout(row)
 
         layout.addWidget(QLabel(
-            "For image input, install a vision GGUF and its matching mmproj GGUF. "
-            "Select both files here, then use the projector setting."
+            "For image input, download a vision GGUF and its matching mmproj GGUF. "
+            "Select the base model and click Use selected model; the projector is paired automatically."
         ))
         layout.addWidget(QLabel("Discover downloadable GGUF files"))
         repo_row = QHBoxLayout()
