@@ -56,7 +56,8 @@ def is_code_change_request(text: str) -> bool:
         r"\b(her|you|your)\b.{0,80}\b(remember|recall|learn|reason|research|"
         r"browse|speak|listen|see|code|build|develop|equip|improve|extend)\b|"
         r"\b(remember|recall|learn|reason|code|build|develop|equip|improve|extend)\b.{0,80}"
-        r"\b(conversations|context|better|more accurately|herself|yourself)\b",
+        r"\b(conversations|context|better|more accurately|herself|yourself)\b|"
+        r"\b(build|develop|code|equip)\s+(?:her|you)\b",
         text, re.IGNORECASE,
     )
     return bool(action and (project_target or companion_target))
