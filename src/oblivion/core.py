@@ -957,7 +957,11 @@ class OblivionCore:
             reflections = int(db.execute(
                 "SELECT COUNT(*) FROM core_reflections"
             ).fetchone()[0])
-        return memories + reflections - last >= max(2, int(minimum_new_observations))
+            screen_observations = int(db.execute(
+                "SELECT COUNT(*) FROM core_experiences "
+                "WHERE kind IN ('screen_observation','screen_observation_feedback')"
+            ).fetchone()[0])
+        return memories + reflections + screen_observations - last >= max(2, int(minimum_new_observations))
 
     def learning_material(self, memory_limit: int = 100, reflection_limit: int = 40) -> dict[str, Any]:
         return {
@@ -997,7 +1001,7 @@ class OblivionCore:
             }
             valid_experiences = {
                 row[0] for row in db.execute(
-                    "SELECT id FROM core_experiences WHERE id IN ({})".format(
+                    "SELECT id FROM core_experiences WHERE kind='screen_observation' AND id IN ({})".format(
                         ",".join("?" for _ in set(experience_ids)) or "NULL"
                     ), tuple(set(experience_ids))
                 ).fetchall()
