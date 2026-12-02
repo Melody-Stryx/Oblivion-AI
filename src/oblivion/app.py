@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import hashlib
 import json
 import os
 import re
@@ -621,6 +622,7 @@ class ChatWindow(QMainWindow):
         self.self_improvement_worker: SelfImprovementWorker | None = None
         self.maintenance_thread: QThread | None = None
         self.maintenance_worker: SelfMaintenanceWorker | None = None
+        self._maintenance_attempted: set[str] = set()
         self.maintenance_timer = QTimer(self)
         self.maintenance_timer.setInterval(60000)
         self.maintenance_timer.timeout.connect(self._run_autonomous_maintenance)
@@ -666,6 +668,12 @@ class ChatWindow(QMainWindow):
             return
         if not failures:
             return
+        fingerprint = hashlib.sha256(
+            json.dumps(failures, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+        if fingerprint in self._maintenance_attempted:
+            return
+        self._maintenance_attempted.add(fingerprint)
         request = (
             "Autonomously diagnose and repair the following mod failures. Inspect the preserved "
             "mod source and current project, identify the actual cause, make the smallest safe "
