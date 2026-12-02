@@ -967,7 +967,7 @@ class ChatWindow(QMainWindow):
                 label = (
                     f"[Response reflection | {reflection.get('outcome', 'reviewed').title()} | "
                     f"{float(reflection.get('confidence', 0.0)):.0%}] "
-                    f"{reflection.get('lesson', '')}\\n"
+                    f"{reflection.get('lesson', '')}\n"
                     f"Feedback: {reflection.get('feedback_quote', '')}"
                 )
                 learned_items.addItem(label)
