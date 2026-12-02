@@ -24,6 +24,8 @@ class Settings:
     temperature: float = 0.7
     threads: int = max(2, min(8, (os.cpu_count() or 4) - 2))
     username: str = "You"
+    observation_interval_seconds: int = 4
+    game_observation_interval_seconds: int = 8
     disabled_mods: list[str] = field(default_factory=list)
 
     @classmethod
@@ -40,6 +42,8 @@ class Settings:
                 temperature=_bounded_float(raw.get("temperature"), 0.7, 0.0, 2.0),
                 threads=_bounded_int(raw.get("threads"), cls().threads, 1, 64),
                 username=str(raw.get("username", "You")).strip() or "You",
+                observation_interval_seconds=_bounded_int(raw.get("observation_interval_seconds"), 4, 1, 300),
+                game_observation_interval_seconds=_bounded_int(raw.get("game_observation_interval_seconds"), 8, 1, 300),
                 disabled_mods=_normalise_mod_paths(raw.get("disabled_mods", [])),
             )
         except (OSError, ValueError, TypeError):
