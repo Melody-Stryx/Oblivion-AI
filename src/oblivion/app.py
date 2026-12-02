@@ -657,15 +657,7 @@ class ChatWindow(QMainWindow):
             if observation is None:
                 refresh()
                 return
-            if self.core.review_observation(observation_id, agree=agree) and agree:
-                self.core.record_experience(
-                    "screen_observation", observation["summary"],
-                    observation["details"],
-                    source=" | ".join(filter(None, (
-                        observation["foreground_process"], observation["foreground_title"]
-                    ))),
-                    confidence=min(0.99, observation["confidence"] + 0.25),
-                )
+            self.core.review_observation(observation_id, agree=agree)
             refresh()
             self._refresh_learning_button()
 
