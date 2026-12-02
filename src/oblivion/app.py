@@ -722,6 +722,9 @@ class ChatWindow(QMainWindow):
         projector_button = QPushButton("Select multimodal image projector…")
         projector_button.clicked.connect(self._choose_mmproj)
         layout.addWidget(projector_button)
+        clear_projector_button = QPushButton("Disable native image input")
+        clear_projector_button.clicked.connect(self._clear_mmproj)
+        layout.addWidget(clear_projector_button)
         projector_status = QLabel(
             f"Image projector: {Path(self.settings.mmproj_path).name}"
             if self.settings.mmproj_path else "Image projector: not configured"
@@ -1346,6 +1349,17 @@ class ChatWindow(QMainWindow):
             self._load_model_async(
                 selected_model,
                 dialog.selected_projector or self.settings.mmproj_path,
+            )
+
+    def _clear_mmproj(self) -> None:
+        self.settings.mmproj_path = ""
+        self.settings.save()
+        if self.settings.model_path and self.model.loaded:
+            self._load_model_async(self.settings.model_path, "")
+        else:
+            QMessageBox.information(
+                self, "Image input disabled",
+                "The projector selection has been cleared. The next model load will be text-only.",
             )
 
     def _choose_mmproj(self) -> None:
