@@ -58,14 +58,12 @@ class GenerationWorker(QObject):
     def __init__(
         self, model: LocalModel, messages: list[dict[str, str]], settings: Settings,
         cancel: Event, store: ConversationStore, assistant_message_id: int,
-        image_paths: list[str] | None = None, vision_analyzer: LocalVisionAnalyzer | None = None,
-        user_message_id: int | None = None,
+        image_paths: list[str] | None = None, user_message_id: int | None = None,
     ):
         super().__init__()
         self.model, self.messages, self.settings, self.cancel = model, messages, settings, cancel
         self.store, self.assistant_message_id = store, assistant_message_id
         self.image_paths = list(image_paths or [])
-        self.vision_analyzer = vision_analyzer
         self.user_message_id = user_message_id
 
     def run(self) -> None:
@@ -75,38 +73,50 @@ class GenerationWorker(QObject):
                  if item.get("role") == "user"),
                 "",
             )
-            if self.image_paths:
-                if self.vision_analyzer is None:
-                    raise RuntimeError("Image analysis is unavailable.")
-                from PIL import Image, ImageOps
-                import io
-                visual_notes = []
-                for image_path in self.image_paths:
+            if self.image_paths and self.user_message_id is not None:
+                self.store.save_message_attachments(self.user_message_id, self.image_paths)
+
+            # Rehydrate recent image attachments as native multimodal content.
+            # The same chat model receives text and image patches in one prompt.
+            from PIL import Image, ImageOps
+            import base64
+            import io
+
+            image_budget = 8
+            for item in reversed(self.messages):
+                if item.get("role") != "user" or not item.get("id") or image_budget <= 0:
+                    continue
+                attachments = self.store.attachments_for_message(int(item["id"]))
+                if not attachments:
+                    continue
+                selected = attachments[:image_budget]
+                parts = [{"type": "text", "text": self.model._message_text(item.get("content", ""))}]
+                for attachment in selected:
                     if self.cancel.is_set():
-                        raise InferenceInterruptedError("Image analysis was cancelled.")
-                    path = Path(image_path)
-                    if not path.is_file() or path.stat().st_size > 20 * 1024 * 1024:
-                        raise ValueError(f"Image is missing or exceeds the 20 MB limit: {path.name}")
+                        raise InferenceInterruptedError("Image processing was cancelled.")
+                    path = Path(attachment["path"])
+                    if not path.is_file():
+                        continue
                     with Image.open(path) as source:
                         image = ImageOps.exif_transpose(source).convert("RGB")
                         image.thumbnail((2048, 2048))
                         buffer = io.BytesIO()
-                        image.save(buffer, format="JPEG", quality=88, optimize=True)
-                    description = self.vision_analyzer.analyse(
-                        buffer.getvalue(),
-                        "Inspect this user-provided image. Describe visible objects, text, layout, "
-                        "actions, relationships, and relevant details. Separate direct evidence from "
-                        "uncertainty. Do not guess identities or hidden context. User's message: " + latest_user,
-                    )
-                    visual_notes.append(f"Image '{path.name}': {description}")
-                enriched = latest_user + "\n\nVISUAL CONTENT FROM USER-ATTACHED IMAGE(S):\n" + "\n\n".join(visual_notes)
-                for item in reversed(self.messages):
-                    if item.get("role") == "user":
-                        item["content"] = enriched
-                        break
-                if self.user_message_id is not None:
-                    self.store.replace_message_content(self.user_message_id, enriched)
-                latest_user = enriched
+                        image.save(buffer, format="JPEG", quality=90, optimize=True)
+                    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+                    parts.append({
+                        "type": "image_url",
+                        "image_url": {"url": "data:image/jpeg;base64," + encoded},
+                    })
+                    image_budget -= 1
+                if len(parts) > 1:
+                    item["content"] = parts
+
+            # The latest user text remains available for routing and diagnostics.
+            latest_user = next(
+                (self.model._message_text(item.get("content", "")) for item in reversed(self.messages)
+                 if item.get("role") == "user"),
+                latest_user,
+            )
             code_request = resolve_code_change_request(self.messages)
             pending_mod_failures = ModHealth().pending_failures()
             repair_followup = bool(
@@ -257,12 +267,16 @@ class ModelLoadWorker(QObject):
     completed = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, model: LocalModel, path: str, context_size: int, threads: int):
+    def __init__(
+        self, model: LocalModel, path: str, context_size: int, threads: int,
+        mmproj_path: str = "",
+    ):
         super().__init__()
         self.model = model
         self.path = path
         self.context_size = context_size
         self.threads = threads
+        self.mmproj_path = mmproj_path
 
     def run(self) -> None:
         try:
@@ -270,8 +284,9 @@ class ModelLoadWorker(QObject):
                 self.path,
                 context_size=self.context_size,
                 threads=self.threads,
+                mmproj_path=self.mmproj_path or None,
             )
-            self.completed.emit(self.path)
+            self.completed.emit(self.path, self.mmproj_path)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -700,6 +715,15 @@ class ChatWindow(QMainWindow):
         mods_button = QPushButton("Manage mods")
         mods_button.clicked.connect(self._manage_mods)
         layout.addWidget(mods_button)
+        projector_button = QPushButton("Select multimodal image projector…")
+        projector_button.clicked.connect(self._choose_mmproj)
+        layout.addWidget(projector_button)
+        projector_status = QLabel(
+            f"Image projector: {Path(self.settings.mmproj_path).name}"
+            if self.settings.mmproj_path else "Image projector: not configured"
+        )
+        projector_status.setWordWrap(True)
+        layout.addWidget(projector_status)
 
         actions = QHBoxLayout()
         save_button = QPushButton("Save")
@@ -1230,7 +1254,7 @@ class ChatWindow(QMainWindow):
             )
         )
 
-    def _load_model_async(self, path: str) -> None:
+    def _load_model_async(self, path: str, mmproj_path: str | None = None) -> None:
         if self.model_load_thread is not None:
             return
         if self._model_workers_active():
@@ -1245,8 +1269,19 @@ class ChatWindow(QMainWindow):
             return
 
         self.model_load_thread = QThread(self)
+        selected_projector = (
+            str(Path(mmproj_path).expanduser()) if mmproj_path is not None
+            else self.settings.mmproj_path
+        )
+        if selected_projector and not Path(selected_projector).is_file():
+            QMessageBox.warning(
+                self, "Image projector not found",
+                f"The configured multimodal projector does not exist:\n{selected_projector}",
+            )
+            return
         self.model_load_worker = ModelLoadWorker(
             self.model, str(model_path), self.settings.context_size, self.settings.threads,
+            selected_projector,
         )
         self.model_load_worker.moveToThread(self.model_load_thread)
         self.model_load_thread.started.connect(self.model_load_worker.run)
@@ -1268,10 +1303,12 @@ class ChatWindow(QMainWindow):
         self.send_button.setEnabled(False)
         self.model_load_thread.start()
 
-    def _model_load_completed(self, path: str) -> None:
+    def _model_load_completed(self, path: str, mmproj_path: str = "") -> None:
         self.settings.model_path = path
+        self.settings.mmproj_path = mmproj_path
         self.settings.save()
-        self._set_status(f"Loaded: {Path(path).name}")
+        suffix = " (native image input enabled)" if mmproj_path else ""
+        self._set_status(f"Loaded: {Path(path).name}{suffix}")
 
     def _model_load_failed(self, error: str) -> None:
         QMessageBox.critical(self, "Model loading failed", error)
@@ -1284,7 +1321,7 @@ class ChatWindow(QMainWindow):
         if self.model.loaded:
             self._start_next_memory_job()
             self._maybe_start_self_improvement()
-            if self.composer.toPlainText().strip():
+            if self.composer.toPlainText().strip() or self._pending_images:
                 QTimer.singleShot(0, self._send)
 
     def _manage_models(self) -> None:
@@ -1298,6 +1335,21 @@ class ChatWindow(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.selected_model:
             return
         self._load_model_async(dialog.selected_model)
+
+    def _choose_mmproj(self) -> None:
+        models_dir = Path(__file__).resolve().parents[2] / "models"
+        models_dir.mkdir(parents=True, exist_ok=True)
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose multimodal projector", str(models_dir),
+            "GGUF projector files (mmproj*.gguf *.mmproj.gguf);;GGUF files (*.gguf)",
+        )
+        if path:
+            self.settings.mmproj_path = path
+            self.settings.save()
+            QMessageBox.information(
+                self, "Image projector selected",
+                "The projector is saved. Reload the language model to activate native image input.",
+            )
 
     def _choose_model(self) -> None:
         if self.model_load_thread is not None:
@@ -1357,6 +1409,14 @@ class ChatWindow(QMainWindow):
                         return
                 if not self.model.loaded:
                     return
+            if image_paths and not self.model.supports_vision:
+                QMessageBox.warning(
+                    self, "Native image input is not configured",
+                    "This language model is text-only. Select a compatible GGUF multimodal model "
+                    "and its matching mmproj file in Settings, then reload the model. "
+                    "The image attachments have been kept in the composer.",
+                )
+                return
             visible_prompt = prompt
             if image_paths:
                 visible_prompt += "\n\n[Attached image(s): " + ", ".join(Path(p).name for p in image_paths) + "]"
@@ -1544,7 +1604,7 @@ class ChatWindow(QMainWindow):
                 screen_context = self.core.screen_observation_context(prompt)
                 if screen_context:
                     messages.append({"role": "system", "content": screen_context})
-            messages.extend(self.store.messages(self.conversation_id))
+            messages.extend(self.store.messages_with_ids(self.conversation_id))
             if image_paths:
                 for item in reversed(messages):
                     if item.get("role") == "user":
@@ -1562,7 +1622,7 @@ class ChatWindow(QMainWindow):
             self.thread = QThread()
             self.worker = GenerationWorker(
                 self.model, messages, self.settings, self.cancel_event,
-                self.store, assistant_message_id, image_paths, self.vision_analyzer,
+                self.store, assistant_message_id, image_paths,
                 source_message_id if image_paths else None,
             )
             self.worker.moveToThread(self.thread)
