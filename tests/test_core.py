@@ -133,6 +133,10 @@ def test_screen_observations_at_threshold_are_auto_accepted(tmp_path):
     experience = core.recent_experiences()[0]
     assert experience["kind"] == "screen_observation"
     assert experience["summary"] == "A verified-looking application state."
+    assert experience["confidence"] == 0.70
+    accepted = core.learning_experiences()[0]
+    assert "review method: automatic" in accepted["source"]
+    assert "Acceptance method: automatic confidence threshold." in accepted["details"]
 
 
 def test_bulk_observation_review_accepts_and_rejects_all_pending(tmp_path):
