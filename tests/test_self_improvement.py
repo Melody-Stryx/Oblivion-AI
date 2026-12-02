@@ -347,3 +347,139 @@ def test_opinion_reflection_rejects_unverifiable_evidence(tmp_path):
     result = engine._develop_opinions(model=Model(), core=core)
     assert result["updated"] == 0
     assert core.get_state("personhood")["opinions"] == []
+
+
+def test_provisional_self_evaluation_rechecks_when_source_study_becomes_current(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+
+    class Architecture:
+        def context(self):
+            return "Architecture map."
+
+    class Study:
+        pending = True
+
+        def has_pending(self):
+            return self.pending
+
+        def _load(self):
+            return {"modules": {}}
+
+        def context(self, limit=24):
+            return "Source notes."
+
+    class Model:
+        calls = 0
+
+        def complete(self, messages, **kwargs):
+            self.calls += 1
+            return (
+                '{"overall_assessment":"Current structural assessment.",'
+                '"confidence":0.8,"connections":[{"name":"Core path",'
+                '"status":"connected","source_path":"src/oblivion/core.py",'
+                '"symbol":"system_context","evidence":"Builds system context.",'
+                '"missing_link":""}],"gaps":[]}'
+            )
+
+    study = Study()
+    model = Model()
+    files = [{
+        "path": "src/oblivion/core.py",
+        "summary": "Builds system context.",
+        "symbols": ["system_context"],
+    }]
+    first = engine._self_evaluate(
+        model=model, core=core, architecture=Architecture(),
+        study_engine=study, files=files, code_study={"status": "pending"},
+    )
+    assert first["assessment_scope"] == "provisional"
+    assert first["source_study_freshness"] == "incomplete"
+    assert engine._state()["last_self_evaluation_provisional"] is True
+
+    study.pending = False
+    second = engine._self_evaluate(
+        model=model, core=core, architecture=Architecture(),
+        study_engine=study, files=files, code_study={"status": "up_to_date"},
+    )
+    assert second["assessment_scope"] == "current"
+    assert second["source_study_freshness"] == "current"
+    assert engine._state()["last_self_evaluation_provisional"] is False
+    assert model.calls == 2
+
+
+def test_studied_source_chunk_does_not_skip_architecture_evaluation(tmp_path, monkeypatch):
+    from oblivion.mod_health import ModHealth
+    from oblivion.learning import MemoryLearner
+
+    monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
+    monkeypatch.setattr(MemoryLearner, "consolidate_if_due", lambda *args, **kwargs: 0)
+    store = ConversationStore(tmp_path / "chat.db")
+    core = OblivionCore(tmp_path / "chat.db")
+    conversation = store.create_conversation("Review")
+    store.add_message(conversation, "user", "Trigger an idle review.")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+    engine._save({
+        "last_self_evaluation_attempt_at": "2000-01-01T00:00:00+00:00",
+        "last_opinion_review_attempt_at": "2099-01-01T00:00:00+00:00",
+        "last_review_user_count": 0,
+    })
+
+    class Architecture:
+        def __init__(self, root):
+            pass
+
+        def refresh(self):
+            pass
+
+        def context(self):
+            return "Architecture."
+
+    class Study:
+        def __init__(self, root):
+            pass
+
+        def study_next(self, model):
+            return {"status": "studied", "path": "src/oblivion/sample.py"}
+
+        def has_pending(self):
+            return True
+
+        def context(self, limit=18):
+            return "Partial source notes."
+
+    class Editor:
+        def __init__(self, root):
+            pass
+
+        def _project_inventory(self):
+            return [{
+                "path": "src/oblivion/core.py",
+                "summary": "Builds system context.",
+                "symbols": ["system_context"],
+            }]
+
+    class Model:
+        loaded = True
+
+        def complete(self, messages, **kwargs):
+            return (
+                '{"overall_assessment":"Provisional assessment.",'
+                '"confidence":0.8,"connections":[{"name":"Core path",'
+                '"status":"connected","source_path":"src/oblivion/core.py",'
+                '"symbol":"system_context","evidence":"Builds system context.",'
+                '"missing_link":""}],"gaps":[]}'
+            )
+
+    monkeypatch.setattr("oblivion.self_improvement.ArchitectureMap", Architecture)
+    monkeypatch.setattr("oblivion.self_improvement.CodeStudyEngine", Study)
+    monkeypatch.setattr("oblivion.self_improvement.CodeModEngine", Editor)
+    monkeypatch.setattr(engine, "_develop_opinions", lambda **kwargs: {"status": "not_due"})
+    result = engine.run_cycle(model=Model(), core=core, store=store)
+
+    assert result["self_evaluation"]["assessment_scope"] == "provisional"
+    assert result["code_study"]["status"] == "studied"
