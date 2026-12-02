@@ -54,7 +54,14 @@ class OutputSanitizer:
                 and len(probe) <= 64
                 and any(heading.startswith(probe) for heading in self._INTERNAL_REASONING_HEADINGS)
             )
-            if not possible_ticks and not possible_closer and not possible_reasoning_prefix:
+            possible_answer_prefix = (
+                not self._allow_internal_reasoning
+                and self._discard_internal_reasoning
+                and self._line_start
+                and len(probe) <= 32
+                and any(marker.startswith(probe) for marker in ("final answer:", "answer:", "response:"))
+            )
+            if not possible_ticks and not possible_closer and not possible_reasoning_prefix and not possible_answer_prefix:
                 output.append(self._process_line(self._pending, complete=False))
                 self._pending = ""
         return "".join(output)
