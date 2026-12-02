@@ -409,7 +409,11 @@ class SelfImprovementEngine:
         except InferenceInterruptedError:
             return {"status": "interrupted"}
         except Exception as exc:
-            state.update(last_result="failed", last_error=f"{type(exc).__name__}: {exc}"[:2000])
+            state.update(
+                last_result="failed",
+                last_error=f"{type(exc).__name__}: {exc}"[:2000],
+                last_review_user_count=review_user_count,
+            )
             self._save(state)
             try:
                 core.record_experience(kind="self_improvement_failed",
