@@ -726,17 +726,13 @@ class ChatWindow(QMainWindow):
         dialog.setWindowTitle("Oblivion's self-evaluation")
         dialog.setMinimumSize(760, 560)
         layout = QVBoxLayout(dialog)
-        reports = [
-            item for item in self.core.recent_experiences(limit=100)
-            if item.get("kind") == "self_evaluation"
-        ]
-        if not reports:
+        report = self.core.latest_self_evaluation()
+        if report is None:
             layout.addWidget(QLabel(
                 "No completed self-evaluation is available yet. Oblivion will evaluate "
-                "her architecture after enough learning evidence has accumulated."
+                "her architecture after the source-study pass is current."
             ))
         else:
-            report = reports[0]
             try:
                 payload = json.loads(report.get("details", "{}"))
                 rendered = json.dumps(payload, ensure_ascii=False, indent=2)
