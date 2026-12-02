@@ -130,7 +130,9 @@ class SemanticIndex:
                 "SELECT 1 FROM memory_embeddings WHERE model=? LIMIT 1",
                 (MODEL_NAME,),
             ).fetchone()
-            if rows_available is None:
+            if rows_available is None or self._embedder is None:
+                # Never initialize FastEmbed on the GUI thread during chat.
+                # Startup warm-up and incremental indexing own initialization.
                 return []
             query_vector = self._unpack(
                 self._embed([QUERY_PREFIX + query[:3900]])[0]
