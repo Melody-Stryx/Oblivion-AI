@@ -26,7 +26,7 @@ from oblivion.memory import ConversationMemory
 from oblivion.model_manager import ModelManager
 from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
-from oblivion.self_knowledge import ArchitectureMap
+from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
 from oblivion.text_policy import OutputSanitizer, sanitize_output
 from oblivion.mod_health import ModHealth
 from oblivion.self_improvement import SelfImprovementEngine
@@ -286,6 +286,7 @@ class ChatWindow(QMainWindow):
         self.core = OblivionCore(self.store.path)
         self.architecture = ArchitectureMap()
         self.architecture.refresh()
+        self.code_study = CodeStudyEngine()
         self.memory = ConversationMemory(self.store)
         self.model = LocalModel()
         self.model_manager = ModelManager()
@@ -809,6 +810,14 @@ class ChatWindow(QMainWindow):
             )}]
             messages.append({"role": "system", "content": self.core.system_context()})
             messages.append({"role": "system", "content": self.architecture.context()})
+            studied_code = self.code_study.context(limit=12)
+            if studied_code:
+                messages.append({"role": "system", "content": (
+                    "OBLIVION CODE STUDY, HASH-BOUND NOTES FROM ACTUAL SOURCE. "
+                    "Use these notes as accumulated understanding, not as a substitute "
+                    "for inspecting current source. A source hash identifies the version "
+                    "studied; changed files must be re-examined.\n" + studied_code
+                )})
             mod_failures = ModHealth().pending_failures()
             if mod_failures:
                 messages.append({
@@ -965,7 +974,11 @@ class ChatWindow(QMainWindow):
         elif status == "interrupted":
             self._set_status("Background self-improvement paused for chat; it will resume when idle.")
         elif status == "no_change":
-            self._set_status("Self-review complete. No justified changes found.")
+            study = result.get("code_study", {})
+            if study.get("status") == "studied":
+                self._set_status(f"Studied source: {study.get('path', 'module')}. No code change justified.")
+            else:
+                self._set_status("Self-review complete. No justified changes found.")
         elif status == "rejected":
             self._set_status(f"Self-review rejected a weak candidate: {result.get('reason', '')}")
         else:
