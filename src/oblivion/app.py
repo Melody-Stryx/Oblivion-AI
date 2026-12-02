@@ -172,7 +172,17 @@ class GenerationWorker(QObject):
                 self.store.append_message_content(self.assistant_message_id, final_part)
                 self.chunk.emit(final_part)
         except Exception as exc:
-            if not self.cancel.is_set():
+            if (
+                isinstance(exc, ValueError)
+                and re.search(r"Requested tokens.*exceed context window", str(exc), re.IGNORECASE)
+            ):
+                reply = (
+                    "That message exceeded my context window. I have kept the recent conversation "
+                    "and will shorten older context on subsequent requests. No source repair was needed."
+                )
+                self.store.append_message_content(self.assistant_message_id, reply)
+                self.chunk.emit(reply)
+            elif not self.cancel.is_set():
                 try:
                     from oblivion.self_maintenance import SelfMaintenanceEngine
                     incident = SelfMaintenanceEngine().recover(
