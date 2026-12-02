@@ -982,6 +982,8 @@ class ChatWindow(QMainWindow):
             self.settings.model_path = path
             self.settings.save()
             self._set_status(f"Loaded: {Path(path).name}")
+            self._start_next_memory_job()
+            self._maybe_start_self_improvement()
         except Exception as exc:
             QMessageBox.critical(self, "Model loading failed", str(exc))
             self._set_status("Model not loaded")
@@ -999,6 +1001,8 @@ class ChatWindow(QMainWindow):
         try:
             self.model.load(path, context_size=self.settings.context_size, threads=self.settings.threads)
             self._set_status(f"Loaded: {path.split('/')[-1].split(chr(92))[-1]}")
+            self._start_next_memory_job()
+            self._maybe_start_self_improvement()
         except Exception as exc:
             QMessageBox.critical(self, "Model loading failed", str(exc))
             self._set_status("Model not loaded")
