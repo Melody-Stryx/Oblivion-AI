@@ -1298,9 +1298,11 @@ class ChatWindow(QMainWindow):
         for item in models:
             mean_latency = item.get("mean_latency_seconds")
             latency_text = f"{mean_latency:.2f}s" if isinstance(mean_latency, (int, float)) else "unavailable"
+            error_count = int(item.get("errors", 0) or 0)
+            error_text = f", {error_count} request errors" if error_count else ""
             lines.append(
                 f"- {item.get('model', 'Unknown')}: {item.get('passed', 0)}/{item.get('cases', 0)} "
-                f"({item.get('accuracy', 0.0):.1%}), mean latency {latency_text}"
+                f"({item.get('accuracy', 0.0):.1%}), mean latency {latency_text}{error_text}"
             )
         output = Path(report.get("dataset", "")).resolve()
         result_path = Path(__file__).resolve().parents[2] / "benchmark-results" / "vision-benchmark.json"
