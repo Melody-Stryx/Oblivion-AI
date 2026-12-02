@@ -155,7 +155,7 @@ def test_self_evaluation_is_source_grounded_and_persisted(tmp_path):
                 '"confidence":0.86,'
                 '"connections":[{"name":"Screen context retrieval","status":"connected",'
                 '"source_path":"src/oblivion/core.py","symbol":"screen_observation_context",'
-                '"evidence":"Retrieve relevant accepted screen observations",'
+                '"evidence":"Retrieves relevant accepted screen observations.",'
                 '"missing_link":""}],'
                 '"gaps":[{"title":"Test runtime retrieval end to end",'
                 '"impact":"A connected method does not prove runtime quality.",'
