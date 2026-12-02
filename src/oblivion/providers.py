@@ -4,6 +4,8 @@ import base64
 import os
 import shutil
 import subprocess
+import tempfile
+import threading
 import time
 import urllib.parse
 from dataclasses import dataclass
@@ -48,17 +50,17 @@ class VisionServiceUnavailable(RuntimeError):
 
 
 class LocalVisionAnalyzer:
-    """Image analysis through a loopback-only Ollama vision model.
+    """Self-provisioning local Ollama vision provider; never uses cloud inference."""
 
-    If Ollama is installed but its local server is stopped, start it automatically.
-    The service and model remain local; there is no cloud fallback.
-    """
-
-    STARTUP_TIMEOUT_SECONDS = 20.0
+    STARTUP_TIMEOUT_SECONDS = 45.0
+    INSTALLER_URL = "https://ollama.com/download/OllamaSetup.exe"
+    INSTALL_TIMEOUT_SECONDS = 900
+    MODEL_PULL_TIMEOUT_SECONDS = 7200
 
     def __init__(self, config: VisionConfig | None = None) -> None:
         self.config = config or VisionConfig.from_environment()
         self._managed_process: subprocess.Popen | None = None
+        self._provision_lock = threading.Lock()
 
     @staticmethod
     def _ollama_executable() -> str | None:
@@ -75,30 +77,102 @@ class LocalVisionAnalyzer:
                     return str(candidate)
         return None
 
+    @staticmethod
+    def _windows_process_options() -> dict[str, Any]:
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+
+    def _install_ollama(self) -> str:
+        if os.name != "nt":
+            raise VisionServiceUnavailable(
+                "Ollama is missing. Automatic installation is currently supported on Windows only."
+            )
+        executable = self._ollama_executable()
+        if executable:
+            return executable
+
+        installer_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                prefix="Oblivion-Ollama-", suffix=".exe", delete=False
+            ) as installer:
+                installer_path = Path(installer.name)
+                with requests.get(
+                    self.INSTALLER_URL, stream=True, timeout=(15, 120)
+                ) as response:
+                    response.raise_for_status()
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        if chunk:
+                            installer.write(chunk)
+
+            # Do not execute a downloaded binary unless Windows validates its
+            # Authenticode signature and the signing identity is Ollama.
+            verify_script = (
+                "$s = Get-AuthenticodeSignature -LiteralPath $args[0]; "
+                "if ($s.Status -ne 'Valid' -or "
+                "$s.SignerCertificate.Subject -notmatch 'Ollama') { exit 23 }"
+            )
+            verified = subprocess.run(
+                [
+                    "powershell.exe", "-NoProfile", "-NonInteractive",
+                    "-ExecutionPolicy", "AllSigned", "-Command", verify_script,
+                    str(installer_path),
+                ],
+                capture_output=True, text=True, timeout=30,
+                **self._windows_process_options(),
+            )
+            if verified.returncode != 0:
+                raise VisionServiceUnavailable(
+                    "The Ollama installer failed Windows Authenticode verification. "
+                    "It was not executed."
+                )
+
+            installed = subprocess.run(
+                [
+                    str(installer_path), "/VERYSILENT",
+                    "/SUPPRESSMSGBOXES", "/NORESTART",
+                ],
+                capture_output=True, text=True,
+                timeout=self.INSTALL_TIMEOUT_SECONDS,
+                **self._windows_process_options(),
+            )
+            if installed.returncode != 0:
+                detail = (installed.stderr or installed.stdout or "").strip()[-1200:]
+                raise VisionServiceUnavailable(
+                    f"The verified Ollama installer exited with code {installed.returncode}. {detail}"
+                )
+        except (requests.RequestException, OSError, subprocess.SubprocessError) as exc:
+            raise VisionServiceUnavailable(f"Could not automatically install Ollama: {exc}") from exc
+        finally:
+            if installer_path is not None:
+                installer_path.unlink(missing_ok=True)
+
+        executable = self._ollama_executable()
+        if not executable:
+            raise VisionServiceUnavailable(
+                "Ollama's installer completed, but its CLI was not found in the standard install paths."
+            )
+        return executable
+
     def _start_service(self) -> None:
         if self._managed_process is not None and self._managed_process.poll() is None:
             return
         executable = self._ollama_executable()
         if not executable:
-            raise VisionServiceUnavailable(
-                "Ollama is not running and its executable was not found. "
-                "Install Ollama or add it to PATH; screen learning will retry automatically."
-            )
+            executable = self._install_ollama()
         kwargs: dict[str, Any] = {
             "stdin": DEVNULL,
             "stdout": DEVNULL,
             "stderr": DEVNULL,
             "close_fds": True,
+            **self._windows_process_options(),
         }
-        if os.name == "nt":
-            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        else:
+        if os.name != "nt":
             kwargs["start_new_session"] = True
         try:
             self._managed_process = subprocess.Popen([executable, "serve"], **kwargs)
         except OSError as exc:
             raise VisionServiceUnavailable(
-                f"Ollama was found at {executable}, but its server could not be started: {exc}"
+                f"Ollama was installed/found at {executable}, but its server could not be started: {exc}"
             ) from exc
 
     def _ensure_service(self) -> dict[str, Any]:
@@ -108,16 +182,22 @@ class LocalVisionAnalyzer:
             response.raise_for_status()
             return response.json()
         except requests.ConnectionError:
-            self._start_service()
+            with self._provision_lock:
+                # Another request may have started or installed the service while
+                # this worker waited for the lock.
+                try:
+                    response = requests.get(tags_url, timeout=1.5)
+                    response.raise_for_status()
+                    return response.json()
+                except requests.ConnectionError:
+                    self._start_service()
 
         deadline = time.monotonic() + self.STARTUP_TIMEOUT_SECONDS
         last_error: Exception | None = None
         while time.monotonic() < deadline:
             if self._managed_process is not None and self._managed_process.poll() is not None:
-                raise VisionServiceUnavailable(
-                    "Ollama exited while starting its local server. "
-                    "Check the Ollama installation and logs; screen learning will retry."
-                )
+                # The desktop installer may have launched the Ollama tray app.
+                self._managed_process = None
             try:
                 response = requests.get(tags_url, timeout=1.5)
                 response.raise_for_status()
@@ -128,8 +208,8 @@ class LocalVisionAnalyzer:
             except requests.RequestException as exc:
                 raise VisionServiceUnavailable(f"Ollama's local API returned an error: {exc}") from exc
         raise VisionServiceUnavailable(
-            "Ollama was started, but its local API did not become ready within "
-            f"{int(self.STARTUP_TIMEOUT_SECONDS)} seconds. Screen learning will retry."
+            "Ollama was installed/started, but its local API did not become ready. "
+            "Screen learning will retry automatically."
         ) from last_error
 
     def _ensure_model(self, tags: dict[str, Any]) -> None:
@@ -138,10 +218,41 @@ class LocalVisionAnalyzer:
             for item in tags.get("models", [])
             if isinstance(item, dict)
         }
+        if self.config.model in installed:
+            return
+        executable = self._ollama_executable()
+        if not executable:
+            raise VisionServiceUnavailable(
+                "Ollama's API is available but its CLI could not be located to download the vision model."
+            )
+        try:
+            pulled = subprocess.run(
+                [executable, "pull", self.config.model],
+                capture_output=True, text=True,
+                timeout=self.MODEL_PULL_TIMEOUT_SECONDS,
+                **self._windows_process_options(),
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise VisionServiceUnavailable(
+                f"Downloading vision model '{self.config.model}' exceeded the two-hour limit. "
+                "The next learning cycle will retry."
+            ) from exc
+        except OSError as exc:
+            raise VisionServiceUnavailable(f"Could not start the Ollama model download: {exc}") from exc
+        if pulled.returncode != 0:
+            detail = (pulled.stderr or pulled.stdout or "").strip()[-1600:]
+            raise VisionServiceUnavailable(
+                f"Could not download vision model '{self.config.model}': {detail or 'ollama pull failed'}"
+            )
+        refreshed = self._ensure_service()
+        installed = {
+            str(item.get("name", "")).strip()
+            for item in refreshed.get("models", [])
+            if isinstance(item, dict)
+        }
         if self.config.model not in installed:
-            raise RuntimeError(
-                f"The configured vision model '{self.config.model}' is not installed in Ollama. "
-                f"Run 'ollama pull {self.config.model}' once; screen learning will retry automatically."
+            raise VisionServiceUnavailable(
+                f"Ollama completed the download but '{self.config.model}' is still not listed as installed."
             )
 
     def analyse(self, image_bytes: bytes, prompt: str) -> str:
@@ -161,7 +272,7 @@ class LocalVisionAnalyzer:
         }
         try:
             response = requests.post(
-                f"{self.config.endpoint}/api/chat", json=payload, timeout=(3, 120)
+                f"{self.config.endpoint}/api/chat", json=payload, timeout=(3, 180)
             )
             response.raise_for_status()
         except requests.ConnectionError as exc:
