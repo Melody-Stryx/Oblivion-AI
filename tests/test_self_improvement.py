@@ -2,6 +2,7 @@ import json
 from oblivion.core import OblivionCore
 from oblivion.self_improvement import SelfImprovementEngine
 from oblivion.storage import ConversationStore
+from oblivion.self_knowledge import CodeStudyEngine
 
 
 def test_review_runs_after_one_new_user_message(tmp_path, monkeypatch):
@@ -68,3 +69,39 @@ def test_no_change_is_a_valid_review_result(tmp_path):
     engine = SelfImprovementEngine(project_root=tmp_path, state_path=tmp_path / "review.json")
     assert engine._validate({"decision": "no_change"}, [], [], []) == {"status": "no_change"}
     assert engine._parse('{"decision":"no_change"}') == {"decision": "no_change"}
+
+
+
+def test_idle_review_studies_unseen_source_without_new_chat(tmp_path, monkeypatch):
+    from oblivion.mod_health import ModHealth
+
+    monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
+    source_dir = tmp_path / "src" / "oblivion"
+    source_dir.mkdir(parents=True)
+    (source_dir / "sample.py").write_text(
+        "def start():\n    return True\n", encoding="utf-8"
+    )
+    store = ConversationStore(tmp_path / "chat.db")
+    core = OblivionCore(tmp_path / "chat.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+
+    class Model:
+        loaded = True
+
+        def complete(self, messages, **kwargs):
+            return (
+                '{"summary":"Starts the sample subsystem.",'
+                '"responsibilities":["Provides a start operation."],'
+                '"key_symbols":[{"name":"start","purpose":"Returns startup status."}],'
+                '"data_flows":["start returns a boolean."],"invariants":[],'
+                '"dependencies":[],"failure_modes":[],"unknowns":[]}'
+            )
+
+    assert engine.should_run(store)
+    result = engine.run_cycle(model=Model(), core=core, store=store)
+
+    assert result["status"] == "studied"
+    assert result["code_study"]["path"] == "src/oblivion/sample.py"
+    assert not CodeStudyEngine(tmp_path, tmp_path / "code_study.json").has_pending()
