@@ -691,6 +691,16 @@ class ChatWindow(QMainWindow):
         delay = min(180.0, 5.0 * (2 ** min(self._observation_failures - 1, 5)))
         self._observation_retry_after = time.monotonic() + delay
         if self._observation_failures == 1 or self._observation_failures % 4 == 0:
+            try:
+                self.core.record_experience(
+                    kind="learning_failure",
+                    summary="Screen observation service failed and entered backoff.",
+                    details=f"{message}. Next retry in {int(delay)} seconds.",
+                    source="screen_observation_runtime",
+                    confidence=1.0,
+                )
+            except Exception as record_error:
+                message += f" | Failure logging: {type(record_error).__name__}: {record_error}"
             self._set_status(
                 f"Screen learning is recovering automatically: {message}. "
                 f"Next retry in {int(delay)} seconds."
