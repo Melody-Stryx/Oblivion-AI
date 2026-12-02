@@ -94,7 +94,7 @@ function Update-Oblivion {
             New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
 
             $PreserveLocal = $false
-            if ($RelativePath -in @("launch.ps1", "Launch Oblivion.bat", "pyproject.toml")) {
+            if ($RelativePath -in @("README.md", "launch.ps1", "Launch Oblivion.bat", "pyproject.toml")) {
                 # These files control installation itself. Always restore the
                 # trusted upstream copy, even if an older launcher protected
                 # a malformed local copy before first-install detection existed.
