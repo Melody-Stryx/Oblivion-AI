@@ -1,12 +1,10 @@
 import json
-from datetime import datetime, timezone
-
 from oblivion.core import OblivionCore
 from oblivion.self_improvement import SelfImprovementEngine
 from oblivion.storage import ConversationStore
 
 
-def test_review_waits_for_five_new_user_messages(tmp_path, monkeypatch):
+def test_review_runs_after_one_new_user_message(tmp_path, monkeypatch):
     from oblivion.mod_health import ModHealth
     monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
     store = ConversationStore(tmp_path / "chat.db")
@@ -14,28 +12,30 @@ def test_review_waits_for_five_new_user_messages(tmp_path, monkeypatch):
     conversation = store.create_conversation("Review")
     engine = SelfImprovementEngine(project_root=tmp_path, state_path=tmp_path / "review.json")
 
-    for index in range(4):
-        store.add_message(conversation, "user", f"Message {index}")
+    store.add_message(conversation, "user", "A new message")
+    assert engine.should_run(store)
+
+    engine._save({"last_review_user_count": 1})
     assert not engine.should_run(store)
 
-    store.add_message(conversation, "user", "Fifth message")
+    store.add_message(conversation, "user", "Another new message")
     assert engine.should_run(store)
 
 
-def test_review_cooldown_prevents_repeated_runs(tmp_path, monkeypatch):
+def test_legacy_time_cooldowns_do_not_block_reviews(tmp_path, monkeypatch):
     from oblivion.mod_health import ModHealth
     monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
     store = ConversationStore(tmp_path / "chat.db")
     core = OblivionCore(tmp_path / "chat.db")
     conversation = store.create_conversation("Review")
-    for index in range(8):
-        store.add_message(conversation, "user", f"Message {index}")
+    store.add_message(conversation, "user", "New evidence")
     engine = SelfImprovementEngine(project_root=tmp_path, state_path=tmp_path / "review.json")
     engine._save({
-        "last_review_at": datetime.now(timezone.utc).isoformat(),
+        "last_review_at": "2099-01-01T00:00:00+00:00",
+        "last_change_at": "2099-01-01T00:00:00+00:00",
         "last_review_user_count": 0,
     })
-    assert not engine.should_run(store)
+    assert engine.should_run(store)
 
 
 def test_candidate_requires_traceable_evidence_and_high_confidence(tmp_path):
