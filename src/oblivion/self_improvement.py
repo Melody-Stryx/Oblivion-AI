@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from oblivion.config import data_directory
 from oblivion.code_mods import CodeModEngine
@@ -11,9 +11,7 @@ from oblivion.self_knowledge import ArchitectureMap
 
 
 class SelfImprovementEngine:
-    REVIEW_INTERVAL = timedelta(hours=6)
-    CHANGE_INTERVAL = timedelta(hours=12)
-    MIN_MESSAGES = 5
+    MIN_NEW_MESSAGES = 1
     MIN_CONFIDENCE = 0.90
 
     def __init__(self, project_root=None, state_path=None):
@@ -48,17 +46,13 @@ class SelfImprovementEngine:
 
     def should_run(self, store):
         state = self._state()
-        now = datetime.now(timezone.utc)
-        last = self._time(state.get("last_review_at"))
-        if last and now - last < self.REVIEW_INTERVAL:
-            return False
         try:
             from oblivion.mod_health import ModHealth
             if ModHealth(self.root).pending_failures():
                 return True
         except Exception:
             pass
-        return self._count(store) - int(state.get("last_review_user_count", 0) or 0) >= self.MIN_MESSAGES
+        return self._count(store) - int(state.get("last_review_user_count", 0) or 0) >= self.MIN_NEW_MESSAGES
 
     @staticmethod
     def _parse(raw):
@@ -121,9 +115,10 @@ class SelfImprovementEngine:
         if not model.loaded or not self.should_run(store):
             return {"status": "skipped"}
         state = self._state()
-        now = datetime.now(timezone.utc)
-        state.update(last_review_at=now.isoformat(), last_review_user_count=self._count(store),
-                     last_result="reviewing")
+        review_user_count = self._count(store)
+        state.pop("last_review_at", None)
+        state.pop("last_change_at", None)
+        state["last_result"] = "reviewing"
         self._save(state)
         architecture = ArchitectureMap(self.root)
         architecture.refresh()
@@ -172,13 +167,11 @@ class SelfImprovementEngine:
                 {"role": "user", "content": prompt},
             ], max_tokens=900, temperature=0.0)
             candidate = self._validate(self._parse(raw), files, feedback, failures)
+            state["last_review_user_count"] = review_user_count
+            state["last_result"] = candidate["status"]
+            self._save(state)
             if candidate["status"] != "candidate":
-                state["last_result"] = candidate["status"]
-                self._save(state)
                 return candidate
-            changed = self._time(state.get("last_change_at"))
-            if changed and now - changed < self.CHANGE_INTERVAL:
-                return {"status": "skipped", "reason": "change cooldown"}
             task = (
                 "AUTONOMOUS SELF-IMPROVEMENT. Implement this evidence-backed task with "
                 "reversible mods. Preserve unrelated behaviour, add regression tests, and "
@@ -187,8 +180,7 @@ class SelfImprovementEngine:
                 f"Verification: {candidate['verification']}\nImplementation: {candidate['request']}"
             )
             applied = editor.apply_request(task, model)
-            state.update(last_change_at=datetime.now(timezone.utc).isoformat(),
-                         last_result="change_staged", last_change_files=applied["files"])
+            state.update(last_result="change_staged", last_change_files=applied["files"])
             self._save(state)
             core.record_experience(
                 kind="self_improvement", summary=f"Staged autonomous improvement: {candidate['finding'][:350]}",
