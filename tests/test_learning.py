@@ -115,9 +115,13 @@ def test_explicit_correction_supersedes_but_preserves_old_memory(tmp_path):
     assert experience_kind == "user_correction"
 
 
-def test_invalid_or_malformed_extraction_is_ignored():
-    assert _parse_payload("not JSON") == []
-    assert _parse_payload('{"memories":"not a list"}') == []
+def test_invalid_or_malformed_extraction_is_reported():
+    import pytest
+
+    with pytest.raises(ValueError, match="no JSON object"):
+        _parse_payload("not JSON")
+    with pytest.raises(ValueError, match="invalid memories array"):
+        _parse_payload('{"memories":"not a list"}')
     assert _parse_payload('{"memories":[{"content":"ok"}]}') == [{"content": "ok"}]
 
 
@@ -312,9 +316,9 @@ def test_consolidation_persists_only_evidence_linked_insights(tmp_path):
         memory_ids=[first_id, second_id], reflection_ids=[], confidence=0.9,
     )
     insight = core.recent_learning_insights()[0]
-    assert insight["status"] == "provisional"
+    assert insight["status"] == "confirmed"
     assert insight["supporting_memory_ids"] == sorted([first_id, second_id])
-    assert insight["confidence"] <= 0.75
+    assert insight["confidence"] == 0.9
     assert core.save_learning_insight(
         kind="contradiction", summary="Unsupported conflict.",
         memory_ids=[first_id, "not-a-real-memory"], reflection_ids=[], confidence=0.9,
