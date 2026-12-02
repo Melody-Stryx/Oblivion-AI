@@ -918,9 +918,11 @@ class OblivionCore:
         ]
         return (
             "RELEVANT ACCEPTED SCREEN EVIDENCE\n"
-            "These are accepted interpretations of visible context, not proof of identity, "
-            "intent, stable preference, or events outside the captured screen. Treat them "
-            "as time-bound contextual evidence and check recency and uncertainty.\n"
+            "These interpretations may be accepted automatically at the configured "
+            "confidence threshold or explicitly by the user. Acceptance does not increase "
+            "the model's original confidence. They are not proof of identity, intent, stable "
+            "preference, or events outside the captured screen. Treat them as time-bound "
+            "contextual evidence and check recency and uncertainty.\n"
             + "\n".join(lines)
         )
 
