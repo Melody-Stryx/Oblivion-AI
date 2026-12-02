@@ -135,7 +135,8 @@ class SelfImprovementEngine:
         """Compare implemented components with their real runtime connections."""
         learning_count = core.learning_observation_count()
         state = self._state()
-        study_pending = bool(study_engine.has_pending())
+        pending_checker = getattr(study_engine, "has_pending", lambda: False)
+        study_pending = bool(pending_checker())
         provisional_recheck_due = (
             bool(state.get("last_self_evaluation_provisional"))
             and not study_pending
