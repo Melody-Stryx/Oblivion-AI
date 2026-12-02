@@ -21,7 +21,8 @@ class OutputSanitizer:
         r"^(?:okay,?\s+)?(?:the user|the human|the person) is asking\b|"
         r"^(?:first,? )?i need to (?:remember|be careful|consider)\b|"
         r"^i should(?::|\s+)|^the challenge is\b|"
-        r"^let me (?:think|analyze|consider)\b",
+        r"^let me (?:think|analyze|consider|start|structure)\b|"
+        r"^(?:one common issue|another angle|wait,? the user|maybe|the user might|so i have to)\b",
         re.IGNORECASE,
     )
 
