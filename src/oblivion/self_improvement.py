@@ -201,7 +201,13 @@ class SelfImprovementEngine:
             "implemented", "connected", "partially_connected",
             "missing", "failing", "unverified",
         }
-        for item in report.get("connections", [])[:20]:
+        raw_connections = report.get("connections", [])
+        raw_gaps = report.get("gaps", [])
+        if not isinstance(raw_connections, list):
+            raw_connections = []
+        if not isinstance(raw_gaps, list):
+            raw_gaps = []
+        for item in raw_connections[:20]:
             if not isinstance(item, dict):
                 continue
             path, symbol = str(item.get("source_path", "")), str(item.get("symbol", ""))
@@ -224,7 +230,7 @@ class SelfImprovementEngine:
                 "evidence": evidence[:400],
                 "missing_link": str(item.get("missing_link", ""))[:600],
             })
-        for item in report.get("gaps", [])[:20]:
+        for item in raw_gaps[:20]:
             if not isinstance(item, dict):
                 continue
             path, symbol = str(item.get("source_path", "")), str(item.get("symbol", ""))
