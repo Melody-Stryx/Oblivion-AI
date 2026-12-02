@@ -148,6 +148,17 @@ class OblivionCore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_core_learning_insights_status
                     ON core_learning_insights(status, updated_at DESC);
+                CREATE TABLE IF NOT EXISTS core_memory_revisions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    memory_id TEXT NOT NULL,
+                    previous_content TEXT NOT NULL,
+                    revised_content TEXT NOT NULL,
+                    rationale TEXT NOT NULL,
+                    confidence REAL NOT NULL,
+                    supporting_memory_ids TEXT NOT NULL,
+                    supporting_reflection_ids TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS core_reflections (
                     id TEXT PRIMARY KEY,
                     outcome TEXT NOT NULL
@@ -750,7 +761,7 @@ class OblivionCore:
         if not summary or (len(set(memory_ids)) + len(set(reflection_ids))) < 2:
             return None
         confidence = float(confidence)
-        confidence = max(0.0, min(0.75, confidence)) if math.isfinite(confidence) else 0.0
+        confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
         with self._connect() as db:
             valid_memories = {
                 row[0] for row in db.execute(
@@ -795,14 +806,134 @@ class OblivionCore:
                 INSERT INTO core_learning_insights(
                     id,kind,summary,supporting_memory_ids,supporting_reflection_ids,
                     confidence,status,fingerprint,created_at,updated_at
-                ) VALUES(?,?,?,?,?,?,'provisional',?,?,?)
+                ) VALUES(?,?,?,?,?,?,?, ?,?,?)
                 """,
                 (
                     insight_id, kind, summary, json.dumps(memory_ids),
-                    json.dumps(reflection_ids), confidence, fingerprint, now, now,
+                    json.dumps(reflection_ids), confidence,
+                    "confirmed" if confidence >= 0.70 else "provisional",
+                    fingerprint, now, now,
                 ),
             )
         return insight_id
+
+    def reconcile_learning(
+        self, *, memory_updates: list[dict[str, Any]],
+        insight_updates: list[dict[str, Any]], confidence_threshold: float = 0.70,
+    ) -> dict[str, int]:
+        """Apply evidence-linked revisions while retaining a complete audit trail."""
+        threshold = max(0.70, min(1.0, float(confidence_threshold)))
+        revised = flagged = confirmed = 0
+        now = self._now()
+        with self._connect() as db:
+            for item in memory_updates[:20]:
+                if not isinstance(item, dict):
+                    continue
+                action = str(item.get("action", "")).lower()
+                target = str(item.get("target_memory_id", ""))
+                try:
+                    confidence = float(item.get("confidence", 0.0))
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(confidence) or confidence < threshold:
+                    continue
+                row = db.execute(
+                    "SELECT content,status FROM core_memories WHERE id=?", (target,)
+                ).fetchone()
+                if not row or row[1] != "active":
+                    continue
+                raw_memories = item.get("supporting_memory_ids", [])
+                raw_reflections = item.get("supporting_reflection_ids", [])
+                if not isinstance(raw_memories, list) or not isinstance(raw_reflections, list):
+                    continue
+                memory_ids = sorted(set(
+                    value for value in raw_memories
+                    if isinstance(value, str) and value
+                ))
+                reflection_ids = sorted(set(
+                    value for value in raw_reflections
+                    if isinstance(value, str) and value
+                ))
+                if target not in memory_ids:
+                    continue
+                valid_memories = {
+                    value[0] for value in db.execute(
+                        "SELECT id FROM core_memories WHERE status='active' AND id IN ({})".format(
+                            ",".join("?" for _ in memory_ids) or "NULL"
+                        ), tuple(memory_ids),
+                    ).fetchall()
+                }
+                valid_reflections = {
+                    value[0] for value in db.execute(
+                        "SELECT id FROM core_reflections WHERE id IN ({})".format(
+                            ",".join("?" for _ in reflection_ids) or "NULL"
+                        ), tuple(reflection_ids),
+                    ).fetchall()
+                }
+                if len(valid_memories) + len(valid_reflections) < 2:
+                    continue
+                if action == "needs_review":
+                    db.execute(
+                        "UPDATE core_memories SET status='needs_review',updated_at=? WHERE id=?",
+                        (now, target),
+                    )
+                    flagged += 1
+                    continue
+                if action != "revise":
+                    continue
+                content = " ".join(str(item.get("new_content", "")).split())[:600]
+                rationale = " ".join(str(item.get("rationale", "")).split())[:700]
+                if not content or content.casefold() == str(row[0]).casefold() or not rationale:
+                    continue
+                db.execute(
+                    """INSERT INTO core_memory_revisions(
+                        memory_id,previous_content,revised_content,rationale,confidence,
+                        supporting_memory_ids,supporting_reflection_ids,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?)""",
+                    (target, row[0], content, rationale, confidence,
+                     json.dumps(sorted(valid_memories)), json.dumps(sorted(valid_reflections)), now),
+                )
+                db.execute(
+                    "UPDATE core_memories SET content=?,confidence=MAX(confidence,?),updated_at=? WHERE id=?",
+                    (content, confidence, now, target),
+                )
+                revised += 1
+            for item in insight_updates[:30]:
+                if not isinstance(item, dict):
+                    continue
+                insight_id = str(item.get("insight_id", ""))
+                decision = str(item.get("decision", "")).lower()
+                try:
+                    confidence = float(item.get("confidence", 0.0))
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(confidence) or confidence < threshold:
+                    continue
+                if decision not in {"confirm", "dismiss"}:
+                    continue
+                status = "confirmed" if decision == "confirm" else "dismissed"
+                cursor = db.execute(
+                    """UPDATE core_learning_insights SET status=?,confidence=?,updated_at=?
+                    WHERE id=? AND status='provisional'""",
+                    (status, min(1.0, confidence), now, insight_id),
+                )
+                if cursor.rowcount and status == "confirmed":
+                    confirmed += 1
+        return {"revised": revised, "flagged_for_review": flagged, "confirmed_insights": confirmed}
+
+    def memory_revision_history(self, memory_id: str) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT previous_content,revised_content,rationale,confidence,
+                supporting_memory_ids,supporting_reflection_ids,created_at
+                FROM core_memory_revisions WHERE memory_id=? ORDER BY id""",
+                (memory_id,),
+            ).fetchall()
+        return [{
+            "previous_content": row[0], "revised_content": row[1], "rationale": row[2],
+            "confidence": row[3], "supporting_memory_ids": json.loads(row[4]),
+            "supporting_reflection_ids": json.loads(row[5]), "created_at": row[6],
+        } for row in rows]
 
     def recent_learning_insights(self, limit: int = 8) -> list[dict[str, Any]]:
         with self._connect() as db:
