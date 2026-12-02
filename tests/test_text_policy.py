@@ -36,3 +36,18 @@ def test_indented_fenced_code_is_preserved_when_chunks_split_at_indent():
     )
     output += sanitizer.finish()
     assert output == "Before-.\n  ```python\nx = 'a—b'\n  ```\nAfter-."
+
+
+def test_removes_emoji_and_text_smileys_from_prose():
+    assert sanitize_output("That is clever 😊 :) ;) <3") == "That is clever "
+
+
+def test_preserves_emoji_inside_literal_code():
+    assert sanitize_output("Use `value = '😊'` literally.") == "Use `value = '😊'` literally."
+
+
+def test_streaming_removes_emoji_split_across_chunks():
+    sanitizer = OutputSanitizer()
+    output = sanitizer.feed("Hello ") + sanitizer.feed("😊") + sanitizer.feed(" there.")
+    output += sanitizer.finish()
+    assert output == "Hello  there."
