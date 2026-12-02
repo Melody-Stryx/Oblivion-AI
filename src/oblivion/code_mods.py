@@ -31,7 +31,7 @@ _PROTECTED_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".sqlite", ".db", ".gguf"
 
 
 def is_code_change_request(text: str) -> bool:
-    """Recognise explicit requests to change Oblivion or its project."""
+    """Recognise explicit software-change requests, not personal discussion."""
     action = re.search(
         r"\b(change|modify|update|redesign|add|remove|delete|drop|move|resize|make|"
         r"put|place|replace|rework|simplify|implement|build|create|fix|repair|restore|"
@@ -39,19 +39,60 @@ def is_code_change_request(text: str) -> bool:
         r"enhance|upgrade|teach|equip|give|allow)\b",
         text, re.IGNORECASE,
     )
-    target = re.search(
-        r"\b(oblivion|yourself|your own|self[- ]?edit|code editor|codebase|"
-        r"project|application|app|module|config|configuration|system|architecture|inference|"
-        r"memory|storage|database|settings|launcher|updater|worker|"
-        r"capability|feature|functionality|test suite|tests|ui|interface|"
-        r"window|button|panel|toolbar|sidebar|transcript|composer|layout|"
-        r"theme|font|spacing|personality|identity|learning|retrieval|"
-        r"reasoning|remember|recall|voice|screen|tool|plugin|workflow|"
-        r"task execution|web research|internet access|browser)\b",
+    # These are concrete project anchors. Broad concepts such as identity,
+    # memory, personality, or relationships are deliberately insufficient.
+    project_target = re.search(
+        r"\b(oblivion|code|codebase|code editor|self[- ]?edit|project|application|"
+        r"app|module|config|configuration|architecture|inference|storage|database|"
+        r"settings|launcher|updater|worker|test suite|tests|ui|interface|window|"
+        r"button|panel|toolbar|sidebar|transcript|composer|layout|theme|font|"
+        r"plugin|mods?|overrides?)\b",
         text, re.IGNORECASE,
     )
-    mod_target = re.search(r"\b(mod|mods|override|overrides)\b", text, re.IGNORECASE)
-    return bool(action and (target or mod_target))
+    # Retain the established natural-language shorthand for asking Oblivion
+    # to improve her own conversational capabilities.
+    companion_target = re.search(
+        r"\b(her|you|your)\b.{0,80}\b(remember|recall|learn|reason|research|"
+        r"browse|speak|listen|see)\b|\b(remember|recall|learn|reason)\b.{0,80}"
+        r"\b(conversations|context|better|more accurately)\b",
+        text, re.IGNORECASE,
+    )
+    return bool(action and (project_target or companion_target))
+
+
+def resolve_code_change_request(messages: list[dict[str, str]]) -> str | None:
+    """Resolve explicit requests and clear acceptances of a concrete prior proposal."""
+    latest_user = next(
+        (str(item.get("content", "")) for item in reversed(messages)
+         if item.get("role") == "user"),
+        "",
+    )
+    if is_code_change_request(latest_user):
+        return latest_user
+    acceptance = re.fullmatch(
+        r"\s*(yeah|yes|yep|sure|let'?s do (?:it|that)|do it|go ahead|proceed|"
+        r"please do|sounds good)\s*[.!]*\s*",
+        latest_user, re.IGNORECASE,
+    )
+    if not acceptance:
+        return None
+    previous_assistant = next(
+        (str(item.get("content", "")) for item in reversed(messages[:-1])
+         if item.get("role") == "assistant"),
+        "",
+    )
+    proposal_markers = (
+        "intent classification", "conversational reasoning",
+        "personal disclosures", "respond to the actual meaning",
+    )
+    if all(marker in previous_assistant.casefold() for marker in proposal_markers[:2]):
+        return (
+            "Implement the two changes proposed in the immediately preceding assistant "
+            "message: improve code-change intent classification so personal disclosures "
+            "do not trigger project edits, and improve conversational response guidance "
+            "so Oblivion engages with the specific meaning and details of personal disclosures."
+        )
+    return None
 
 
 def is_ui_change_request(text: str) -> bool:
