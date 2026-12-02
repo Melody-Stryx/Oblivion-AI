@@ -171,7 +171,9 @@ class LocalModel:
                 n_threads=max(1, min(64, int(threads))),
                 n_batch=512,
                 n_gpu_layers=-1,
-                verbose=False,
+                # Keep llama.cpp's backend and layer-offload diagnostics visible in
+                # the launch console. This is how we verify real CUDA execution.
+                verbose=True,
             )
             self._loaded_path = str(path.resolve())
 
@@ -194,6 +196,9 @@ class LocalModel:
                 messages=request_messages,
                 max_tokens=bounded_max_tokens,
                 temperature=max(0.0, min(2.0, float(temperature))),
+                # Bound hidden Qwen-style reasoning so it cannot consume the
+                # entire response budget before the first visible answer token.
+                reasoning_budget=256,
                 stream=True,
             )
             def text_chunks() -> Iterator[str]:
@@ -228,6 +233,7 @@ class LocalModel:
                 messages=request_messages,
                 max_tokens=bounded_max_tokens,
                 temperature=max(0.0, min(1.0, float(temperature))),
+                reasoning_budget=128,
                 stream=True,
             )
             chunks: list[str] = []
