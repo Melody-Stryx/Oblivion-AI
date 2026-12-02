@@ -161,21 +161,10 @@ class OutputSanitizer:
                     self._line_start = line.endswith("\n") or line.endswith("\r")
                     return line
 
-        if self._fence_char:
-            result = line
-        else:
-            output: list[str] = []
-            index = 0
-            while index < len(line):
-                char = line[index]
-                if char == "`":
-                    end = index
-                    while end < len(line) and line[end] == "`":
-                        end += 1
-                    run = end - index
-                    output.append(char)
-                index += 1
-            result = "".join(output)
+        # Outside fenced code, preserve the complete line verbatim. The
+        # previous character loop accidentally appended only backticks,
+        # silently deleting ordinary prose, punctuation and visible thoughts.
+        result = line
 
         self._line_start = line.endswith("\n") or line.endswith("\r")
         return result
