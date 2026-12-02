@@ -123,7 +123,8 @@ def test_screen_evidence_changes_schedule_self_evaluation(tmp_path, monkeypatch)
     })
     assert not engine.should_run(store, core=core)
 
-    core.add_observation("A reviewed Python project is open.", confidence=0.9)
+    for index in range(6):
+        core.add_observation(f"A reviewed Python project state {index}.", confidence=0.9)
     assert engine.should_run(store, core=core)
 
 
