@@ -205,7 +205,12 @@ class ModelLibraryDialog(QDialog):
         elif isinstance(result, Path):
             if self.manager._is_projector(result):
                 self.selected_projector = str(result)
-                self._refresh_local()
+                current_item = self.local.currentItem()
+                selected_path = (
+                    str(current_item.data(Qt.ItemDataRole.UserRole))
+                    if current_item is not None else ""
+                )
+                self._refresh_local(selected_path)
                 QMessageBox.information(
                     self, "Image projector ready",
                     f"Installed {result.name}. Select the base vision model as well, "
