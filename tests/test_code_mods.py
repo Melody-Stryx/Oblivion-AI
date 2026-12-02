@@ -49,6 +49,7 @@ def test_change_request_detection_is_not_ui_limited():
     assert is_code_change_request("Can we make it more efficient?")
     assert is_code_change_request("Improve inference response time")
     assert is_code_change_request("Repair the failed mod")
+    assert is_code_change_request("So, build her.")
     assert is_ui_change_request("Make the chat window resizable")
     assert is_code_change_request("Make the UI baby pink please.")
     personal_disclosure = (
