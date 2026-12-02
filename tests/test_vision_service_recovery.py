@@ -26,7 +26,7 @@ def test_starts_ollama_when_local_api_is_unavailable(monkeypatch):
 
     def get(_url, timeout):
         calls["count"] += 1
-        if calls["count"] == 1:
+        if calls["count"] <= 2:
             raise requests.ConnectionError("connection refused")
         return _Response()
 
