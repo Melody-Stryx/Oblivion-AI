@@ -62,11 +62,24 @@ def _filter_reasoning_chunks(chunks: Iterator[str]) -> Iterator[str]:
 class LocalModel:
     """Loads one GGUF model and exposes adaptive, latency-instrumented inference."""
 
+    # Allocate deliberation according to task demand, not a blanket setting.
     _DEEP_REASONING_PATTERNS = (
         r"\b(debug|debugging|diagnos|root cause|traceback|exception|stack trace)\b",
         r"\b(implement|refactor|architect|design|optimi[sz]e|review|audit)\b",
         r"\b(compare|evaluate|trade.?off|reason through|step by step|derive|prove)\b",
         r"\b(multiple files|codebase|repository|project-wide|regression test)\b",
+        r"\b(canon|lore|continuity|timeline|episode|season|spell|magic system|world.?building)\b",
+        r"\b(character motivation|character arc|power limits|supernatural rules|game mechanics)\b",
+        r"\b(why did you think|what made you think|what gave you that idea|what are you considering|explain your reasoning)\b",
+        r"\b(contradict|inconsisten|verify|fact.?check|source|evidence|uncertain|ambigu)\b",
+    )
+    _MEDIUM_REASONING_PATTERNS = (
+        r"\b(explain|analyse|analyze|work out|figure out|plan|recommend|should i|which is better)\b",
+        r"\b(remember|based on what we discussed|earlier conversation|in this story|in this game)\b",
+    )
+    _ROUTINE_PATTERNS = (
+        r"^(hi|hello|hey|morning|afternoon|evening|good night|thanks|thank you|okay|ok|got it)[.!? ]*$",
+        r"^(yes|no|yep|nope|sure|right|exactly|understood)[.!? ]*$",
     )
 
     @staticmethod
@@ -82,18 +95,49 @@ class LocalModel:
         return str(content or "")
 
     def _reasoning_budget(self, messages: Sequence[dict[str, Any]]) -> int:
-        """Use minimal deliberation for conversation; reserve it for demanding work."""
+        """Choose 0/128/384 reasoning tokens from the current task and its context."""
         import re
-        latest = next(
-            (self._message_text(item.get("content", "")) for item in reversed(messages)
-             if item.get("role") == "user"),
-            "",
-        )
+
+        user_messages = [
+            self._message_text(item.get("content", ""))
+            for item in messages if item.get("role") == "user"
+        ]
+        latest = user_messages[-1].strip() if user_messages else ""
+        if not latest:
+            return 0
+
+        # Routine social turns are deliberately cheap, even in a long conversation.
+        if any(re.fullmatch(pattern, latest, re.IGNORECASE) for pattern in self._ROUTINE_PATTERNS):
+            return 0
+
         if len(latest) > 1200 or any(
             re.search(pattern, latest, re.IGNORECASE)
             for pattern in self._DEEP_REASONING_PATTERNS
         ):
-            return 256
+            return 384
+
+        # Recognise canon-heavy domains from recent context, while keeping simple
+        # in-world logistics on the fast path.
+        recent_context = " ".join(user_messages[-6:])
+        in_buffy_context = bool(re.search(
+            r"\b(buffy|angel|slayer|vampire|watcher|hellmouth|the bronze|sunnydale)\b",
+            recent_context, re.IGNORECASE,
+        ))
+        if in_buffy_context and re.search(
+            r"\b(canon|lore|continuity|timeline|spell|magic|rule|mechanic|season|episode)\b",
+            latest, re.IGNORECASE,
+        ):
+            return 384
+
+        if any(
+            re.search(pattern, latest, re.IGNORECASE)
+            for pattern in self._MEDIUM_REASONING_PATTERNS
+        ):
+            return 128
+
+        # Don't classify every unknown question as trivial.
+        if len(latest) > 180 or latest.rstrip().endswith("?"):
+            return 128
         return 0
 
     def _context_limit(self) -> int:
