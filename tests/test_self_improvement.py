@@ -108,7 +108,7 @@ def test_idle_review_studies_unseen_source_without_new_chat(tmp_path, monkeypatc
     assert not CodeStudyEngine(tmp_path).has_pending()
 
 
-def test_screen_evidence_changes_schedule_self_evaluation(tmp_path, monkeypatch):
+def test_time_based_reviews_are_independent_of_learning_count(tmp_path, monkeypatch):
     from oblivion.mod_health import ModHealth
 
     monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
