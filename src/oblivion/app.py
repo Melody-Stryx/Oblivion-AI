@@ -872,7 +872,7 @@ class ChatWindow(QMainWindow):
                 rendered.extend(f"• {entry}" for entry in evidence)
                 if not evidence:
                     rendered.append("No supporting evidence has been attached yet.")
-                details.setPlainText("\\n\\n".join(rendered))
+                details.setPlainText("\n\n".join(rendered))
 
             listing.currentItemChanged.connect(
                 lambda current, _previous: show_opinion(current) if current else details.clear()
