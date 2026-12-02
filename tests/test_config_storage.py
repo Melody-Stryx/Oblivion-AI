@@ -131,3 +131,24 @@ def test_deleting_conversation_removes_persisted_image_files(tmp_path):
 
     assert not stored_path.exists()
     assert store.attachments_for_message(message_id) == []
+
+
+def test_editing_user_message_truncates_later_turns_and_returns_deleted_attachments(tmp_path):
+    source = tmp_path / "later.png"
+    source.write_bytes(b"later-image")
+    store = ConversationStore(tmp_path / "chat.db")
+    conversation_id = store.create_conversation()
+    first = store.add_message(conversation_id, "user", "Original question")
+    store.add_message(conversation_id, "assistant", "Original answer")
+    later_user = store.add_message(conversation_id, "user", "Later question")
+    saved = store.save_message_attachments(later_user, [str(source)])
+    later_path = __import__("pathlib").Path(saved[0]["path"])
+    store.add_message(conversation_id, "assistant", "Later answer")
+
+    removed = store.edit_user_message_and_truncate(first, "Revised question")
+
+    assert removed == [str(later_path)]
+    assert store.messages(conversation_id) == [
+        {"role": "user", "content": "Revised question", "created_at": store.message_by_id(first)["created_at"]}
+    ]
+    assert store.attachments_for_message(later_user) == []
