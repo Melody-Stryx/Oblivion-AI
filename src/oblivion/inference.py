@@ -59,6 +59,84 @@ def _filter_reasoning_chunks(chunks: Iterator[str]) -> Iterator[str]:
 class LocalModel:
     """Loads one GGUF model and exposes cancellable streamed completion."""
 
+    def _context_limit(self) -> int:
+        try:
+            return max(2048, int(self._model.n_ctx()))
+        except (AttributeError, TypeError, ValueError):
+            return 8192
+
+    def _message_token_count(self, message: dict[str, str]) -> int:
+        content = str(message.get("content", ""))
+        tokenizer = getattr(self._model, "tokenize", None)
+        if callable(tokenizer):
+            try:
+                return len(tokenizer(content.encode("utf-8"), add_bos=False)) + 8
+            except TypeError:
+                return len(tokenizer(content.encode("utf-8"))) + 8
+        # Conservative fallback for test doubles and compatible model wrappers.
+        return max(1, (len(content.encode("utf-8")) + 2) // 3) + 8
+
+    def _truncate_message(self, message: dict[str, str], token_budget: int) -> dict[str, str]:
+        result = dict(message)
+        content = str(result.get("content", ""))
+        tokenizer = getattr(self._model, "tokenize", None)
+        detokenizer = getattr(self._model, "detokenize", None)
+        if callable(tokenizer) and callable(detokenizer):
+            try:
+                tokens = tokenizer(content.encode("utf-8"), add_bos=False)
+            except TypeError:
+                tokens = tokenizer(content.encode("utf-8"))
+            kept = tokens[:max(0, token_budget - 8)]
+            result["content"] = detokenizer(kept).decode("utf-8", errors="replace")
+        else:
+            result["content"] = content[:max(0, (token_budget - 8) * 3)]
+        return result
+
+    def _fit_messages_to_context(
+        self, messages: Sequence[dict[str, str]], max_tokens: int,
+    ) -> list[dict[str, str]]:
+        """Keep core instructions and recent turns inside the model's real context window."""
+        context_limit = self._context_limit()
+        output_reserve = min(max(64, int(max_tokens)), max(64, context_limit // 4))
+        input_budget = max(256, context_limit - output_reserve - 128)
+        system_budget = min(input_budget // 2, int(context_limit * 0.42))
+        indexed = [(index, dict(message)) for index, message in enumerate(messages)]
+        systems = [(i, m) for i, m in indexed if m.get("role") == "system"]
+        conversation = [(i, m) for i, m in indexed if m.get("role") != "system"]
+
+        selected: dict[int, dict[str, str]] = {}
+        used_system = 0
+        for index, message in systems:
+            cost = self._message_token_count(message)
+            remaining = system_budget - used_system
+            if remaining <= 8:
+                break
+            if cost > remaining:
+                selected[index] = self._truncate_message(message, remaining)
+                used_system += remaining
+                break
+            selected[index] = message
+            used_system += cost
+
+        conversation_budget = input_budget - used_system
+        used_conversation = 0
+        # Walk backwards so the current request and most recent exchanges survive.
+        for index, message in reversed(conversation):
+            cost = self._message_token_count(message)
+            remaining = conversation_budget - used_conversation
+            if remaining <= 8:
+                break
+            if cost > remaining:
+                # The newest message is the most important; retain a bounded prefix.
+                if not selected or index == conversation[-1][0]:
+                    selected[index] = self._truncate_message(message, remaining)
+                break
+            selected[index] = message
+            used_conversation += cost
+
+        return [selected[index] for index in sorted(selected)]
+
+
     def __init__(self) -> None:
         self._model: Any | None = None
         self._loaded_path: str | None = None
@@ -108,12 +186,13 @@ class LocalModel:
         if self._model is None:
             raise ModelNotConfiguredError("No model is loaded. Select a GGUF model in Settings.")
         with self._lock:
-            request_messages = [dict(message) for message in messages]
+            bounded_max_tokens = max(64, min(8192, int(max_tokens)))
+            request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
             # Do not append Qwen3's /no_think directive: it disables the
             # model's reasoning mode. Private <think> content is filtered below.
             stream = self._model.create_chat_completion(
                 messages=request_messages,
-                max_tokens=max(64, min(8192, int(max_tokens))),
+                max_tokens=bounded_max_tokens,
                 temperature=max(0.0, min(2.0, float(temperature))),
                 stream=True,
             )
@@ -143,9 +222,11 @@ class LocalModel:
         with self._lock:
             if cancel is not None and cancel.is_set():
                 raise InferenceInterruptedError("Background inference yielded to foreground chat.")
+            bounded_max_tokens = max(64, min(2048, int(max_tokens)))
+            request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
             stream = self._model.create_chat_completion(
-                messages=[dict(message) for message in messages],
-                max_tokens=max(64, min(2048, int(max_tokens))),
+                messages=request_messages,
+                max_tokens=bounded_max_tokens,
                 temperature=max(0.0, min(1.0, float(temperature))),
                 stream=True,
             )
