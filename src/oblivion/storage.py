@@ -191,7 +191,9 @@ class ConversationStore:
             if row is None:
                 return
             db.execute(
-                "UPDATE messages SET content=content || ?, created_at=? WHERE id=?",
+                "UPDATE messages SET content=content || ?, "
+                "created_at=CASE WHEN content='' THEN ? ELSE created_at END "
+                "WHERE id=?",
                 (fragment, now, int(message_id)),
             )
             db.execute(
