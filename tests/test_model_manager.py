@@ -28,3 +28,15 @@ def test_download_rejects_path_traversal(tmp_path: Path):
 
     with pytest.raises(ValueError):
         manager.download(remote)
+
+
+def test_installed_projectors_are_not_listed_as_chat_models(tmp_path):
+    (tmp_path / "Qwen2.5-VL-7B-Q4_K_M.gguf").write_bytes(b"model")
+    (tmp_path / "mmproj-Qwen2.5-VL-f16.gguf").write_bytes(b"projector")
+    (tmp_path / "vision.mmproj.gguf").write_bytes(b"projector")
+    manager = ModelManager(tmp_path)
+
+    assert [path.name for path in manager.installed_models()] == ["Qwen2.5-VL-7B-Q4_K_M.gguf"]
+    assert {path.name for path in manager.installed_projectors()} == {
+        "mmproj-Qwen2.5-VL-f16.gguf", "vision.mmproj.gguf",
+    }
