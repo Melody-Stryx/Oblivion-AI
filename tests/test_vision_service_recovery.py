@@ -76,3 +76,76 @@ def test_model_pull_failure_is_reported_for_retry(monkeypatch):
 
     with pytest.raises(VisionServiceUnavailable, match="registry unavailable"):
         analyzer._ensure_model({"models": []})
+
+
+
+def test_close_stops_only_the_managed_ollama_process():
+    class ManagedProcess:
+        def __init__(self):
+            self.terminated = False
+            self.waited = []
+            self.killed = False
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout):
+            self.waited.append(timeout)
+            return 0
+
+        def kill(self):
+            self.killed = True
+
+    analyzer = LocalVisionAnalyzer()
+    process = ManagedProcess()
+    analyzer._managed_process = process
+
+    analyzer.close()
+
+    assert process.terminated
+    assert process.waited == [5]
+    assert not process.killed
+    assert analyzer._managed_process is None
+
+
+def test_close_does_not_stop_an_external_ollama_service():
+    analyzer = LocalVisionAnalyzer()
+    analyzer._managed_process = None
+
+    analyzer.close()
+
+    assert analyzer._managed_process is None
+
+
+def test_close_kills_managed_ollama_if_termination_times_out():
+    class StubbornProcess:
+        def __init__(self):
+            self.killed = False
+            self.wait_calls = 0
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            return None
+
+        def wait(self, timeout):
+            self.wait_calls += 1
+            if self.wait_calls == 1:
+                raise __import__("subprocess").TimeoutExpired("ollama", timeout)
+            return 0
+
+        def kill(self):
+            self.killed = True
+
+    analyzer = LocalVisionAnalyzer()
+    process = StubbornProcess()
+    analyzer._managed_process = process
+
+    analyzer.close()
+
+    assert process.killed
+    assert process.wait_calls == 2
