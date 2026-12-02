@@ -6,9 +6,14 @@ import pytest
 from oblivion.research import ResearchEngine, research_request
 
 
+class FakeRaw(io.BytesIO):
+    def read(self, size=-1, decode_content=False):
+        return super().read(size)
+
+
 class FakeResponse:
     def __init__(self, body, *, headers=None, url="https://example.org/page"):
-        self.raw = io.BytesIO(body if isinstance(body, bytes) else body.encode())
+        self.raw = FakeRaw(body if isinstance(body, bytes) else body.encode())
         self.headers = headers or {"Content-Type": "text/html; charset=utf-8"}
         self.encoding = "utf-8"
         self.url = url
