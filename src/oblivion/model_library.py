@@ -235,3 +235,15 @@ class ModelLibraryDialog(QDialog):
             ModelLibraryWorker("download", self.manager, model=model),
             f"Preparing {model.filename}…",
         )
+
+    def closeEvent(self, event) -> None:
+        if self._worker_thread is not None and self._worker_thread.isRunning():
+            if self._worker is not None:
+                self._worker.cancel_event.set()
+            QMessageBox.information(
+                self, "Model operation in progress",
+                "The operation is stopping. Close the model library after it finishes.",
+            )
+            event.ignore()
+            return
+        super().closeEvent(event)
