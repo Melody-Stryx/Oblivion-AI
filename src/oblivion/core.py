@@ -796,8 +796,11 @@ class OblivionCore:
             ).fetchone()
             if existing:
                 db.execute(
-                    "UPDATE core_learning_insights SET confidence=MAX(confidence,?),updated_at=? WHERE id=?",
-                    (confidence, self._now(), existing[0]),
+                    """UPDATE core_learning_insights
+                    SET confidence=MAX(confidence,?),
+                        status=CASE WHEN MAX(confidence,?)>=0.70 THEN 'confirmed' ELSE status END,
+                        updated_at=? WHERE id=?""",
+                    (confidence, confidence, self._now(), existing[0]),
                 )
                 return str(existing[0])
             insight_id = str(uuid.uuid4())
