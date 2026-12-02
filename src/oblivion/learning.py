@@ -73,6 +73,8 @@ def _parse_reflection(raw: str) -> dict[str, Any] | None:
 
 
 class MemoryLearner:
+    """Extract durable user knowledge and reconcile accumulated evidence."""
+
     def consolidate_if_due(self, *, model: Any, core: Any) -> int:
         """Reconcile accumulated knowledge using an explicit 70% evidence threshold."""
         if not core.learning_consolidation_due():
@@ -217,12 +219,6 @@ class MemoryLearner:
         changed += sum(outcome.values())
         core.finish_learning_consolidation()
         return changed
-
-    """Extract durable user knowledge using the currently loaded local model.
-
-    Every accepted memory must cite a verbatim substring of the source message.
-    Extraction failures are non-fatal and never block the conversation.
-    """
 
     def reflect_on_previous_exchange(
         self, *, model: Any, core: Any, store: Any,
