@@ -43,14 +43,42 @@ def test_change_request_detection_is_not_ui_limited():
     assert is_code_change_request("Add a new memory capability to Oblivion")
     assert is_code_change_request("Rewrite the code editor")
     assert is_code_change_request("Make her remember conversations better")
-    assert is_code_change_request("Add independent web research")
+    assert is_code_change_request("Add independent web research to Oblivion")
     assert is_code_change_request("Delete an obsolete project file")
     assert is_code_change_request("Fix the failed mod")
     assert is_code_change_request("Repair the failed mod")
     assert is_ui_change_request("Make the chat window resizable")
+    personal_disclosure = (
+        "Lucifer's journey towards self-actualisation is one of the most direct parallels. "
+        "I am trans, so the relationship between internal identity and outward form is not "
+        "an abstract philosophical concept. It is something I have experienced personally."
+    )
+    assert not is_code_change_request(personal_disclosure)
+    assert not is_code_change_request("My memory and identity have changed over time.")
     assert not is_code_change_request("The UI looks good")
     assert not is_code_change_request("Explain how inference works")
     assert not is_code_change_request("How do I delete a file in Python?")
+
+
+def test_acceptance_resolves_only_a_concrete_preceding_code_proposal():
+    from oblivion.code_mods import resolve_code_change_request
+
+    messages = [
+        {"role": "assistant", "content": (
+            "I'd address both: improve intent classification and improve "
+            "conversational reasoning so personal disclosures receive a substantive response."
+        )},
+        {"role": "user", "content": "Yeah, let's"},
+    ]
+    request = resolve_code_change_request(messages)
+    assert request is not None
+    assert "personal disclosures" in request
+
+    unrelated = [
+        {"role": "assistant", "content": "That is an interesting idea."},
+        {"role": "user", "content": "Yeah, let's"},
+    ]
+    assert resolve_code_change_request(unrelated) is None
 
 
 def test_editor_can_change_any_module_and_create_new_modules(tmp_path, monkeypatch):
