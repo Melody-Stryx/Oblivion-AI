@@ -1858,29 +1858,37 @@ class ChatWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._closing = True
+        self.observation_timer.stop()
         self._stop()
-        if self.benchmark_thread is not None and self.benchmark_thread.isRunning():
-            if not self.benchmark_thread.wait(65000):
+
+        # Background inference checks this flag between generated tokens. Stop
+        # it before waiting for workers or touching the shared llama.cpp model.
+        self.model.prioritize_foreground()
+
+        workers = (
+            ("chat generation", self.thread, 30000),
+            ("vision benchmark", self.benchmark_thread, 65000),
+            ("self-improvement", self.self_improvement_thread, 20000),
+            ("learning", self.learning_thread, 20000),
+            ("screen observation", self.observation_thread, 20000),
+            ("semantic warm-up", self.semantic_warmup_thread, 20000),
+        )
+        for label, worker_thread, timeout_ms in workers:
+            if worker_thread is None or not worker_thread.isRunning():
+                continue
+            if not worker_thread.wait(timeout_ms):
+                # Never destroy the model or its owning window while a worker
+                # may still be executing against either one. Keep the app open
+                # and allow the user to close it again once the worker exits.
                 self._closing = False
+                self.model.resume_background()
                 self._set_status(
-                    "The benchmark is still finishing its current local model request. "
-                    "Close Oblivion again after it stops."
+                    f"{label.capitalize()} is still stopping. Oblivion remains open; "
+                    "close it again after the task finishes."
                 )
                 event.ignore()
                 return
-        if self.self_improvement_thread is not None:
-            self.self_improvement_thread.quit()
-            self.self_improvement_thread.wait()
-        if self.learning_thread is not None:
-            self.learning_thread.quit()
-            self.learning_thread.wait()
-        self.observation_timer.stop()
-        if self.observation_thread is not None:
-            self.observation_thread.quit()
-            self.observation_thread.wait(16000)
-        if self.semantic_warmup_thread is not None:
-            self.semantic_warmup_thread.quit()
-            self.semantic_warmup_thread.wait()
+
         self.model.close()
         super().closeEvent(event)
 
