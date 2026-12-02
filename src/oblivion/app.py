@@ -1858,6 +1858,7 @@ class ChatWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._closing = True
+        observation_was_active = self.observation_timer.isActive()
         self.observation_timer.stop()
         self._stop()
 
@@ -1882,6 +1883,8 @@ class ChatWindow(QMainWindow):
                 # and allow the user to close it again once the worker exits.
                 self._closing = False
                 self.model.resume_background()
+                if observation_was_active:
+                    self.observation_timer.start()
                 self._set_status(
                     f"{label.capitalize()} is still stopping. Oblivion remains open; "
                     "close it again after the task finishes."
