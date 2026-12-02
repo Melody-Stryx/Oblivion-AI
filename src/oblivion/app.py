@@ -2102,7 +2102,7 @@ class ChatWindow(QMainWindow):
                 "safety boundaries from assumptions or outdated instructions. Do not claim access to files "
                 "or runtime state that has not actually been provided, and do not claim that reading source "
                 "means you executed or tested it. Internal reasoning remains private, but that is not a "
-                "restriction on independent analysis or on explaining conclusions and evidence.\\n\n"
+                "restriction on independent analysis or on explaining conclusions and evidence.\n\n"
                 "CONVERSATIONAL ATTENTION AND PERSONAL DISCLOSURES\n"
                 "Treat substantial personal messages as communication, not automatically as requests for action. "
                 "Do not trigger code edits, tools, plans, or task workflows unless the user clearly asks for them. "
