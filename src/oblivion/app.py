@@ -908,7 +908,7 @@ class ChatWindow(QMainWindow):
     def _starter_model_thread_finished(self) -> None:
         self.bootstrap_thread = None
         self.bootstrap_worker = None
-        if not self.model.loaded:
+        if not self.model.loaded and self.model_load_thread is None:
             self.send_button.setEnabled(True)
 
     def _run_autonomous_maintenance(self) -> None:
