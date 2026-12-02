@@ -187,3 +187,22 @@ def test_accepted_screen_observations_are_retrievable_and_reconcilable(tmp_path)
     assert insight_id
     insight = core.recent_learning_insights()[0]
     assert set(insight["supporting_experience_ids"]) == {first, second}
+
+
+def test_pending_learning_jobs_survive_restart_and_complete_once(tmp_path):
+    path = tmp_path / "oblivion.db"
+    core = OblivionCore(path)
+    assert core.queue_learning_job("conversation-1", 42, "A durable user message.")
+    assert core.pending_learning_jobs() == [{
+        "conversation_id": "conversation-1",
+        "message_id": 42,
+        "user_text": "A durable user message.",
+    }]
+
+    reopened = OblivionCore(path)
+    assert reopened.pending_learning_jobs()[0]["message_id"] == 42
+    assert reopened.complete_learning_job(42)
+    assert reopened.pending_learning_jobs() == []
+    assert not reopened.queue_learning_job(
+        "conversation-1", 42, "A durable user message."
+    )
