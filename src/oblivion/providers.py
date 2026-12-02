@@ -57,7 +57,7 @@ class LocalVisionAnalyzer:
             "options": {"num_predict": 180, "num_ctx": 4096},
         }
         response = requests.post(
-            f"{self.config.endpoint}/api/chat", json=payload, timeout=(3, 35)
+            f"{self.config.endpoint}/api/chat", json=payload, timeout=(3, 15)
         )
         response.raise_for_status()
         result = response.json().get("message", {}).get("content", "").strip()
