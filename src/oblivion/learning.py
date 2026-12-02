@@ -47,11 +47,11 @@ def _parse_payload(raw: str) -> list[dict[str, Any]]:
         text = re.sub(r"\s*```$", "", text)
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
-        return []
+        raise ValueError("Memory extraction returned no JSON object.")
     try:
         payload = json.loads(text[start:end + 1])
-    except (json.JSONDecodeError, TypeError):
-        return []
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ValueError("Memory extraction returned invalid JSON.") from exc
     memories = payload.get("memories", []) if isinstance(payload, dict) else []
     return [item for item in memories if isinstance(item, dict)] if isinstance(memories, list) else []
 
@@ -63,11 +63,11 @@ def _parse_reflection(raw: str) -> dict[str, Any] | None:
         text = re.sub(r"\s*```$", "", text)
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
-        return None
+        raise ValueError("Response reflection returned no JSON object.")
     try:
         payload = json.loads(text[start:end + 1])
-    except (json.JSONDecodeError, TypeError):
-        return None
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ValueError("Response reflection returned invalid JSON.") from exc
     reflection = payload.get("reflection") if isinstance(payload, dict) else None
     return reflection if isinstance(reflection, dict) else None
 
@@ -155,13 +155,13 @@ class MemoryLearner:
             text = re.sub(r"\s*```$", "", text)
         start, end = text.find("{"), text.rfind("}")
         if start < 0 or end <= start:
-            return 0
+            raise ValueError("Knowledge reconciliation returned no JSON object.")
         try:
             payload = json.loads(text[start:end + 1])
-        except (json.JSONDecodeError, TypeError):
-            return 0
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise ValueError("Knowledge reconciliation returned invalid JSON.") from exc
         if not isinstance(payload, dict):
-            return 0
+            raise ValueError("Knowledge reconciliation returned a non-object JSON value.")
         items = payload.get("insights", [])
         updates = payload.get("memory_updates", [])
         insight_updates = payload.get("insight_updates", [])
