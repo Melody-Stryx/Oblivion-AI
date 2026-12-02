@@ -30,6 +30,9 @@ from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
 from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
 from oblivion.text_policy import OutputSanitizer, sanitize_output
+from oblivion.capture import ScreenCapture
+from oblivion.providers import LocalVisionAnalyzer
+from oblivion.resource_manager import ResourceManager, ResourceSnapshot
 from oblivion.mod_health import ModHealth
 from oblivion.capture import ScreenCapture
 from oblivion.providers import LocalVisionAnalyzer
@@ -445,6 +448,7 @@ class ChatWindow(QMainWindow):
         panel_layout.addLayout(actions)
         layout.addWidget(panel)
         self.setCentralWidget(root)
+        self._refresh_learning_button()
 
     def _set_status(self, text: str) -> None:
         self.status.setText(text)
@@ -542,11 +546,18 @@ class ChatWindow(QMainWindow):
     def _observe_screen(self) -> None:
         if (
             self._closing or self.observation_thread is not None
+            or self.thread is not None or self.learning_thread is not None
+            or self.self_improvement_thread is not None
             or time.monotonic() < self._observation_retry_after
         ):
             return
         try:
             snapshot = self.resource_manager.snapshot()
+            if snapshot.foreground_process.casefold() in {
+                "logonui.exe", "lockapp.exe", "credentialuibroker.exe",
+                "keepass.exe", "keepassxc.exe", "1password.exe", "bitwarden.exe",
+            }:
+                return
             decision = ResourceManager.decide(snapshot)
             if decision.mode != "local":
                 return
