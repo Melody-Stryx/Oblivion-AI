@@ -2168,8 +2168,10 @@ class ChatWindow(QMainWindow):
                         "For this request, return a concise user-facing report: name the "
                         "optimization, cite the inspected file and relevant code, explain the "
                         "expected benefit and trade-offs, and state what validation is needed. "
-                        "Do not output a thinking process, checklist, confidence score, or "
-                        "description of your internal reasoning."
+                        "The FIRST LINE of the answer must begin with 'Optimization:' or "
+                        "'Finding:'. If no worthwhile optimization is supported by the supplied "
+                        "source, begin with 'Finding:' and say so. Do not output a thinking "
+                        "process, checklist, confidence score, or description of internal reasoning."
                     )})
             mod_failures = ModHealth().pending_failures()
             if mod_failures:
