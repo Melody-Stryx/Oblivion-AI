@@ -1045,7 +1045,7 @@ class ChatWindow(QMainWindow):
             self._set_status("Message queued. Screen analysis will yield before chat starts.")
             return
         if re.search(r"\bbenchmark(?:ing)?\b", prompt, re.IGNORECASE) and not re.search(
-            r"\b(what is|define|explain)\\b", prompt, re.IGNORECASE
+            r"\b(what is|define|explain)\b", prompt, re.IGNORECASE
         ):
             self._start_benchmark_request(prompt)
             return
@@ -1216,7 +1216,7 @@ class ChatWindow(QMainWindow):
         dataset: Path | None = None
 
         explicit_path = re.search(
-            r"""(?:"([^"]+\.jsonl)"|'([^']+\.jsonl)'|([A-Za-z]:\\\\[^\s"]+\.jsonl))""",
+            r"""(?:"([^"]+\.jsonl)"|'([^']+\.jsonl)')""",
             prompt, re.IGNORECASE,
         )
         if explicit_path:
