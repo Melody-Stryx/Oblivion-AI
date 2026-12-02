@@ -1,3 +1,6 @@
+from oblivion.text_policy import OutputSanitizer, sanitize_output
+
+
 def test_preserves_em_dash_in_plain_prose():
     assert sanitize_output("Buffy is brilliant—obviously.") == "Buffy is brilliant—obviously."
 
