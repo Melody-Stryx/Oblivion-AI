@@ -86,9 +86,10 @@ relevant accepted screen evidence instead of dumping the entire experience log.
 
 The learning worker records failures instead of silently swallowing them.
 Failures are retained in the core experience history and surfaced in the
-application status. If foreground chat interrupts background learning, the
-same message is re-queued and retried after chat yields; completed steps are
-idempotent. Malformed model output is reported as a learning failure; it does
+application status. Learning jobs are persisted against their source messages. If foreground
+chat interrupts background learning, the same message remains pending and is
+retried after chat yields; unfinished jobs are restored after an application
+restart, and completed jobs are not duplicated. Completed steps are idempotent. Malformed model output is reported as a learning failure; it does
 not block chat. Semantic retrieval can fall back to lexical retrieval, and
 failures during semantic warm-up or indexing are recorded.
 
