@@ -110,8 +110,9 @@ def test_idle_review_studies_unseen_source_without_new_chat(tmp_path, monkeypatc
     assert engine.should_run(store)
     result = engine.run_cycle(model=Model(), core=core, store=store)
 
-    assert result["status"] == "studied"
+    assert result["status"] == "no_change"
     assert result["code_study"]["path"] == "src/oblivion/sample.py"
+    assert result["self_evaluation"] is None
     assert not CodeStudyEngine(tmp_path).has_pending()
 
 
