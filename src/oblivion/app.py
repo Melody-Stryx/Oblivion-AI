@@ -618,8 +618,11 @@ class ChatWindow(QMainWindow):
     def _observation_completed(
         self, summary: str, details: str, foreground: str, confidence: float
     ) -> None:
+        recovered = self._observation_failures > 0
         self._observation_failures = 0
         self._observation_retry_after = 0.0
+        if recovered and not self._closing:
+            self._set_status("Screen learning resumed.")
         if self._closing or not self.observation_timer.isActive():
             return
         if not summary or summary == self._last_observation_summary:
