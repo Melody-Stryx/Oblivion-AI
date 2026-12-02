@@ -45,6 +45,7 @@ _MODULE_ROLES = {
 
 
 _CAPABILITIES = [
+    {"name": "Current source and architecture self-inspection", "status": "implemented", "components": ["self_knowledge", "app"], "detail": "Can read selected current project source files, refresh a Python module/dependency map, and use source excerpts as evidence in responses. Inspection does not execute code or imply a complete audit."},
     {"name": "Desktop chat", "status": "implemented", "components": ["app"]},
     {"name": "Local GGUF inference", "status": "implemented", "components": ["inference"]},
     {"name": "Streaming and cancellation", "status": "implemented", "components": ["app", "inference"]},
