@@ -92,7 +92,7 @@ class ModelLibraryDialog(QDialog):
         ))
         layout.addWidget(QLabel("Discover downloadable GGUF files"))
         repo_row = QHBoxLayout()
-        self.repo = QLineEdit("unsloth/Qwen2.5-VL-7B-Instruct-GGUF")
+        self.repo = QLineEdit("Qwen/Qwen3-VL-8B-Instruct-GGUF")
         self.repo.setPlaceholderText("Hugging Face repository: owner/name")
         find_button = QPushButton("Find models")
         find_button.clicked.connect(self._discover)
