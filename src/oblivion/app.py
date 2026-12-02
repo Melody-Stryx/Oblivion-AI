@@ -735,6 +735,7 @@ class ChatWindow(QMainWindow):
             self.send_button.setEnabled(True)
             self._send()
         else:
+            self._start_next_memory_job()
             self._maybe_start_self_improvement()
 
     def _refresh_learning_button(self) -> None:
@@ -1200,8 +1201,9 @@ class ChatWindow(QMainWindow):
         self.stop_button.setEnabled(False)
         self._set_status("Ready" if self.model.loaded else "Model not loaded")
 
-        # Learning is detached from the response lifecycle.
-        if self.model.loaded and self.learning_thread is None and generation_conversation_id:
+        # Learning is queued independently of response generation. If a newer
+        # chat pre-empts a background pass, the interrupted message is retried.
+        if self.model.loaded and generation_conversation_id:
             messages = self.store.messages_with_ids(generation_conversation_id)
             if len(messages) >= 2 and messages[-1]["role"] == "assistant":
                 previous_user = next(
@@ -1209,29 +1211,65 @@ class ChatWindow(QMainWindow):
                     None,
                 )
                 if previous_user is not None:
-                    self.learning_thread = QThread()
-                    self.learning_worker = MemoryWorker(
-                        self.model, self.core, self.store, generation_conversation_id,
-                        int(previous_user["id"]), str(previous_user["content"]),
-                        self.memory.semantic,
+                    job = (
+                        generation_conversation_id,
+                        int(previous_user["id"]),
+                        str(previous_user["content"]),
                     )
-                    self.learning_worker.moveToThread(self.learning_thread)
-                    self.learning_thread.started.connect(self.learning_worker.run)
-                    self.learning_worker.status.connect(self._learning_status)
-                    self.learning_worker.finished.connect(self.learning_thread.quit)
-                    self.learning_worker.finished.connect(self.learning_worker.deleteLater)
-                    self.learning_thread.finished.connect(self.learning_thread.deleteLater)
-                    self.learning_thread.finished.connect(self._memory_processing_finished)
-                    self.learning_thread.start()
+                    if (
+                        self._active_memory_job != job
+                        and not any(item[1] == job[1] for item in self._pending_memory_jobs)
+                    ):
+                        self._pending_memory_jobs.append(job)
+        self._start_next_memory_job()
+
+    def _start_next_memory_job(self) -> None:
+        if (
+            self._closing or not self.model.loaded or self.thread is not None
+            or self.learning_thread is not None or self.self_improvement_thread is not None
+            or self.observation_thread is not None or not self._pending_memory_jobs
+        ):
+            return
+        job = self._pending_memory_jobs.pop(0)
+        self._active_memory_job = job
+        self._memory_worker_interrupted = False
+        conversation_id, message_id, user_text = job
+        self.learning_thread = QThread()
+        self.learning_worker = MemoryWorker(
+            self.model, self.core, self.store, conversation_id,
+            message_id, user_text, self.memory.semantic,
+        )
+        self.learning_worker.moveToThread(self.learning_thread)
+        self.learning_thread.started.connect(self.learning_worker.run)
+        self.learning_worker.status.connect(self._learning_status)
+        self.learning_worker.interrupted.connect(self._memory_processing_interrupted)
+        self.learning_worker.finished.connect(self.learning_thread.quit)
+        self.learning_worker.finished.connect(self.learning_worker.deleteLater)
+        self.learning_thread.finished.connect(self.learning_thread.deleteLater)
+        self.learning_thread.finished.connect(self._memory_processing_finished)
+        self.learning_thread.start()
+
     def _learning_status(self, message: str) -> None:
         if not self._closing:
             self._set_status(message[:700])
 
+    def _memory_processing_interrupted(self) -> None:
+        self._memory_worker_interrupted = True
+
     def _memory_processing_finished(self) -> None:
+        job = self._active_memory_job
+        interrupted = self._memory_worker_interrupted
         self.learning_thread = None
         self.learning_worker = None
+        self._active_memory_job = None
+        self._memory_worker_interrupted = False
+        if interrupted and job is not None and not self._closing:
+            if not any(item[1] == job[1] for item in self._pending_memory_jobs):
+                self._pending_memory_jobs.insert(0, job)
         if not self._closing:
-            self._maybe_start_self_improvement()
+            self._start_next_memory_job()
+            if self.learning_thread is None:
+                self._maybe_start_self_improvement()
 
     def _maybe_start_self_improvement(self) -> None:
         if (
@@ -1241,6 +1279,8 @@ class ChatWindow(QMainWindow):
             or self.learning_thread is not None
             or self.self_improvement_thread is not None
             or self.observation_thread is not None
+            or self._pending_memory_jobs
+            or self._active_memory_job is not None
         ):
             return
         try:
@@ -1306,6 +1346,7 @@ class ChatWindow(QMainWindow):
     def _self_improvement_thread_finished(self) -> None:
         self.self_improvement_thread = None
         self.self_improvement_worker = None
+        self._start_next_memory_job()
         if self.thread is None and self.model.loaded:
             if self.status.text().startswith("Oblivion is reviewing"):
                 self._set_status("Ready")
