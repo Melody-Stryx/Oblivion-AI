@@ -1341,9 +1341,6 @@ class ChatWindow(QMainWindow):
         dialog = ModelLibraryDialog(self.model_manager, self.settings.model_path, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        if dialog.selected_projector:
-            self.settings.mmproj_path = dialog.selected_projector
-            self.settings.save()
         if dialog.selected_projector and not dialog.selected_model:
             QMessageBox.information(
                 self, "Select the matching vision model",
