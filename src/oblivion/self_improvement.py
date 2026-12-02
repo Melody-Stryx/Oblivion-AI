@@ -153,7 +153,7 @@ class SelfImprovementEngine:
         state["last_self_evaluation_attempt_at"] = datetime.now(timezone.utc).isoformat()
         state["last_self_evaluation_status"] = "running"
         self._save(state)
-        study_state = study_engine._load()
+        study_state = getattr(study_engine, "_load", lambda: {})()
         modules = study_state.get("modules", {}) if isinstance(study_state, dict) else {}
         study_status = {
             "studied": sum(1 for item in modules.values() if isinstance(item, dict) and item.get("status") == "studied"),
