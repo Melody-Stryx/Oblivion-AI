@@ -71,3 +71,35 @@ def test_malformed_reconciliation_response_is_not_silently_ignored(tmp_path):
         MemoryLearner().consolidate_if_due(
             model=Model(), core=core, minimum_new_observations=1
         )
+
+
+def test_foreground_chat_preemption_requeues_learning_without_logging_failure(tmp_path, monkeypatch):
+    from oblivion.app import MemoryWorker
+    from oblivion.inference import InferenceInterruptedError
+
+    core = OblivionCore(tmp_path / "oblivion.db")
+    store = ConversationStore(tmp_path / "oblivion.db")
+
+    def interrupt(*args, **kwargs):
+        raise InferenceInterruptedError()
+
+    monkeypatch.setattr(
+        "oblivion.app.MemoryLearner.reflect_on_previous_exchange", interrupt
+    )
+    worker = MemoryWorker(
+        model=object(), core=core, store=store,
+        conversation_id="conversation", message_id=1, user_text="A message",
+    )
+    interrupted = []
+    finished = []
+    statuses = []
+    worker.interrupted.connect(lambda: interrupted.append(True))
+    worker.finished.connect(lambda: finished.append(True))
+    worker.status.connect(statuses.append)
+
+    worker.run()
+
+    assert interrupted == [True]
+    assert finished == [True]
+    assert "queued for retry" in statuses[0]
+    assert core.recent_experiences() == []
