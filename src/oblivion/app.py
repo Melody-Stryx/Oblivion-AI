@@ -79,30 +79,41 @@ class GenerationWorker(QObject):
                     result = CodeModEngine().apply_request(
                         code_request or latest_user, self.model
                     )
-                    self.messages.append({
-                        "role": "system",
-                        "content": (
-                            "A project-wide code modification was staged under mods/. "
-                            "Report the exact changed files, dependency impact, and validation "
-                            "results below. Do not claim the changes are active until restart. "
-                            "Do not describe tests as passed unless the recorded test status is passed. "
-                            "Exact result: "
-                            + str({"operations": result["operations"], "mod_paths": result["mod_paths"],
-                                   "dependency_impact": result["impact"],
-                                   "checks": {key: value for key, value in result["checks"].items()
-                                              if key != "test_output"},
-                                   "test_output": result["checks"].get("test_output", "")[-4000:]})
-                        ),
-                    })
+                    operations = result.get("operations", [])
+                    checks = result.get("checks", {})
+                    if not operations:
+                        reply = "I inspected the project, but the code editor found no file changes to make. No mod was created."
+                    else:
+                        file_lines = "\\n".join(
+                            f"- {item.get('action', 'changed').title()}: {item.get('path', 'unknown')}"
+                            for item in operations
+                        )
+                        reply = (
+                            "The code changes have been staged in mods/. They will become active after restarting Oblivion.\\n\\n"
+                            f"Files:\\n{file_lines}\\n\\n"
+                            f"Syntax validation: {checks.get('syntax', 'not reported')}.\\n"
+                            f"Project tests: {checks.get('tests', 'not reported')}."
+                        )
+                        if checks.get("tests") == "unavailable":
+                            reply += "\\nThe test runner was unavailable, so test coverage was not verified."
+                        elif checks.get("tests") == "no_tests":
+                            reply += "\\nNo project tests were discovered."
+                        if result.get("impact", {}).get("critical_modules_affected"):
+                            reply += (
+                                "\\nAffected critical modules: "
+                                + ", ".join(result["impact"]["critical_modules_affected"])
+                                + "."
+                            )
+                    self.store.append_message_content(self.assistant_message_id, reply)
+                    self.chunk.emit(reply)
                 except Exception as exc:
-                    self.messages.append({
-                        "role": "system",
-                        "content": (
-                            "The requested project code modification FAILED and no new mod was applied. "
-                            "Be transparent and report this exact failure: "
-                            + f"{type(exc).__name__}: {exc}"
-                        ),
-                    })
+                    reply = (
+                        "The requested code change was not applied.\\n"
+                        f"{type(exc).__name__}: {exc}"
+                    )
+                    self.store.append_message_content(self.assistant_message_id, reply)
+                    self.chunk.emit(reply)
+                return
             sanitizer = OutputSanitizer()
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
