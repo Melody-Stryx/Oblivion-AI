@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from threading import Event
 
 
 DEFAULT_ENDPOINT = "http://127.0.0.1:11434"
@@ -159,6 +160,7 @@ def _ask_ollama(endpoint: str, model: str, case: BenchmarkCase, timeout: float) 
 def run_model(
     model: str, cases: list[BenchmarkCase], *, endpoint: str = DEFAULT_ENDPOINT,
     timeout: float = 240.0, warmup: bool = True,
+    cancel_event: Event | None = None,
 ) -> dict[str, Any]:
     endpoint = _local_endpoint(endpoint)
     before = _resource_snapshot()
@@ -171,6 +173,8 @@ def run_model(
             pass
 
     for case in cases:
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("Benchmark cancelled by the user.")
         start = time.perf_counter()
         try:
             response = _ask_ollama(endpoint, model, case, timeout)
@@ -209,7 +213,7 @@ def run_model(
 def run_benchmark(
     dataset: Path, models: list[str] | None = None, *,
     endpoint: str = DEFAULT_ENDPOINT, timeout: float = 240.0,
-    output: Path | None = None,
+    output: Path | None = None, cancel_event: Event | None = None,
 ) -> dict[str, Any]:
     cases = load_dataset(dataset)
     available = installed_models(endpoint)
@@ -238,10 +242,13 @@ def run_benchmark(
             "These models are not installed in local Ollama: " + ", ".join(missing)
             + ". Install them first; this benchmark never downloads models automatically."
         )
-    results = [
-        run_model(name, cases, endpoint=endpoint, timeout=timeout)
-        for name in selected
-    ]
+    results = []
+    for name in selected:
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("Benchmark cancelled by the user.")
+        results.append(run_model(
+            name, cases, endpoint=endpoint, timeout=timeout, cancel_event=cancel_event,
+        ))
     results.sort(key=lambda item: (
         -item["accuracy"],
         item["mean_latency_seconds"] if item["mean_latency_seconds"] is not None else float("inf"),
