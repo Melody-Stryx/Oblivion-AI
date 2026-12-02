@@ -41,6 +41,7 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Local lexical and semantic retrieval of previous conversations",
             "Local GGUF model selection and management",
             "Automatic source-grounded memory extraction using the active local model",
+            "Periodic evidence-backed consolidation of recurring knowledge, relationships, contradictions, and response lessons",
             "Project-wide reversible self-editing with source inspection, dependency analysis, staged validation, and regression testing",
             "Autonomous evidence-gated self-review and reversible code improvement during idle time",
         ],
@@ -217,6 +218,12 @@ class OblivionCore:
                 )
                 if capability not in implemented:
                     implemented.append(capability)
+                consolidation_capability = (
+                    "Periodic evidence-backed consolidation of recurring knowledge, relationships, "
+                    "contradictions, and response lessons"
+                )
+                if consolidation_capability not in implemented:
+                    implemented.append(consolidation_capability)
                 old_capability = "Automatic fact extraction into structured memories"
                 if old_capability in not_yet:
                     not_yet.remove(old_capability)
