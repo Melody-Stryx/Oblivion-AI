@@ -162,7 +162,6 @@ class OblivionCore:
                     confidence REAL NOT NULL,
                     supporting_memory_ids TEXT NOT NULL,
                     supporting_reflection_ids TEXT NOT NULL,
-                    supporting_experience_ids TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS core_observations (
@@ -212,14 +211,6 @@ class OblivionCore:
             if "supporting_experience_ids" not in insight_columns:
                 db.execute(
                     "ALTER TABLE core_learning_insights ADD COLUMN "
-                    "supporting_experience_ids TEXT NOT NULL DEFAULT '[]'"
-                )
-            revision_columns = {
-                row[1] for row in db.execute("PRAGMA table_info(core_memory_revisions)").fetchall()
-            }
-            if "supporting_experience_ids" not in revision_columns:
-                db.execute(
-                    "ALTER TABLE core_memory_revisions ADD COLUMN "
                     "supporting_experience_ids TEXT NOT NULL DEFAULT '[]'"
                 )
             memory_columns = {
