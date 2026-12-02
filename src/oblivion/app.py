@@ -166,7 +166,36 @@ class GenerationWorker(QObject):
                 self.store.append_message_content(self.assistant_message_id, final_part)
                 self.chunk.emit(final_part)
         except Exception as exc:
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
+            if not self.cancel.is_set():
+                try:
+                    from oblivion.self_maintenance import SelfMaintenanceEngine
+                    incident = SelfMaintenanceEngine().recover(
+                        request=latest_user if "latest_user" in locals() else "Runtime failure during chat generation",
+                        error=exc, model=self.model,
+                    )
+                    status = incident.get("status", "recovery_failed")
+                    repair = incident.get("repair") or {}
+                    if status == "repair_staged":
+                        message = (
+                            "I encountered a runtime failure, diagnosed it and staged a validated "
+                            "source repair. Restart Oblivion to activate it. "
+                            f"Repair status: {repair.get('checks', {}).get('tests', 'tests not reported')}. "
+                            "The incident is saved in my maintenance history."
+                        )
+                        self.store.append_message_content(self.assistant_message_id, message)
+                        self.chunk.emit(message)
+                    else:
+                        self.failed.emit(
+                            f"{type(exc).__name__}: {exc} | Self-maintenance: {status}. "
+                            "Diagnostic evidence was recorded."
+                        )
+                except Exception as maintenance_error:
+                    self.failed.emit(
+                        f"{type(exc).__name__}: {exc} | "
+                        f"Self-maintenance failed: {type(maintenance_error).__name__}: {maintenance_error}"
+                    )
+            else:
+                self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
             self.finished.emit()
 
