@@ -769,13 +769,18 @@ class ChatWindow(QMainWindow):
             defaults = runtime_defaults(profile)
             self._set_status(f"Hardware detected: {profile.summary}")
             configured = Path(self.settings.model_path).expanduser() if self.settings.model_path else None
+            if self.settings.mmproj_path and not Path(self.settings.mmproj_path).is_file():
+                self.settings.mmproj_path = ""
+                self.settings.save()
             if configured is not None and configured.is_file():
                 self._load_model_async(str(configured), self.settings.mmproj_path)
                 return
 
             installed = self.model_manager.installed_models()
             if installed:
-                selected = installed[0]
+                # When no valid selection survives, start with the smallest
+                # installed model. Oblivion can benchmark larger alternatives later.
+                selected = min(installed, key=lambda item: item.stat().st_size)
                 self.settings.model_path = str(selected)
                 self.settings.mmproj_path = (
                     self.settings.mmproj_path
