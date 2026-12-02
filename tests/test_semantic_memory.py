@@ -36,6 +36,7 @@ def test_semantic_index_retrieves_related_concepts_and_persists(tmp_path):
     assert "Cassandra" in results[0]["content"]
 
     reopened = SemanticIndex(store.path, embedder=FakeEmbedder())
+    reopened.warm_up()
     assert reopened.search("How does local GPU inference work?")[0]["conversation_id"] == hardware
 
 
