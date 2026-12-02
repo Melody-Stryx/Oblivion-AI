@@ -1231,8 +1231,15 @@ class ChatWindow(QMainWindow):
         if (
             self._closing or not self.model.loaded or self.thread is not None
             or self.learning_thread is not None or self.self_improvement_thread is not None
-            or self.observation_thread is not None or not self._pending_memory_jobs
+            or self.observation_thread is not None
         ):
+            return
+        if not self._pending_memory_jobs:
+            self._pending_memory_jobs = [
+                (item["conversation_id"], int(item["message_id"]), item["user_text"])
+                for item in self.core.pending_learning_jobs()
+            ]
+        if not self._pending_memory_jobs:
             return
         job = self._pending_memory_jobs.pop(0)
         self._active_memory_job = job
