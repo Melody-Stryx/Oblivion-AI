@@ -274,6 +274,11 @@ class OblivionCore:
                     "ALTER TABLE core_learning_insights ADD COLUMN "
                     "supporting_experience_ids TEXT NOT NULL DEFAULT '[]'"
                 )
+            if "merged_into" not in insight_columns:
+                db.execute(
+                    "ALTER TABLE core_learning_insights ADD COLUMN "
+                    "merged_into TEXT NOT NULL DEFAULT ''"
+                )
             memory_columns = {
                 row[1] for row in db.execute("PRAGMA table_info(core_memories)").fetchall()
             }
@@ -1272,7 +1277,7 @@ class OblivionCore:
     ) -> dict[str, int]:
         """Apply evidence-linked revisions while retaining a complete audit trail."""
         threshold = max(0.70, min(1.0, float(confidence_threshold)))
-        revised = flagged = confirmed = 0
+        revised = flagged = confirmed = merged_insights = 0
         now = self._now()
         with self._connect() as db:
             for item in memory_updates[:20]:
@@ -1453,6 +1458,66 @@ class OblivionCore:
                     continue
                 if not math.isfinite(confidence) or confidence < threshold:
                     continue
+                if decision == "merge":
+                    raw_ids = item.get("supporting_insight_ids", [])
+                    if not isinstance(raw_ids, list):
+                        continue
+                    merge_ids = sorted(set(
+                        value for value in raw_ids if isinstance(value, str) and value
+                    ))
+                    if insight_id not in merge_ids or len(merge_ids) < 2:
+                        continue
+                    placeholders = ",".join("?" for _ in merge_ids)
+                    rows = db.execute(
+                        f"SELECT id,kind,summary,supporting_memory_ids,"
+                        f"supporting_reflection_ids,supporting_experience_ids,confidence,status "
+                        f"FROM core_learning_insights WHERE id IN ({placeholders}) "
+                        f"AND status IN ('provisional','confirmed')",
+                        tuple(merge_ids),
+                    ).fetchall()
+                    if len(rows) != len(merge_ids) or any(row[1] != rows[0][1] for row in rows):
+                        continue
+                    summary = " ".join(str(item.get("summary", "")).split())[:700]
+                    rationale = " ".join(str(item.get("rationale", "")).split())[:700]
+                    if not summary or not rationale:
+                        continue
+                    memory_ids, reflection_ids, experience_ids = set(), set(), set()
+                    for row_item in rows:
+                        for target_set, raw_value in zip(
+                            (memory_ids, reflection_ids, experience_ids), row_item[3:6]
+                        ):
+                            try:
+                                values = json.loads(raw_value)
+                            except (TypeError, ValueError):
+                                values = []
+                            if isinstance(values, list):
+                                target_set.update(value for value in values if isinstance(value, str))
+                    merged_confidence = max(float(row_item[6]) for row_item in rows)
+                    fingerprint_data = json.dumps(
+                        [rows[0][1], summary.casefold(), sorted(memory_ids),
+                         sorted(reflection_ids), sorted(experience_ids)],
+                        ensure_ascii=False, separators=(",", ":"),
+                    )
+                    import hashlib
+                    fingerprint = hashlib.sha256(fingerprint_data.encode("utf-8")).hexdigest()
+                    db.execute(
+                        """UPDATE core_learning_insights SET summary=?,supporting_memory_ids=?,
+                        supporting_reflection_ids=?,supporting_experience_ids=?,confidence=?,
+                        status=?,fingerprint=?,updated_at=? WHERE id=?""",
+                        (summary, json.dumps(sorted(memory_ids)), json.dumps(sorted(reflection_ids)),
+                         json.dumps(sorted(experience_ids)), max(merged_confidence, confidence),
+                         "confirmed" if max(merged_confidence, confidence) >= threshold else "provisional",
+                         fingerprint, now, insight_id),
+                    )
+                    source_ids = [value for value in merge_ids if value != insight_id]
+                    source_placeholders = ",".join("?" for _ in source_ids)
+                    db.execute(
+                        f"UPDATE core_learning_insights SET status='dismissed',merged_into=?,updated_at=? "
+                        f"WHERE id IN ({source_placeholders})",
+                        (insight_id, now, *source_ids),
+                    )
+                    merged_insights += len(source_ids)
+                    continue
                 if decision not in {"confirm", "dismiss"}:
                     continue
                 status = "confirmed" if decision == "confirm" else "dismissed"
@@ -1463,7 +1528,10 @@ class OblivionCore:
                 )
                 if cursor.rowcount and status == "confirmed":
                     confirmed += 1
-        return {"revised": revised, "flagged_for_review": flagged, "confirmed_insights": confirmed}
+        return {
+            "revised": revised, "flagged_for_review": flagged,
+            "confirmed_insights": confirmed, "merged_insights": merged_insights,
+        }
 
     def memory_revision_history(self, memory_id: str) -> list[dict[str, Any]]:
         with self._connect() as db:
