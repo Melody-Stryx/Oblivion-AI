@@ -51,7 +51,8 @@ _CAPABILITIES = [
     {"name": "Autonomous evidence-gated self-improvement", "status": "implemented", "components": ["self_improvement", "code_mods", "core"], "detail": "Reviews project structure, explicit feedback, outcomes, failed mods, and change history during idle time. It may stage one high-confidence reversible improvement after validation, or choose no change."},
     {"name": "Independent web research", "status": "implemented", "components": ["research", "app", "inference"], "detail": "Explicit research requests trigger public web search and page retrieval. The configured local model compares sources, synthesizes cited findings, distinguishes uncertainty, and saves durable research notes locally. No cloud inference is used."},
     {"name": "Hardware-aware starter-model provisioning", "status": "implemented", "components": ["hardware", "model_manager", "app"], "detail": "At startup, detect CPU, RAM, total and free NVIDIA VRAM. Rank current GGUF choices by available memory, retrieve the recommended Hugging Face model if not installed, and load it before background workers start. Downloads are resumable and cancellable."},
-    {"name": "Voice and screen observation", "status": "not_implemented", "components": []},
+    {"name": "Screen observation and evidence-linked visual learning", "status": "implemented", "components": ["app", "capture", "providers", "core"]},
+    {"name": "Voice interaction", "status": "not_implemented", "components": []},
     {"name": "Autonomous external task execution", "status": "not_implemented", "components": []},
 ]
 
