@@ -1,11 +1,34 @@
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
 
-# Keep a persistent diagnostic log and make unhandled startup errors visible.
-$LauncherLogDirectory = Join-Path $env:LOCALAPPDATA "Oblivion\logs"
-New-Item -ItemType Directory -Force -Path $LauncherLogDirectory | Out-Null
+# Resolve the real per-user Local AppData path, create logging before any
+# updater or Python work, and fall back to TEMP if the profile path is unavailable.
+$LocalAppDataPath = [Environment]::GetFolderPath("LocalApplicationData")
+if ([string]::IsNullOrWhiteSpace($LocalAppDataPath)) {
+    $LocalAppDataPath = $env:LOCALAPPDATA
+}
+if ([string]::IsNullOrWhiteSpace($LocalAppDataPath)) {
+    $LocalAppDataPath = $env:TEMP
+}
+$LauncherLogDirectory = Join-Path $LocalAppDataPath "Oblivion\logs"
 $LauncherLogPath = Join-Path $LauncherLogDirectory "launcher.log"
-try { Start-Transcript -LiteralPath $LauncherLogPath -Append | Out-Null } catch {}
+try {
+    New-Item -ItemType Directory -Force -Path $LauncherLogDirectory -ErrorAction Stop | Out-Null
+}
+catch {
+    $LauncherLogDirectory = Join-Path $env:TEMP "Oblivion\logs"
+    $LauncherLogPath = Join-Path $LauncherLogDirectory "launcher.log"
+    New-Item -ItemType Directory -Force -Path $LauncherLogDirectory -ErrorAction Stop | Out-Null
+}
+Write-Host ("Oblivion launcher log: " + $LauncherLogPath) -ForegroundColor Cyan
+try {
+    Start-Transcript -LiteralPath $LauncherLogPath -Append -ErrorAction Stop | Out-Null
+}
+catch {
+    # Transcript can fail if another launcher already owns it. Keep a direct
+    # log file available and continue startup rather than silently losing logs.
+    Add-Content -LiteralPath $LauncherLogPath -Value ("[{0}] Transcript unavailable: {1}" -f (Get-Date -Format o), $_.Exception.Message)
+}
 
 trap {
     Write-Host ""
