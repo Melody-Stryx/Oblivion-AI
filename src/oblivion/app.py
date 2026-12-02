@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from oblivion.config import Settings
-from oblivion.code_mods import CodeModEngine, is_code_change_request
+from oblivion.code_mods import CodeModEngine, resolve_code_change_request
 from oblivion.core import OblivionCore
 from oblivion.inference import LocalModel, ModelNotConfiguredError
 from oblivion.learning import MemoryLearner
@@ -64,6 +64,7 @@ class GenerationWorker(QObject):
                  if item.get("role") == "user"),
                 "",
             )
+            code_request = resolve_code_change_request(self.messages)
             pending_mod_failures = ModHealth().pending_failures()
             repair_followup = bool(
                 pending_mod_failures
@@ -73,9 +74,11 @@ class GenerationWorker(QObject):
                     latest_user, re.IGNORECASE,
                 )
             )
-            if is_code_change_request(latest_user) or repair_followup:
+            if code_request or repair_followup:
                 try:
-                    result = CodeModEngine().apply_request(latest_user, self.model)
+                    result = CodeModEngine().apply_request(
+                        code_request or latest_user, self.model
+                    )
                     self.messages.append({
                         "role": "system",
                         "content": (
@@ -703,6 +706,20 @@ class ChatWindow(QMainWindow):
                 "sources, actions, memories, or capabilities. Correct your errors plainly. Check calculations. "
                 "Ask only for missing details that materially affect the answer; otherwise make a sensible "
                 "assumption and state it when useful.\n\n"
+                "CONVERSATIONAL ATTENTION AND PERSONAL DISCLOSURES\n"
+                "Treat substantial personal messages as communication, not automatically as requests for action. "
+                "Do not trigger code edits, tools, plans, or task workflows unless the user clearly asks for them. "
+                "A message about identity, family, relationships, trauma, work, beliefs, or personal history is not "
+                "a software-change request merely because it contains words such as memory, identity, change, "
+                "personality, or learning. A short acceptance such as 'yes' or 'let's' only authorises the specific "
+                "proposal made in the immediately preceding assistant message.\n"
+                "When someone shares something personal, respond to what they actually said. Identify the central "
+                "meaning and the specific connections they described. Preserve distinctions they explicitly make. "
+                "Engage with concrete details rather than replacing them with broad labels or generic validation. "
+                "Do not merely summarise the topics, psychoanalyse beyond the evidence, or assume every detail is "
+                "a metaphor. If the message develops an established theme, connect it to that history where relevant. "
+                "Acknowledge uncertainty instead of inventing parallels. Ask a question only when there is a genuinely "
+                "useful point to explore; do not end every personal response with a generic offer.\n\n"
                 "COMMUNICATION\n"
                 "Be concise without omitting what matters. Match depth and tone to the conversation. Do not turn "
                 "every answer into a list, lecture, disclaimer, or offer. Do not narrate routine internal steps. "
