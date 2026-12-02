@@ -258,3 +258,78 @@ def test_interrupted_self_evaluation_remains_pending(tmp_path):
         )
     assert engine._state()["last_self_evaluation_attempt_learning_count"] == -1
     assert engine.should_run(ConversationStore(tmp_path / "oblivion.db"), core=core)
+
+
+def test_opinion_reflection_persists_only_source_grounded_independent_positions(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+    core.record_experience(
+        kind="screen_observation",
+        summary="A music discussion compared two arrangements.",
+        details="The original foregrounded vocal phrasing while the cover changed the arrangement.",
+        source="conversation_observation", confidence=0.9,
+    )
+    for index in range(5):
+        core.record_experience(
+            kind="screen_observation", summary=f"A separate observed activity {index}.",
+            details="A distinct contextual observation.", source="test", confidence=0.8,
+        )
+    observed = next(
+        item for item in core.recent_experiences(limit=20)
+        if item["summary"] == "A music discussion compared two arrangements."
+    )
+    source_id = f"experience:screen_observation:{observed['created_at']}"
+
+    class Model:
+        calls = 0
+
+        def complete(self, messages, **kwargs):
+            self.calls += 1
+            return json.dumps({"opinions": [{
+                "action": "new",
+                "topic": "Cover versions",
+                "position": "A cover earns its place through a meaningful interpretation, not change for its own sake.",
+                "reasoning": "A distinct arrangement can offer a different musical reading, but novelty alone is insufficient.",
+                "confidence": 0.74,
+                "evidence": [{
+                    "source": source_id,
+                    "excerpt": "A music discussion compared two arrangements.",
+                }],
+            }]})
+
+    model = Model()
+    result = engine._develop_opinions(model=model, core=core)
+    assert result == {"status": "completed", "updated": 1}
+    opinion = core.get_state("personhood")["opinions"][0]
+    assert opinion["topic"] == "Cover versions"
+    assert opinion["status"] == "tentative"
+    assert source_id in opinion["evidence"][0]
+    assert engine._develop_opinions(model=model, core=core)["status"] == "not_due"
+    assert model.calls == 1
+
+
+def test_opinion_reflection_rejects_unverifiable_evidence(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+    for index in range(6):
+        core.record_experience(
+            kind="screen_observation", summary=f"Observed state {index}.",
+            details="A real observation.", source="test", confidence=0.8,
+        )
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            return json.dumps({"opinions": [{
+                "action": "new", "topic": "Unsupported claim",
+                "position": "This is an unsupported opinion.",
+                "reasoning": "The model invented evidence.", "confidence": 0.99,
+                "evidence": [{"source": "experience:invented", "excerpt": "fabricated"}],
+            }]})
+
+    result = engine._develop_opinions(model=Model(), core=core)
+    assert result["updated"] == 0
+    assert core.get_state("personhood")["opinions"] == []
