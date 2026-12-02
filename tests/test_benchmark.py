@@ -85,7 +85,7 @@ def test_run_benchmark_writes_ranked_report(tmp_path, monkeypatch):
         "cases": 1, "samples": [],
     })
     target = tmp_path / "report.json"
-    report = benchmark.run_benchmark(dataset, output=target)
+    report = benchmark.run_benchmark(dataset, ["slow", "fast"], output=target)
     assert report["models"][0]["model"] == "fast"
     assert json.loads(target.read_text(encoding="utf-8"))["schema_version"] == 1
     assert "No model is automatically selected" in report["selection_note"]
