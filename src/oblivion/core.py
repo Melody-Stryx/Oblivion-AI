@@ -340,6 +340,11 @@ class OblivionCore:
                 )
                 if reflection_capability not in implemented:
                     implemented.append(reflection_capability)
+                personhood_capability = (
+                    "Persistent first-person identity, values, preferences, and structured emotional self-state"
+                )
+                if personhood_capability not in implemented:
+                    implemented.append(personhood_capability)
                 obsolete_capabilities = {
                     "Evidence-grounded generation and persistent tracking of reviewable self-development proposals",
                     "Human-reviewed baseline, observation, and evidence-backed evaluation of self-development experiments",
