@@ -124,10 +124,12 @@ class MemoryWorker(QObject):
     finished = Signal()
 
     def __init__(self, model: LocalModel, core: OblivionCore, store: ConversationStore,
-                 conversation_id: str, message_id: int, user_text: str):
+                 conversation_id: str, message_id: int, user_text: str,
+                 semantic_index=None):
         super().__init__()
         self.model, self.core, self.store = model, core, store
         self.conversation_id, self.message_id, self.user_text = conversation_id, message_id, user_text
+        self.semantic_index = semantic_index
 
     def run(self) -> None:
         learner = MemoryLearner()
@@ -147,6 +149,13 @@ class MemoryWorker(QObject):
             )
         except Exception:
             pass
+        # Historical embeddings are maintained incrementally after the reply,
+        # never synchronously in the user's send path.
+        if self.semantic_index is not None:
+            try:
+                self.semantic_index.index_missing_batch()
+            except Exception:
+                pass
         self.finished.emit()
 
 
@@ -763,6 +772,7 @@ class ChatWindow(QMainWindow):
                     self.learning_worker = MemoryWorker(
                         self.model, self.core, self.store, generation_conversation_id,
                         int(previous_user["id"]), str(previous_user["content"]),
+                        self.memory.semantic,
                     )
                     self.learning_worker.moveToThread(self.learning_thread)
                     self.learning_thread.started.connect(self.learning_worker.run)
