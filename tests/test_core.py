@@ -110,7 +110,7 @@ def test_screen_observations_require_review_before_becoming_experiences(tmp_path
     assert core.review_observation(observation_id, agree=True)
     assert core.pending_observations() == []
     assert not core.review_observation(observation_id, agree=False)
-    assert core.recent_experiences() == []
+    assert core.recent_experiences()[0]["summary"] == "A code editor shows a failing test."
 
     rejected_id = core.add_observation("A second uncertain interpretation.")
     assert rejected_id
