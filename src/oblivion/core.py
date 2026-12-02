@@ -139,6 +139,7 @@ class OblivionCore:
                     summary TEXT NOT NULL,
                     supporting_memory_ids TEXT NOT NULL,
                     supporting_reflection_ids TEXT NOT NULL,
+                    supporting_experience_ids TEXT NOT NULL DEFAULT '[]',
                     confidence REAL NOT NULL CHECK(confidence >= 0.0 AND confidence <= 1.0),
                     status TEXT NOT NULL DEFAULT 'provisional'
                         CHECK(status IN ('provisional','confirmed','dismissed')),
@@ -157,6 +158,7 @@ class OblivionCore:
                     confidence REAL NOT NULL,
                     supporting_memory_ids TEXT NOT NULL,
                     supporting_reflection_ids TEXT NOT NULL,
+                    supporting_experience_ids TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS core_observations (
@@ -191,6 +193,22 @@ class OblivionCore:
                     ON core_reflections(created_at DESC);
                 """
             )
+            insight_columns = {
+                row[1] for row in db.execute("PRAGMA table_info(core_learning_insights)").fetchall()
+            }
+            if "supporting_experience_ids" not in insight_columns:
+                db.execute(
+                    "ALTER TABLE core_learning_insights ADD COLUMN "
+                    "supporting_experience_ids TEXT NOT NULL DEFAULT '[]'"
+                )
+            revision_columns = {
+                row[1] for row in db.execute("PRAGMA table_info(core_memory_revisions)").fetchall()
+            }
+            if "supporting_experience_ids" not in revision_columns:
+                db.execute(
+                    "ALTER TABLE core_memory_revisions ADD COLUMN "
+                    "supporting_experience_ids TEXT NOT NULL DEFAULT '[]'"
+                )
             memory_columns = {
                 row[1] for row in db.execute("PRAGMA table_info(core_memories)").fetchall()
             }
@@ -832,7 +850,56 @@ class OblivionCore:
             reflections = db.execute(
                 "SELECT COUNT(*) FROM core_reflections"
             ).fetchone()[0]
-        return int(memories) + int(reflections)
+            screen_observations = db.execute(
+                "SELECT COUNT(*) FROM core_experiences "
+                "WHERE kind IN ('screen_observation','screen_observation_feedback')"
+            ).fetchone()[0]
+        return int(memories) + int(reflections) + int(screen_observations)
+
+    def learning_experiences(self, limit: int = 80) -> list[dict[str, Any]]:
+        """Return reviewed screen evidence and disagreement feedback for reconciliation."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT id,kind,summary,details,source,confidence,created_at
+                   FROM core_experiences
+                   WHERE kind IN ('screen_observation','screen_observation_feedback')
+                   ORDER BY created_at DESC LIMIT ?""",
+                (max(1, min(int(limit), 200)),),
+            ).fetchall()
+        keys = ("id","kind","summary","details","source","confidence","created_at")
+        return [dict(zip(keys, row)) for row in rows]
+
+    def screen_observation_context(self, query: str, limit: int = 3) -> str:
+        """Retrieve relevant accepted screen observations without treating them as facts."""
+        import re
+        terms = {token.casefold() for token in re.findall(r"[\\w']{3,}", query)}
+        if not terms:
+            return ""
+        rows = self.learning_experiences(limit=200)
+        ranked = []
+        for item in rows:
+            if item["kind"] != "screen_observation":
+                continue
+            text = (item["summary"] + " " + item["details"] + " " + item["source"]).casefold()
+            score = sum(1 for term in terms if term in text)
+            if score:
+                ranked.append((score, item))
+        ranked.sort(key=lambda pair: (pair[0], pair[1]["confidence"], pair[1]["created_at"]), reverse=True)
+        if not ranked:
+            return ""
+        lines = [
+            f"- [reviewed screen evidence | confidence {item['confidence']:.2f} | "
+            f"{item['created_at']}] {item['summary']} "
+            f"(details: {item['details']}; context: {item['source']})"
+            for _, item in ranked[:max(1, min(int(limit), 10))]
+        ]
+        return (
+            "RELEVANT REVIEWED SCREEN OBSERVATIONS\n"
+            "These are accepted interpretations of visible context, not proof of identity, "
+            "intent, stable preference, or events outside the captured screen. Treat them "
+            "as time-bound contextual evidence and check recency and uncertainty.\n"
+            + "\n".join(lines)
+        )
 
     def learning_consolidation_due(self, minimum_new_observations: int = 6) -> bool:
         with self._connect() as db:
@@ -852,17 +919,20 @@ class OblivionCore:
         return {
             "memories": self.active_memories(memory_limit),
             "reflections": self.recent_reflections(reflection_limit),
+            "experiences": self.learning_experiences(limit=80),
             "insights": self.recent_learning_insights(limit=20),
         }
 
     def save_learning_insight(
         self, *, kind: str, summary: str, memory_ids: list[str],
         reflection_ids: list[str], confidence: float,
+        experience_ids: list[str] | None = None,
     ) -> str | None:
         if kind not in {"pattern", "relationship", "contradiction", "lesson"}:
             return None
         summary = " ".join(summary.split())[:700]
-        if not summary or (len(set(memory_ids)) + len(set(reflection_ids))) < 2:
+        experience_ids = experience_ids or []
+        if not summary or (len(set(memory_ids)) + len(set(reflection_ids)) + len(set(experience_ids))) < 2:
             return None
         confidence = float(confidence)
         confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
@@ -881,14 +951,22 @@ class OblivionCore:
                     ), tuple(set(reflection_ids))
                 ).fetchall()
             }
-            if len(valid_memories) + len(valid_reflections) < 2:
+            valid_experiences = {
+                row[0] for row in db.execute(
+                    "SELECT id FROM core_experiences WHERE id IN ({})".format(
+                        ",".join("?" for _ in set(experience_ids)) or "NULL"
+                    ), tuple(set(experience_ids))
+                ).fetchall()
+            }
+            if len(valid_memories) + len(valid_reflections) + len(valid_experiences) < 2:
                 return None
             if kind == "contradiction" and len(valid_memories) < 2:
                 return None
             memory_ids = sorted(valid_memories)
             reflection_ids = sorted(valid_reflections)
+            experience_ids = sorted(valid_experiences)
             fingerprint = json.dumps(
-                [kind, summary.casefold(), memory_ids, reflection_ids],
+                [kind, summary.casefold(), memory_ids, reflection_ids, experience_ids],
                 ensure_ascii=False, separators=(",", ":"),
             )
             import hashlib
@@ -912,12 +990,12 @@ class OblivionCore:
                 """
                 INSERT INTO core_learning_insights(
                     id,kind,summary,supporting_memory_ids,supporting_reflection_ids,
-                    confidence,status,fingerprint,created_at,updated_at
-                ) VALUES(?,?,?,?,?,?,?, ?,?,?)
+                    supporting_experience_ids,confidence,status,fingerprint,created_at,updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     insight_id, kind, summary, json.dumps(memory_ids),
-                    json.dumps(reflection_ids), confidence,
+                    json.dumps(reflection_ids), json.dumps(experience_ids), confidence,
                     "confirmed" if confidence >= 0.70 else "provisional",
                     fingerprint, now, now,
                 ),
@@ -1059,7 +1137,7 @@ class OblivionCore:
             rows = db.execute(
                 """
                 SELECT id,kind,summary,supporting_memory_ids,supporting_reflection_ids,
-                       confidence,status,created_at,updated_at
+                       supporting_experience_ids,confidence,status,created_at,updated_at
                 FROM core_learning_insights
                 WHERE status IN ('provisional','confirmed')
                 ORDER BY updated_at DESC LIMIT ?
@@ -1068,13 +1146,15 @@ class OblivionCore:
             ).fetchall()
         keys = (
             "id", "kind", "summary", "supporting_memory_ids",
-            "supporting_reflection_ids", "confidence", "status", "created_at", "updated_at",
+            "supporting_reflection_ids", "supporting_experience_ids", "confidence",
+            "status", "created_at", "updated_at",
         )
         result = []
         for row in rows:
             item = dict(zip(keys, row))
             item["supporting_memory_ids"] = json.loads(item["supporting_memory_ids"])
             item["supporting_reflection_ids"] = json.loads(item["supporting_reflection_ids"])
+            item["supporting_experience_ids"] = json.loads(item["supporting_experience_ids"])
             result.append(item)
         return result
 
