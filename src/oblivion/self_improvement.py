@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from oblivion.config import data_directory
 from oblivion.inference import InferenceInterruptedError
@@ -13,6 +14,8 @@ from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
 class SelfImprovementEngine:
     MIN_NEW_MESSAGES = 1
     MIN_CONFIDENCE = 0.70
+    SELF_EVALUATION_INTERVAL = timedelta(hours=24)
+    OPINION_INTERVAL = timedelta(hours=24)
 
     def __init__(self, project_root=None, state_path=None):
         self.root = Path(project_root or Path(__file__).resolve().parents[2]).resolve()
@@ -36,21 +39,29 @@ class SelfImprovementEngine:
         with sqlite3.connect(store.path, timeout=15) as db:
             return int(db.execute("SELECT COUNT(*) FROM messages WHERE role='user'").fetchone()[0])
 
+    @staticmethod
+    def _interval_due(state, timestamp_key, interval):
+        value = state.get(timestamp_key)
+        if not value:
+            return True
+        try:
+            last_run = datetime.fromisoformat(str(value))
+            if last_run.tzinfo is None:
+                last_run = last_run.replace(tzinfo=timezone.utc)
+            elapsed = datetime.now(timezone.utc) - last_run
+            return elapsed < timedelta(0) or elapsed >= interval
+        except (TypeError, ValueError):
+            return True
+
     def should_run(self, store, core=None):
         if CodeStudyEngine(self.root).has_pending():
             return True
         state = self._state()
-        if core is not None:
-            try:
-                attempted = int(state.get(
-                    "last_self_evaluation_attempt_learning_count",
-                    state.get("last_self_evaluation_learning_count", -1),
-                ))
-                current = core.learning_observation_count()
-                if attempted < 0 or current - attempted >= 2:
-                    return True
-            except Exception:
-                return True
+        if (
+            self._interval_due(state, "last_self_evaluation_attempt_at", self.SELF_EVALUATION_INTERVAL)
+            or self._interval_due(state, "last_opinion_review_attempt_at", self.OPINION_INTERVAL)
+        ):
+            return True
         try:
             from oblivion.mod_health import ModHealth
             if ModHealth(self.root).pending_failures():
@@ -122,15 +133,14 @@ class SelfImprovementEngine:
 
     def _self_evaluate(self, *, model, core, architecture, study_engine, files, code_study):
         """Compare implemented components with their real runtime connections."""
-        learning_count = core.learning_observation_count()
         state = self._state()
-        if int(state.get("last_self_evaluation_learning_count", -1)) == learning_count:
+        if not self._interval_due(
+            state, "last_self_evaluation_attempt_at", self.SELF_EVALUATION_INTERVAL
+        ):
             return None
-        attempted = int(state.get("last_self_evaluation_attempt_learning_count", -1))
-        if attempted >= 0 and learning_count - attempted < 2:
-            return None
-        previous_attempt = attempted
-        state["last_self_evaluation_attempt_learning_count"] = learning_count
+        previous_attempt = int(state.get("last_self_evaluation_attempt_learning_count", -1))
+        state["last_self_evaluation_attempt_learning_count"] = core.learning_observation_count()
+        state["last_self_evaluation_attempt_at"] = datetime.now(timezone.utc).isoformat()
         state["last_self_evaluation_status"] = "running"
         self._save(state)
         study_state = study_engine._load()
@@ -198,6 +208,7 @@ class SelfImprovementEngine:
             ], max_tokens=1500, temperature=0.0, background=True)
         except InferenceInterruptedError:
             state["last_self_evaluation_attempt_learning_count"] = previous_attempt
+            state.pop("last_self_evaluation_attempt_at", None)
             state["last_self_evaluation_status"] = "interrupted"
             self._save(state)
             raise
@@ -297,10 +308,13 @@ class SelfImprovementEngine:
         state = self._state()
         learning_count = core.learning_observation_count()
         previous_count = int(state.get("last_opinion_learning_count", -1))
-        if (previous_count < 0 and learning_count < 2) or (
-            previous_count >= 0 and learning_count - previous_count < 2
+        if not self._interval_due(
+            state, "last_opinion_review_attempt_at", self.OPINION_INTERVAL
         ):
             return {"status": "not_due"}
+        state["last_opinion_review_attempt_at"] = datetime.now(timezone.utc).isoformat()
+        state["last_opinion_review_status"] = "running"
+        self._save(state)
 
         material = core.learning_material(memory_limit=100, reflection_limit=40)
         sources = {}
@@ -336,6 +350,7 @@ class SelfImprovementEngine:
 
         if not sources:
             state["last_opinion_learning_count"] = learning_count
+            state["last_opinion_review_at"] = core._now()
             state["last_opinion_review_status"] = "no_evidence"
             self._save(state)
             return {"status": "no_evidence"}
@@ -371,6 +386,7 @@ class SelfImprovementEngine:
             result = self._parse(raw)
         except InferenceInterruptedError:
             state["last_opinion_learning_count"] = previous_count
+            state.pop("last_opinion_review_attempt_at", None)
             state["last_opinion_review_status"] = "interrupted"
             self._save(state)
             raise
