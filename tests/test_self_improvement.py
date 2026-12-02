@@ -97,14 +97,23 @@ def test_idle_review_studies_unseen_source_without_new_chat(tmp_path, monkeypatc
 
     class Model:
         loaded = True
+        calls = 0
 
         def complete(self, messages, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return (
+                    '{"summary":"Starts the sample subsystem.",'
+                    '"responsibilities":["Provides a start operation."],'
+                    '"key_symbols":[{"name":"start","purpose":"Returns startup status."}],'
+                    '"data_flows":["start returns a boolean."],"invariants":[],'
+                    '"dependencies":[],"failure_modes":[],"unknowns":[]}'
+                )
             return (
-                '{"summary":"Starts the sample subsystem.",'
-                '"responsibilities":["Provides a start operation."],'
-                '"key_symbols":[{"name":"start","purpose":"Returns startup status."}],'
-                '"data_flows":["start returns a boolean."],"invariants":[],'
-                '"dependencies":[],"failure_modes":[],"unknowns":[]}'
+                '{"overall_assessment":"The sample architecture has been evaluated.",'
+                '"confidence":0.8,"connections":[{"name":"Sample startup",'
+                '"status":"connected","source_path":"src/oblivion/sample.py",'
+                '"symbol":"start","evidence":"def start():","missing_link":""}],"gaps":[]}'
             )
 
     assert engine.should_run(store)
@@ -112,7 +121,8 @@ def test_idle_review_studies_unseen_source_without_new_chat(tmp_path, monkeypatc
 
     assert result["status"] == "no_change"
     assert result["code_study"]["path"] == "src/oblivion/sample.py"
-    assert result["self_evaluation"] is None
+    assert result["self_evaluation"]["assessment_scope"] == "provisional"
+    assert result["self_evaluation"]["source_study_freshness"] == "incomplete"
     assert not CodeStudyEngine(tmp_path).has_pending()
 
 
