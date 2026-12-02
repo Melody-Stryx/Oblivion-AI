@@ -21,7 +21,7 @@ dependencies = [
 dev = ["pytest>=8.0", "pytest-qt>=4.4"]
 
 [project.scripts]
-oblivion = "oblivion.app:main"
+oblivion = "oblivion.app:main"\noblivion-benchmark = "oblivion.benchmark:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
