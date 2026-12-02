@@ -1185,16 +1185,35 @@ class ChatWindow(QMainWindow):
                 + now_local.strftime("%A, %B %d, %Y, %I:%M:%S %p %Z")
                 + ". Use this when asked about today's date, day, or current time."
             )})
-            messages.append({"role": "system", "content": self.core.system_context()})
-            messages.append({"role": "system", "content": self.architecture.context()})
-            studied_code = self.code_study.context(limit=12)
-            if studied_code:
-                messages.append({"role": "system", "content": (
-                    "OBLIVION CODE STUDY, HASH-BOUND NOTES FROM ACTUAL SOURCE. "
-                    "Use these notes as accumulated understanding, not as a substitute "
-                    "for inspecting current source. A source hash identifies the version "
-                    "studied; changed files must be re-examined.\n" + studied_code
-                )})
+            # Project architecture and source-study notes are expensive context.
+            # Retrieve them only when the current request actually concerns code,
+            # implementation, runtime performance, or the project itself.
+            project_context_needed = bool(resolve_code_change_request([
+                {"role": "user", "content": prompt}
+            ])) or bool(re.search(
+                r"\\b(code|codebase|repository|source|implement|refactor|architecture|"
+                r"module|project|bug|traceback|stack trace|performance|efficient|efficiency|"
+                r"latency|response time|inference|GPU|CUDA|model|token)\\b",
+                prompt, re.IGNORECASE,
+            ))
+            self_context_needed = bool(re.search(
+                r"\\b(Oblivion|your identity|your memory|your memories|your capabilities|"
+                r"your learning|your goals|what do you remember|how do you work|"
+                r"self-evaluation)\\b",
+                prompt, re.IGNORECASE,
+            ))
+            if self_context_needed:
+                messages.append({"role": "system", "content": self.core.system_context()})
+            if project_context_needed:
+                messages.append({"role": "system", "content": self.architecture.context()})
+                studied_code = self.code_study.context(limit=12)
+                if studied_code:
+                    messages.append({"role": "system", "content": (
+                        "OBLIVION CODE STUDY, HASH-BOUND NOTES FROM ACTUAL SOURCE. "
+                        "Use these notes as accumulated understanding, not as a substitute "
+                        "for inspecting current source. A source hash identifies the version "
+                        "studied; changed files must be re-examined.\\n" + studied_code
+                    )})
             mod_failures = ModHealth().pending_failures()
             if mod_failures:
                 messages.append({
@@ -1217,9 +1236,14 @@ class ChatWindow(QMainWindow):
             learned_context = self.core.memory_context(prompt)
             if learned_context:
                 messages.append({"role": "system", "content": learned_context})
-            screen_context = self.core.screen_observation_context(prompt)
-            if screen_context:
-                messages.append({"role": "system", "content": screen_context})
+            if re.search(
+                r"\\b(screen|screenshot|what am i doing|what is on my screen|"
+                r"which window|which app|foreground application)\\b",
+                prompt, re.IGNORECASE,
+            ):
+                screen_context = self.core.screen_observation_context(prompt)
+                if screen_context:
+                    messages.append({"role": "system", "content": screen_context})
             messages.extend(self.store.messages(self.conversation_id))
             assistant_message_id = self.store.add_message(self.conversation_id, "assistant", "")
             self._active_assistant_message_id = assistant_message_id
