@@ -159,6 +159,21 @@ class OblivionCore:
                     supporting_reflection_ids TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS core_observations (
+                    id TEXT PRIMARY KEY,
+                    summary TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    foreground_process TEXT NOT NULL DEFAULT '',
+                    foreground_title TEXT NOT NULL DEFAULT '',
+                    confidence REAL NOT NULL DEFAULT 0.5
+                        CHECK(confidence >= 0.0 AND confidence <= 1.0),
+                    status TEXT NOT NULL DEFAULT 'pending'
+                        CHECK(status IN ('pending','accepted','rejected')),
+                    created_at TEXT NOT NULL,
+                    reviewed_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_core_observations_review
+                    ON core_observations(status, created_at DESC);
                 CREATE TABLE IF NOT EXISTS core_reflections (
                     id TEXT PRIMARY KEY,
                     outcome TEXT NOT NULL
@@ -367,6 +382,52 @@ class OblivionCore:
             ).fetchall()
         keys = ("id", "title", "description", "status", "created_at", "updated_at")
         return [dict(zip(keys, row)) for row in rows]
+
+    def add_observation(
+        self, summary: str, details: str = "", foreground_process: str = "",
+        foreground_title: str = "", confidence: float = 0.5,
+    ) -> str | None:
+        """Queue a screen-derived interpretation for explicit user review."""
+        summary = " ".join(str(summary).split())[:600]
+        if not summary:
+            return None
+        confidence = float(confidence)
+        confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
+        observation_id = str(uuid.uuid4())
+        with self._connect() as db:
+            db.execute(
+                """INSERT INTO core_observations(
+                    id,summary,details,foreground_process,foreground_title,
+                    confidence,status,created_at
+                ) VALUES(?,?,?,?,?,?,'pending',?)""",
+                (observation_id, summary, str(details).strip()[:3000],
+                 str(foreground_process).strip()[:160],
+                 str(foreground_title).strip()[:300], confidence, self._now()),
+            )
+        return observation_id
+
+    def pending_observations(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT id,summary,details,foreground_process,foreground_title,
+                          confidence,created_at
+                   FROM core_observations WHERE status='pending'
+                   ORDER BY created_at DESC LIMIT ?""",
+                (max(1, min(int(limit), 500)),),
+            ).fetchall()
+        keys = ("id","summary","details","foreground_process","foreground_title",
+                "confidence","created_at")
+        return [dict(zip(keys, row)) for row in rows]
+
+    def review_observation(self, observation_id: str, *, agree: bool) -> bool:
+        """Accept or reject one observation without rewriting the original evidence."""
+        with self._connect() as db:
+            cursor = db.execute(
+                """UPDATE core_observations SET status=?, reviewed_at=?
+                   WHERE id=? AND status='pending'""",
+                ("accepted" if agree else "rejected", self._now(), observation_id),
+            )
+        return cursor.rowcount == 1
 
     def record_experience(
         self, kind: str, summary: str, details: str = "",
