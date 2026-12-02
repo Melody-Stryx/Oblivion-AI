@@ -266,7 +266,7 @@ class CodeModEngine:
         return architecture.context(), impact
 
     def _plan(self, request: str, model: Any, inventory: list[dict[str, str]],
-              architecture_context: str) -> list[dict[str, Any]]:
+              architecture_context: str, *, background: bool = False) -> list[dict[str, Any]]:
         prompt = (
             "Choose every project file that must be created or changed to fulfil the user's "
             "explicit request. You may edit any application module, tests, configuration, "
@@ -291,7 +291,7 @@ class CodeModEngine:
                     + json.dumps(inventory, ensure_ascii=False)
                 )},
             ],
-            max_tokens=1600, temperature=0.0,
+            max_tokens=1600, temperature=0.0, background=background,
         )
         files = _parse_json(raw).get("files")
         if not isinstance(files, list):
@@ -333,7 +333,7 @@ class CodeModEngine:
     def _generate_file(self, request: str, entry: dict[str, Any], existing: str | None,
                        architecture_context: str, impact: dict[str, Any],
                        plan: list[dict[str, Any]], completed: dict[str, str],
-                       model: Any) -> str:
+                       model: Any, *, background: bool = False) -> str:
         path = Path(entry["path"])
         if existing is None:
             instruction = (
@@ -351,7 +351,7 @@ class CodeModEngine:
                     {"role": "system", "content": instruction},
                     {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
                 ],
-                max_tokens=1800, temperature=0.1,
+                max_tokens=1800, temperature=0.1, background=background,
             )
             content = _parse_json(raw).get("content")
             if not isinstance(content, str) or not content.strip():
@@ -385,7 +385,7 @@ class CodeModEngine:
                 {"role": "system", "content": instruction},
                 {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
             ],
-            max_tokens=1800, temperature=0.1,
+            max_tokens=1800, temperature=0.1, background=background,
         )
         edits = _parse_json(raw).get("edits")
         if not isinstance(edits, list) or not edits:
@@ -527,7 +527,7 @@ class CodeModEngine:
                 "test_output": (result.stdout + result.stderr)[-10000:],
             }
 
-    def apply_request(self, request: str, model: Any) -> dict[str, Any]:
+    def apply_request(self, request: str, model: Any, *, background: bool = False) -> dict[str, Any]:
         inventory = self._project_inventory()
         architecture_context, _ = self._architecture_context([])
         try:
@@ -546,7 +546,7 @@ class CodeModEngine:
                   "dependencies, then implement a safe alternative instead of treating the "
                   "tombstone text as code."
             )
-        plan = self._plan(request, model, inventory, architecture_context)
+        plan = self._plan(request, model, inventory, architecture_context, background=background)
 
         paths = [Path(entry["path"]) for entry in plan]
         architecture_context, impact = self._architecture_context(paths)
@@ -559,7 +559,7 @@ class CodeModEngine:
             generated[entry["path"]] = self._generate_file(
                 request, entry, existing, architecture_context, impact,
                 plan, {key: value for key, value in generated.items() if value is not None},
-                model,
+                model, background=background,
             )
 
         changes = {Path(path): content for path, content in generated.items()}
