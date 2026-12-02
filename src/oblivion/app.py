@@ -1242,7 +1242,9 @@ class ChatWindow(QMainWindow):
         self.learning_worker.moveToThread(self.learning_thread)
         self.learning_thread.started.connect(self.learning_worker.run)
         self.learning_worker.status.connect(self._learning_status)
-        self.learning_worker.interrupted.connect(self._memory_processing_interrupted)
+        self.learning_worker.interrupted.connect(
+            self._memory_processing_interrupted, Qt.ConnectionType.DirectConnection
+        )
         self.learning_worker.finished.connect(self.learning_thread.quit)
         self.learning_worker.finished.connect(self.learning_worker.deleteLater)
         self.learning_thread.finished.connect(self.learning_thread.deleteLater)
