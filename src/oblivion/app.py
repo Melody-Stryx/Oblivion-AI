@@ -1786,6 +1786,12 @@ class ChatWindow(QMainWindow):
                 QTimer.singleShot(0, self._send)
 
     def _manage_models(self) -> None:
+        if self.bootstrap_thread is not None:
+            QMessageBox.information(
+                self, "Initial model setup",
+                "Oblivion is downloading her starter model. Wait for setup to finish before changing models.",
+            )
+            return
         if self.model_load_thread is not None:
             QMessageBox.information(
                 self, "Model loading",
@@ -1858,6 +1864,7 @@ class ChatWindow(QMainWindow):
         if (
             (not prompt and not image_paths) or self._pending_model_switch is not None
             or self.thread is not None or self.model_load_thread is not None
+            or self.bootstrap_thread is not None
             or not self.conversation_id or self._pending_chat_prompt is not None
         ):
             return
