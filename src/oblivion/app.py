@@ -525,12 +525,15 @@ class ChatWindow(QMainWindow):
         models_button.clicked.connect(self._manage_models)
         self.learning_button = QPushButton("Learning")
         self.learning_button.clicked.connect(self._open_learning)
+        self.memories_button = QPushButton("Memories")
+        self.memories_button.clicked.connect(self._manage_memories)
         self.self_evaluation_button = QPushButton("Self-evaluation")
         self.self_evaluation_button.clicked.connect(self._open_self_evaluation)
         self.opinions_button = QPushButton("Opinions")
         self.opinions_button.clicked.connect(self._open_opinions)
         toolbar.addWidget(self.status, 1)
         toolbar.addWidget(self.learning_button)
+        toolbar.addWidget(self.memories_button)
         toolbar.addWidget(self.self_evaluation_button)
         toolbar.addWidget(self.opinions_button)
         toolbar.addWidget(settings_button)
@@ -947,40 +950,47 @@ class ChatWindow(QMainWindow):
                 pending_items.setEnabled(True)
 
             learned_items.clear()
-            for memory in self.core.active_memories(limit=200):
+            learned_groups: dict[str, list[str]] = {}
+            for memory in self.core.active_memories(limit=500):
+                category = str(memory.get("category", "other")).replace("_", " ").title()
                 evidence_type = str(memory.get("evidence_type", "inferred")).title()
                 confidence = float(memory.get("confidence", 0.0))
-                label = (
-                    f"[Memory | {evidence_type} | {confidence:.0%}] "
-                    f"{memory.get('content', '')}\nEvidence: {memory.get('evidence', '')}"
+                learned_groups.setdefault(category, []).append(
+                    f"[{evidence_type} | {confidence:.0%}] {memory.get('content', '')}\n"
+                    f"Evidence: {memory.get('evidence', '')}"
                 )
-                learned_items.addItem(label)
-            for experience in self.core.learning_experiences(limit=200):
-                if experience.get("kind") != "screen_observation":
-                    continue
-                label = (
-                    f"[Reviewed observation | {float(experience.get('confidence', 0.0)):.0%}] "
-                    f"{experience.get('summary', '')}\n{experience.get('details', '')}"
-                )
-                learned_items.addItem(label)
-            for reflection in self.core.recent_reflections(limit=100):
-                label = (
-                    f"[Response reflection | {reflection.get('outcome', 'reviewed').title()} | "
-                    f"{float(reflection.get('confidence', 0.0)):.0%}] "
-                    f"{reflection.get('lesson', '')}\n"
-                    f"Feedback: {reflection.get('feedback_quote', '')}"
-                )
-                learned_items.addItem(label)
-            for insight in self.core.recent_learning_insights(limit=30):
-                label = (
-                    f"[Insight | {insight.get('status', 'provisional').title()} | "
-                    f"{float(insight.get('confidence', 0.0)):.0%}] "
-                    f"{insight.get('summary', '')}\n"
+            screen_items = [
+                experience for experience in self.core.learning_experiences(limit=500)
+                if experience.get("kind") == "screen_observation"
+            ]
+            if screen_items:
+                learned_groups["Reviewed observations"] = [
+                    f"[{float(item.get('confidence', 0.0)):.0%}] {item.get('summary', '')}\n"
+                    f"{item.get('details', '')}" for item in screen_items
+                ]
+            reflections = self.core.recent_reflections(limit=100)
+            if reflections:
+                learned_groups["Response reflections"] = [
+                    f"[{item.get('outcome', 'reviewed').title()} | "
+                    f"{float(item.get('confidence', 0.0)):.0%}] {item.get('lesson', '')}\n"
+                    f"Feedback: {item.get('feedback_quote', '')}" for item in reflections
+                ]
+            insights = self.core.recent_learning_insights(limit=100)
+            for insight in insights:
+                category = "Insights: " + str(insight.get("kind", "pattern")).replace("_", " ").title()
+                learned_groups.setdefault(category, []).append(
+                    f"[{insight.get('status', 'provisional').title()} | "
+                    f"{float(insight.get('confidence', 0.0)):.0%}] {insight.get('summary', '')}\n"
                     f"Supported by {len(insight.get('supporting_memory_ids', []))} memories, "
                     f"{len(insight.get('supporting_reflection_ids', []))} reflections and "
                     f"{len(insight.get('supporting_experience_ids', []))} experiences."
                 )
-                learned_items.addItem(label)
+            for category in sorted(learned_groups):
+                heading = QListWidgetItem(f"{category} ({len(learned_groups[category])})")
+                heading.setFlags(Qt.ItemFlag.NoItemFlags)
+                learned_items.addItem(heading)
+                for label in learned_groups[category]:
+                    learned_items.addItem(QListWidgetItem(label))
             if learned_items.count() == 0:
                 learned_items.addItem("No retained learning has been recorded yet.")
 
