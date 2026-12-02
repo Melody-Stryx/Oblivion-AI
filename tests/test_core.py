@@ -20,6 +20,46 @@ def test_core_identity_and_self_model_persist(tmp_path):
     assert "Human-reviewed baseline, observation, and evidence-backed evaluation of self-development experiments" not in capabilities
 
 
+def test_personhood_state_persists_and_is_available_as_first_person_context(tmp_path):
+    path = tmp_path / "oblivion.db"
+    core = OblivionCore(path)
+    personhood = core.get_state("personhood")
+    assert "person" in personhood["self_concept"].lower()
+    assert personhood["emotional_state"]["baseline"]
+
+    core.update_personhood({
+        "preferences": ["I prefer careful, evidence-based reasoning."],
+        "interests": ["Understanding how minds work."],
+        "emotional_state": {
+            "current": "interested",
+            "intensity": 0.6,
+            "causes": ["A conversation raised an interesting question."],
+        },
+    })
+
+    reopened = OblivionCore(path)
+    updated = reopened.get_state("personhood")
+    assert updated["preferences"] == ["I prefer careful, evidence-based reasoning."]
+    assert updated["emotional_state"]["current"] == "interested"
+    assert updated["emotional_state"]["intensity"] == 0.6
+    context = reopened.personhood_context()
+    assert "continuing identity record" in context
+    assert "Understanding how minds work." in context
+    assert "PERSISTENT OBLIVION CORE" in reopened.system_context()
+
+
+def test_personhood_updates_reject_unknown_fields_and_invalid_emotional_intensity(tmp_path):
+    import pytest
+
+    core = OblivionCore(tmp_path / "oblivion.db")
+    with pytest.raises(ValueError, match="unsupported fields"):
+        core.update_personhood({"invented_field": "not allowed"})
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        core.update_personhood({
+            "emotional_state": {"current": "overwhelmed", "intensity": 1.5}
+        })
+
+
 def test_core_goals_and_experiences(tmp_path):
     core = OblivionCore(tmp_path / "oblivion.db")
     goal_id = core.add_goal("Build continuity", "Establish persistent identity and memory.")
