@@ -54,3 +54,20 @@ def test_rejected_screen_observations_cannot_support_positive_insights(tmp_path)
     )
     assert changed == 0
     assert core.recent_learning_insights() == []
+
+
+def test_malformed_reconciliation_response_is_not_silently_ignored(tmp_path):
+    import pytest
+
+    core = OblivionCore(tmp_path / "oblivion.db")
+    core.add_observation("A first accepted screen state.", confidence=0.8)
+    core.add_observation("A second accepted screen state.", confidence=0.8)
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            return "This is not valid JSON."
+
+    with pytest.raises(ValueError, match="no JSON object"):
+        MemoryLearner().consolidate_if_due(
+            model=Model(), core=core, minimum_new_observations=1
+        )
