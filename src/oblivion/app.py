@@ -1226,7 +1226,7 @@ class ChatWindow(QMainWindow):
                 self._set_status("Ready")
             # Continue incremental source study while idle. Once every source
             # file is current, the pending conversation review runs normally.
-            if self.self_improvement_engine.should_run(self.store):
+            if self.self_improvement_engine.should_run(self.store, core=self.core):
                 self._maybe_start_self_improvement()
 
     def _stop(self) -> None:
