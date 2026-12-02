@@ -1184,6 +1184,7 @@ class ChatWindow(QMainWindow):
         self.model_load_thread.finished.connect(self.model_load_thread.deleteLater)
         self.model_load_thread.finished.connect(self._model_load_thread_finished)
         self._set_status(f"Loading local model: {model_path.name}. The interface remains responsive.")
+        self.send_button.setEnabled(False)
         self.model_load_thread.start()
 
     def _model_load_completed(self, path: str) -> None:
@@ -1198,6 +1199,7 @@ class ChatWindow(QMainWindow):
     def _model_load_thread_finished(self) -> None:
         self.model_load_thread = None
         self.model_load_worker = None
+        self.send_button.setEnabled(True)
         if self.model.loaded:
             self._start_next_memory_job()
             self._maybe_start_self_improvement()
