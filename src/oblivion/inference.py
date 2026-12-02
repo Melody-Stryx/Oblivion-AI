@@ -104,9 +104,16 @@ class LocalModel:
                 count = len(tokenizer(content.encode("utf-8"))) + 8
         else:
             count = max(1, (len(content.encode("utf-8")) + 2) // 3) + 8
-        self._token_count_cache[content] = count
-        if len(self._token_count_cache) > 2048:
-            self._token_count_cache.popitem(last=False)
+        content_bytes = len(content.encode("utf-8"))
+        if content_bytes <= self._TOKEN_CACHE_MAX_ITEM_BYTES:
+            self._token_count_cache[content] = count
+            self._token_count_cache_bytes += content_bytes
+            while (
+                len(self._token_count_cache) > self._TOKEN_CACHE_MAX_ENTRIES
+                or self._token_count_cache_bytes > self._TOKEN_CACHE_MAX_BYTES
+            ):
+                oldest, _ = self._token_count_cache.popitem(last=False)
+                self._token_count_cache_bytes -= len(oldest.encode("utf-8"))
         return count
 
     def _truncate_message(self, message: dict[str, str], token_budget: int) -> dict[str, str]:
@@ -173,12 +180,17 @@ class LocalModel:
         return [selected[index] for index in sorted(selected)]
 
 
+    _TOKEN_CACHE_MAX_ENTRIES = 512
+    _TOKEN_CACHE_MAX_BYTES = 8 * 1024 * 1024
+    _TOKEN_CACHE_MAX_ITEM_BYTES = 128 * 1024
+
     def __init__(self) -> None:
         self._model: Any | None = None
         self._loaded_path: str | None = None
         self._lock = RLock()
         self._background_cancel = Event()
         self._token_count_cache: OrderedDict[str, int] = OrderedDict()
+        self._token_count_cache_bytes = 0
 
     def prioritize_foreground(self) -> None:
         self._background_cancel.set()
@@ -214,6 +226,7 @@ class LocalModel:
             )
             self._loaded_path = str(path.resolve())
             self._token_count_cache.clear()
+            self._token_count_cache_bytes = 0
 
     def stream(
         self,
@@ -223,9 +236,9 @@ class LocalModel:
         temperature: float = 0.7,
         cancel: Event | None = None,
     ) -> Iterator[str]:
-        if self._model is None:
-            raise ModelNotConfiguredError("No model is loaded. Select a GGUF model in Settings.")
         with self._lock:
+            if self._model is None:
+                raise ModelNotConfiguredError("No model is loaded. Select a GGUF model in Settings.")
             bounded_max_tokens = max(64, min(8192, int(max_tokens)))
             # Do not append Qwen3's /no_think directive: it disables the
             # model's reasoning mode. Private <think> content is filtered below.
@@ -281,10 +294,10 @@ class LocalModel:
         background: bool = False,
     ) -> str:
         """Run a bounded completion; background requests yield to foreground chat."""
-        if self._model is None:
-            raise ModelNotConfiguredError("No model is loaded.")
         cancel = self._background_cancel if background else None
         with self._lock:
+            if self._model is None:
+                raise ModelNotConfiguredError("No model is loaded.")
             if cancel is not None and cancel.is_set():
                 raise InferenceInterruptedError("Background inference yielded to foreground chat.")
             bounded_max_tokens = max(64, min(2048, int(max_tokens)))
@@ -311,6 +324,7 @@ class LocalModel:
             model, self._model = self._model, None
             self._loaded_path = None
             self._token_count_cache.clear()
+            self._token_count_cache_bytes = 0
             if model is not None:
                 close = getattr(model, "close", None)
                 if callable(close):
