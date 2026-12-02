@@ -59,7 +59,7 @@ def test_qwen3_reasoning_mode_is_not_disabled_and_private_tokens_are_filtered():
 
     assert fake.messages[-1]["content"] == "Solve this"
     assert "/no_think" not in fake.messages[-1]["content"]
-    assert fake.kwargs["reasoning_budget"] == 256
+    assert fake.kwargs["reasoning_budget"] == 0
     assert result == "Answer"
 
 
@@ -190,3 +190,42 @@ def test_complete_also_bounds_prompt_to_model_context():
     assert runtime.complete(messages, max_tokens=128) == "ok"
     assert fake.messages[-1]["content"] == "latest"
     assert sum(runtime._message_token_count(item) for item in fake.messages) <= 2048 - 128 - 128
+
+
+def test_adaptive_reasoning_reserves_deep_budget_for_complex_tasks():
+    runtime = LocalModel()
+    assert runtime._reasoning_budget([{"role": "user", "content": "Hello"}]) == 0
+    assert runtime._reasoning_budget([{"role": "user", "content": "Debug this traceback"}]) == 256
+    assert runtime._reasoning_budget([{"role": "user", "content": "Please implement and refactor this module"}]) == 256
+
+
+def test_token_count_cache_reuses_unchanged_prompt_tokens():
+    class FakeModel:
+        def __init__(self):
+            self.calls = 0
+        def tokenize(self, content, add_bos=False):
+            self.calls += 1
+            return content.decode("utf-8").split()
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    message = {"role": "system", "content": "stable system prompt"}
+    assert runtime._message_token_count(message) == runtime._message_token_count(message)
+    assert fake.calls == 1
+
+
+def test_fast_path_caps_output_tokens_and_disables_reasoning():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return iter([{"choices": [{"delta": {"content": "Quick answer"}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    assert "".join(runtime.stream([{"role": "user", "content": "Hi"}], max_tokens=1024)) == "Quick answer"
+    assert fake.kwargs["reasoning_budget"] == 0
+    assert fake.kwargs["max_tokens"] == 512
