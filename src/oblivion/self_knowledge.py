@@ -27,6 +27,7 @@ _MODULE_ROLES = {
     "code_mods": ("Project-wide code planning, file generation, staged validation, test execution, and reversible local source overrides.", "high"),
     "mod_health": ("Startup validation, automatic fallback, and preserved failure reports for local mods.", "high"),
     "self_improvement": ("Idle-time evidence review and autonomous reversible software improvement.", "high"),
+    "research": ("Public web search, source retrieval, local-model synthesis, citations, and persistent research library.", "high"),
     "text_policy": ("Output-level punctuation enforcement with code exemptions.", "normal"),
     "model_manager": ("Local model discovery, download, and installation.", "medium"),
     "model_library": ("Model library user interface.", "medium"),
@@ -47,7 +48,7 @@ _CAPABILITIES = [
     {"name": "Prose punctuation enforcement", "status": "implemented", "components": ["text_policy", "app"], "detail": "Em dashes are replaced before generated text is displayed or saved, except inside code."},
     {"name": "General multi-module self-editing", "status": "implemented", "components": ["code_mods"]},
     {"name": "Autonomous evidence-gated self-improvement", "status": "implemented", "components": ["self_improvement", "code_mods", "core"], "detail": "Reviews project structure, explicit feedback, outcomes, failed mods, and change history during idle time. It may stage one high-confidence reversible improvement after validation, or choose no change."},
-    {"name": "Independent web research", "status": "not_implemented", "components": []},
+    {"name": "Independent web research", "status": "implemented", "components": ["research", "app", "inference"], "detail": "Explicit research requests trigger public web search and page retrieval. The configured local model compares sources, synthesizes cited findings, distinguishes uncertainty, and saves durable research notes locally. No cloud inference is used."},
     {"name": "Voice and screen observation", "status": "not_implemented", "components": []},
     {"name": "Autonomous external task execution", "status": "not_implemented", "components": []},
 ]
