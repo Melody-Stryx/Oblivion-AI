@@ -270,6 +270,20 @@ class CodeStudyEngine:
                 imports.append("." * node.level + (node.module or ""))
         return {"symbols": symbols, "imports": sorted(set(imports))}
 
+    def has_pending(self) -> bool:
+        records = self._load().get("modules", {})
+        if not isinstance(records, dict):
+            records = {}
+        for path in self._source_files():
+            relative = path.relative_to(self.project_root).as_posix()
+            try:
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError:
+                continue
+            if records.get(relative, {}).get("source_sha256") != digest:
+                return True
+        return False
+
     def study_next(self, model: Any, *, max_source_chars: int = 18000) -> dict[str, Any]:
         """Study one new or changed module per idle cycle; never execute project code."""
         state = self._load()
