@@ -263,6 +263,23 @@ class LocalVisionAnalyzer:
                 f"Ollama completed the download but '{self.config.model}' is still not listed as installed."
             )
 
+    def close(self) -> None:
+        """Stop only the Ollama server process started and owned by this instance."""
+        with self._provision_lock:
+            process, self._managed_process = self._managed_process, None
+            if process is None or process.poll() is not None:
+                return
+            try:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                # Cleanup is best-effort; never mask the application's shutdown.
+                pass
+
     def analyse(self, image_bytes: bytes, prompt: str) -> str:
         if not self.config.model:
             raise RuntimeError("Set OBLIVION_OLLAMA_MODEL to a local vision-capable model.")
