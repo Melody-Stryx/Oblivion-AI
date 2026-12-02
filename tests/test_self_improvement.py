@@ -113,7 +113,7 @@ def test_idle_review_studies_unseen_source_without_new_chat(tmp_path, monkeypatc
                 '{"overall_assessment":"The sample architecture has been evaluated.",'
                 '"confidence":0.8,"connections":[{"name":"Sample startup",'
                 '"status":"connected","source_path":"src/oblivion/sample.py",'
-                '"symbol":"start","evidence":"def start():","missing_link":""}],"gaps":[]}'
+                '"symbol":"start","evidence":"start","missing_link":""}],"gaps":[]}'
             )
 
     assert engine.should_run(store)
