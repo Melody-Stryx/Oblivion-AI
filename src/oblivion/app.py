@@ -26,6 +26,7 @@ from oblivion.config import Settings
 from oblivion.code_mods import CodeModEngine, resolve_code_change_request
 from oblivion.core import OblivionCore
 from oblivion.inference import LocalModel, ModelNotConfiguredError, InferenceInterruptedError
+from oblivion.hardware import detect_hardware, runtime_defaults, starter_quantization
 from oblivion.learning import MemoryLearner
 from oblivion.memory import ConversationMemory
 from oblivion.model_manager import ModelManager
@@ -377,6 +378,45 @@ class ModelLoadWorker(QObject):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class StarterModelWorker(QObject):
+    completed = Signal(str, str, int, int)
+    failed = Signal(str)
+    progress = Signal(int, object)
+
+    def __init__(self, manager: ModelManager):
+        super().__init__()
+        self.manager = manager
+        self.cancel_event = Event()
+
+    def run(self) -> None:
+        try:
+            profile = detect_hardware()
+            defaults = runtime_defaults(profile)
+            quant = starter_quantization(profile)
+            files = self.manager.discover("Qwen/Qwen3-4B-GGUF")
+            preferred = f"Qwen3-4B-{quant}.gguf"
+            model = next((item for item in files if item.filename.casefold() == preferred.casefold()), None)
+            if model is None and quant != "Q4_K_M":
+                model = next(
+                    (item for item in files if item.filename.casefold() == "qwen3-4b-q4_k_m.gguf"),
+                    None,
+                )
+            if model is None:
+                raise RuntimeError("The recommended Qwen3-4B starter quantization was not available.")
+            path = self.manager.download(
+                model,
+                progress=lambda done, total: self.progress.emit(done, total),
+                cancelled=self.cancel_event.is_set,
+            )
+            self.completed.emit(
+                str(path), profile.summary, defaults["threads"], defaults["context_size"]
+            )
+        except InterruptedError:
+            self.failed.emit("Starter-model download was cancelled. The partial download is resumable.")
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class SelfMaintenanceWorker(QObject):
     completed = Signal(object)
 
@@ -663,6 +703,8 @@ class ChatWindow(QMainWindow):
         self.memory = ConversationMemory(self.store)
         self.model = LocalModel()
         self.model_manager = ModelManager()
+        self.bootstrap_thread: QThread | None = None
+        self.bootstrap_worker: StarterModelWorker | None = None
         self.model_load_thread: QThread | None = None
         self.model_load_worker: ModelLoadWorker | None = None
         self._pending_model_switch: tuple[str, str] | None = None
@@ -716,12 +758,110 @@ class ChatWindow(QMainWindow):
         self.observation_timer.start()
         self.maintenance_timer.start()
         self._render_history()
-        if self.settings.model_path and Path(self.settings.model_path).is_file():
-            self._set_status(f"Model ready: {Path(self.settings.model_path).name}")
-        else:
-            self._set_status("Open Models to install or select a local GGUF model.")
+        self._initialise_startup_model()
         self._start_semantic_warmup()
         self._maybe_start_self_improvement()
+
+    def _initialise_startup_model(self) -> None:
+        """Detect hardware and ensure a usable local chat model is configured."""
+        try:
+            profile = detect_hardware()
+            defaults = runtime_defaults(profile)
+            self._set_status(f"Hardware detected: {profile.summary}")
+            configured = Path(self.settings.model_path).expanduser() if self.settings.model_path else None
+            if configured is not None and configured.is_file():
+                self._load_model_async(str(configured), self.settings.mmproj_path)
+                return
+
+            installed = self.model_manager.installed_models()
+            if installed:
+                selected = installed[0]
+                self.settings.model_path = str(selected)
+                self.settings.mmproj_path = (
+                    self.settings.mmproj_path
+                    if self.settings.mmproj_path and Path(self.settings.mmproj_path).is_file()
+                    else ""
+                )
+                self.settings.threads = defaults["threads"]
+                self.settings.context_size = defaults["context_size"]
+                self.settings.save()
+                self._set_status(
+                    f"No valid model was configured. Loading installed model {selected.name} "
+                    f"for detected hardware: {profile.summary}"
+                )
+                self._load_model_async(str(selected), self.settings.mmproj_path)
+                return
+
+            self.settings.threads = defaults["threads"]
+            self.settings.context_size = defaults["context_size"]
+            self.settings.save()
+            self._start_starter_model_download()
+        except Exception as exc:
+            self._set_status(
+                f"Hardware setup could not complete: {type(exc).__name__}: {exc}. "
+                "Use Models to select a local GGUF."
+            )
+
+    def _start_starter_model_download(self) -> None:
+        if self.bootstrap_thread is not None:
+            return
+        self.bootstrap_thread = QThread(self)
+        self.bootstrap_worker = StarterModelWorker(self.model_manager)
+        self.bootstrap_worker.moveToThread(self.bootstrap_thread)
+        self.bootstrap_thread.started.connect(self.bootstrap_worker.run)
+        self.bootstrap_worker.completed.connect(self._starter_model_ready)
+        self.bootstrap_worker.failed.connect(self._starter_model_failed)
+        self.bootstrap_worker.progress.connect(self._starter_model_progress)
+        self.bootstrap_worker.completed.connect(
+            self.bootstrap_thread.quit, Qt.ConnectionType.DirectConnection
+        )
+        self.bootstrap_worker.failed.connect(
+            self.bootstrap_thread.quit, Qt.ConnectionType.DirectConnection
+        )
+        self.bootstrap_worker.completed.connect(self.bootstrap_worker.deleteLater)
+        self.bootstrap_worker.failed.connect(self.bootstrap_worker.deleteLater)
+        self.bootstrap_thread.finished.connect(self.bootstrap_thread.deleteLater)
+        self.bootstrap_thread.finished.connect(self._starter_model_thread_finished)
+        self.send_button.setEnabled(False)
+        self._set_status(
+            "No local model is installed. Detecting hardware and downloading a compatible "
+            "Qwen3-4B starter model. This is a one-time setup."
+        )
+        self.bootstrap_thread.start()
+
+    def _starter_model_progress(self, done: int, total: object) -> None:
+        if isinstance(total, int) and total > 0:
+            self._set_status(
+                f"Downloading starter model: {done / (1024 ** 3):.2f} / "
+                f"{total / (1024 ** 3):.2f} GB"
+            )
+        else:
+            self._set_status(f"Downloading starter model: {done / (1024 ** 3):.2f} GB")
+
+    def _starter_model_ready(
+        self, path: str, hardware_summary: str, threads: int, context_size: int
+    ) -> None:
+        self.settings.model_path = path
+        self.settings.mmproj_path = ""
+        self.settings.threads = threads
+        self.settings.context_size = context_size
+        self.settings.save()
+        self._set_status(
+            f"Starter model downloaded for {hardware_summary}. Loading {Path(path).name}."
+        )
+        self._load_model_async(path, "")
+
+    def _starter_model_failed(self, error: str) -> None:
+        self._set_status(
+            "Automatic starter-model setup failed: " + error
+            + " Open Models to choose or retry a local GGUF download."
+        )
+
+    def _starter_model_thread_finished(self) -> None:
+        self.bootstrap_thread = None
+        self.bootstrap_worker = None
+        if not self.model.loaded:
+            self.send_button.setEnabled(True)
 
     def _run_autonomous_maintenance(self) -> None:
         """Repair high-confidence, previously isolated mod failures while idle."""
@@ -2437,8 +2577,11 @@ class ChatWindow(QMainWindow):
         # Background inference checks this flag between generated tokens. Stop
         # it before waiting for workers or touching the shared llama.cpp model.
         self.model.prioritize_foreground()
+        if self.bootstrap_worker is not None:
+            self.bootstrap_worker.cancel_event.set()
 
         workers = (
+            ("starter-model download", self.bootstrap_thread, 40000),
             ("model loading", self.model_load_thread, 120000),
             ("chat generation", self.thread, 30000),
             ("vision benchmark", self.benchmark_thread, 65000),
