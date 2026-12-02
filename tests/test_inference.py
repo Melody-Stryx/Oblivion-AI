@@ -424,3 +424,47 @@ def test_stream_reports_output_token_limit_truncation():
     ))
     assert "Partial answer" in result
     assert "output token limit was reached" in result
+
+
+def test_debug_visible_thinking_requests_reasoning_and_displays_reasoning_channel():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return iter([
+                {"choices": [{"delta": {"reasoning_content": "Let me compare the options."}}]},
+                {"choices": [{"delta": {"content": "The answer is 42."}}]},
+            ])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+
+    result = "".join(runtime.stream(
+        [{"role": "user", "content": "Hi"}],
+        show_thinking=True,
+    ))
+
+    assert fake.kwargs["reasoning_budget"] == 128
+    assert result == "Thinking:\\nLet me compare the options.\\n\\nThe answer is 42."
+
+
+def test_debug_visible_thinking_does_not_change_adaptive_budget_when_already_deep():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return iter([{"choices": [{"delta": {"content": "Answer"}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    list(runtime.stream(
+        [{"role": "user", "content": "Debug this traceback"}],
+        show_thinking=True,
+    ))
+    assert fake.kwargs["reasoning_budget"] == 384
