@@ -116,6 +116,17 @@ class OblivionCore:
                     ON core_memories(status, updated_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_core_memories_source
                     ON core_memories(source_conversation_id, source_message_id);
+                CREATE TABLE IF NOT EXISTS core_memory_observations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    memory_id TEXT NOT NULL,
+                    source_conversation_id TEXT NOT NULL,
+                    source_message_id INTEGER NOT NULL,
+                    evidence TEXT NOT NULL,
+                    observed_at TEXT NOT NULL,
+                    UNIQUE(memory_id, source_conversation_id, source_message_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_core_memory_observations_memory
+                    ON core_memory_observations(memory_id, observed_at DESC);
                 CREATE TABLE IF NOT EXISTS core_reflections (
                     id TEXT PRIMARY KEY,
                     outcome TEXT NOT NULL
@@ -141,6 +152,32 @@ class OblivionCore:
                     "ALTER TABLE core_memories ADD COLUMN "
                     "source_conversation_title TEXT NOT NULL DEFAULT ''"
                 )
+            for column, declaration in (
+                ("occurrence_count", "INTEGER NOT NULL DEFAULT 1"),
+                ("conversation_count", "INTEGER NOT NULL DEFAULT 1"),
+                ("first_observed_at", "TEXT NOT NULL DEFAULT ''"),
+                ("last_observed_at", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if column not in memory_columns:
+                    db.execute(
+                        f"ALTER TABLE core_memories ADD COLUMN {column} {declaration}"
+                    )
+            db.execute(
+                """
+                UPDATE core_memories
+                SET first_observed_at=CASE WHEN first_observed_at='' THEN created_at ELSE first_observed_at END,
+                    last_observed_at=CASE WHEN last_observed_at='' THEN updated_at ELSE last_observed_at END
+                """
+            )
+            db.execute(
+                """
+                INSERT OR IGNORE INTO core_memory_observations(
+                    memory_id,source_conversation_id,source_message_id,evidence,observed_at
+                )
+                SELECT id,source_conversation_id,source_message_id,evidence,source_created_at
+                FROM core_memories
+                """
+            )
             now = self._now()
             for key, value in _DEFAULT_STATE.items():
                 db.execute(
@@ -345,14 +382,51 @@ class OblivionCore:
         with self._connect() as db:
             duplicate = db.execute(
                 """
-                SELECT id FROM core_memories
+                SELECT id,confidence FROM core_memories
                 WHERE status='active' AND category=? AND lower(content)=lower(?)
                 LIMIT 1
                 """,
                 (category, content),
             ).fetchone()
             if duplicate:
-                return None
+                existing_id = str(duplicate[0])
+                inserted = db.execute(
+                    """
+                    INSERT OR IGNORE INTO core_memory_observations(
+                        memory_id,source_conversation_id,source_message_id,evidence,observed_at
+                    ) VALUES(?,?,?,?,?)
+                    """,
+                    (
+                        existing_id, source_conversation_id, int(source_message_id),
+                        evidence, source_created_at or now,
+                    ),
+                )
+                if inserted.rowcount == 0:
+                    return None
+                counts = db.execute(
+                    """
+                    SELECT COUNT(*),COUNT(DISTINCT source_conversation_id)
+                    FROM core_memory_observations WHERE memory_id=?
+                    """,
+                    (existing_id,),
+                ).fetchone()
+                old_confidence = float(duplicate[1])
+                reinforcement = min(0.08, max(0.0, confidence) * 0.08)
+                reinforced_confidence = min(0.99, old_confidence + reinforcement * (1.0 - old_confidence))
+                db.execute(
+                    """
+                    UPDATE core_memories
+                    SET occurrence_count=?,conversation_count=?,confidence=?,
+                        evidence=?,evidence_type=?,last_observed_at=?,updated_at=?
+                    WHERE id=?
+                    """,
+                    (
+                        int(counts[0]), int(counts[1]), reinforced_confidence,
+                        evidence, evidence_type if evidence_type == "explicit" else "inferred",
+                        source_created_at or now, now, existing_id,
+                    ),
+                )
+                return existing_id
             if supersedes:
                 valid_ids = [
                     item[0] for item in db.execute(
@@ -373,14 +447,24 @@ class OblivionCore:
                 INSERT INTO core_memories(
                     id,category,content,evidence,evidence_type,confidence,
                     source_conversation_id,source_conversation_title,
-                    source_message_id,source_created_at,status,created_at,updated_at
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,'active',?,?)
+                    source_message_id,source_created_at,status,created_at,updated_at,
+                    occurrence_count,conversation_count,first_observed_at,last_observed_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,'active',?,?,1,1,?,?)
                 """,
                 (
                     memory_id, category, content, evidence, evidence_type,
                     confidence, source_conversation_id, source_conversation_title,
                     int(source_message_id), source_created_at, now, now,
+                    source_created_at or now, source_created_at or now,
                 ),
+            )
+            db.execute(
+                """
+                INSERT OR IGNORE INTO core_memory_observations(
+                    memory_id,source_conversation_id,source_message_id,evidence,observed_at
+                ) VALUES(?,?,?,?,?)
+                """,
+                (memory_id, source_conversation_id, int(source_message_id), evidence, source_created_at or now),
             )
         return memory_id
 
@@ -438,7 +522,8 @@ class OblivionCore:
                 """
                 SELECT id,category,content,evidence,evidence_type,confidence,
                        source_conversation_id,source_conversation_title,
-                       source_message_id,source_created_at,status,created_at,updated_at
+                       source_message_id,source_created_at,status,created_at,updated_at,
+                       occurrence_count,conversation_count,first_observed_at,last_observed_at
                 FROM core_memories WHERE status='active'
                 ORDER BY updated_at DESC LIMIT ?
                 """,
@@ -448,6 +533,7 @@ class OblivionCore:
             "id", "category", "content", "evidence", "evidence_type", "confidence",
             "source_conversation_id", "source_conversation_title",
             "source_message_id", "source_created_at", "status", "created_at", "updated_at",
+            "occurrence_count", "conversation_count", "first_observed_at", "last_observed_at",
         )
         return [dict(zip(keys, row)) for row in rows]
 
@@ -464,10 +550,13 @@ class OblivionCore:
         ranked = []
         for item in memories:
             haystack = (item["category"] + " " + item["content"]).lower()
-            score = sum(1 for term in terms if term in haystack)
-            if score:
+            lexical_score = sum(1 for term in terms if term in haystack)
+            if lexical_score:
+                recurrence = min(1.0, math.log1p(item.get("occurrence_count", 1)) / math.log(6))
+                spread = min(1.0, math.log1p(item.get("conversation_count", 1)) / math.log(4))
+                score = lexical_score * (1.0 + 0.25 * recurrence + 0.25 * spread)
                 ranked.append((score, item))
-        ranked.sort(key=lambda pair: (pair[0], pair[1]["updated_at"]), reverse=True)
+        ranked.sort(key=lambda pair: (pair[0], pair[1]["confidence"], pair[1]["updated_at"]), reverse=True)
         if not ranked:
             return ""
         lines = []
