@@ -83,7 +83,8 @@ class MemoryLearner:
         memories = material["memories"]
         reflections = material["reflections"]
         insights = material.get("insights", [])
-        if len(memories) + len(reflections) < 2:
+        experiences = material.get("experiences", [])
+        if len(memories) + len(reflections) + len(experiences) < 2:
             core.finish_learning_consolidation()
             return 0
         prompt = (
@@ -97,9 +98,17 @@ class MemoryLearner:
             "clearly corrects the same fact. Repeated independent observations strengthen "
             "stable preferences and facts. Do not merge different concepts merely because "
             "they share words. Never invent evidence or IDs.\n\n"
+            "SCREEN EXPERIENCES: Accepted screen observations are time-bound evidence, "
+            "not proof of identity, intent, stable preference, or events beyond the screen. "
+            "Use them to connect active task context to existing knowledge or identify "
+            "recurring work/project patterns only when independently supported. Never "
+            "convert them directly into user memories. Rejected screen interpretations are "
+            "negative feedback: do not use them as positive supporting evidence, and do not "
+            "invent why the user rejected them.\n\n"
             "INSIGHTS: Identify meaningful patterns, relationships, contradictions and "
             "practical lessons. Each insight needs at least two independent supporting "
-            "records. Contradictions must cite at least two genuinely conflicting active "
+            "records. Evidence may include active memories, reflections, and accepted screen "
+            "experiences. Contradictions must cite at least two genuinely conflicting active "
             "memory IDs. Existing insight IDs may be confirmed or dismissed only when "
             "confidence is at least 0.70 and the evidence supports that decision.\n\n"
             "MEMORY UPDATES: Return a memory_updates item only when an existing memory is "
@@ -113,7 +122,7 @@ class MemoryLearner:
             "Unchanged memories need no action. Do not create a new memory from a pattern; "
             "store it as an insight instead.\n\n"
             "Return JSON only with: insights (array of {kind,summary,supporting_memory_ids,"
-            "supporting_reflection_ids,confidence}), memory_updates (array of "
+            "supporting_reflection_ids,supporting_experience_ids,confidence}), memory_updates (array of "
             "{action,target_memory_id,new_content,rationale,supporting_memory_ids,"
             "supporting_reflection_ids,confidence}), and insight_updates (array of "
             "{decision,insight_id,confidence}). Kinds: pattern, relationship, contradiction, "
@@ -160,6 +169,10 @@ class MemoryLearner:
             insight_updates = []
         valid_memory_ids = {item["id"] for item in memories}
         valid_reflection_ids = {item["id"] for item in reflections}
+        valid_experience_ids = {
+            item["id"] for item in experiences
+            if item.get("kind") == "screen_observation"
+        }
         valid_insight_ids = {
             item["id"] for item in insights if item.get("status") == "provisional"
         }
@@ -171,7 +184,9 @@ class MemoryLearner:
             summary = str(item.get("summary", "")).strip()
             raw_memories = item.get("supporting_memory_ids", [])
             raw_reflections = item.get("supporting_reflection_ids", [])
-            if not isinstance(raw_memories, list) or not isinstance(raw_reflections, list):
+            raw_experiences = item.get("supporting_experience_ids", [])
+            if (not isinstance(raw_memories, list) or not isinstance(raw_reflections, list)
+                    or not isinstance(raw_experiences, list)):
                 continue
             memory_ids = list(dict.fromkeys(
                 value for value in raw_memories
@@ -181,13 +196,18 @@ class MemoryLearner:
                 value for value in raw_reflections
                 if isinstance(value, str) and value in valid_reflection_ids
             ))
+            experience_ids = list(dict.fromkeys(
+                value for value in raw_experiences
+                if isinstance(value, str) and value in valid_experience_ids
+            ))
             try:
                 confidence = float(item.get("confidence", 0.0))
             except (TypeError, ValueError):
                 confidence = 0.0
             if core.save_learning_insight(
                 kind=kind, summary=summary, memory_ids=memory_ids,
-                reflection_ids=reflection_ids, confidence=confidence,
+                reflection_ids=reflection_ids, experience_ids=experience_ids,
+                confidence=confidence,
             ):
                 changed += 1
         safe_memory_updates = []
