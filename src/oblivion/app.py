@@ -1085,6 +1085,13 @@ class ChatWindow(QMainWindow):
                 "Use commas, colons, parentheses, or a standard hyphen instead. It is permitted inside "
                 "literal code and code examples only. The output pipeline enforces this rule.\n\n"
                 "THINKING AND HONESTY\n"
+                "For every actionable request, distinguish acknowledgement, attempt, completion, and verified "
+                "success. Starting a worker, entering a processing state, or generating a plan is not task "
+                "completion. Only report success when the requested operation actually ran and its result was "
+                "checked. If you cannot execute a task with the capabilities currently available, say so plainly "
+                "and explain the missing capability or blocker. If an operation fails, report the specific error "
+                "and what was or was not changed, then ask whether the user wants a retry using a different, "
+                "workable approach. Never silently abandon a submitted task or imply success without evidence.\\n"
                 "For complex tasks, identify the real problem, break it down, consider alternatives, test "
                 "assumptions, and check that conclusions follow from evidence. Verify facts when reliable sources "
                 "are available. Distinguish known facts, inference, uncertainty, and speculation. Never invent "
@@ -1185,8 +1192,27 @@ class ChatWindow(QMainWindow):
         self.transcript.setTextCursor(cursor)
         self.transcript.ensureCursorVisible()
 
+    def _append_generation_failure(self, reason: str) -> None:
+        message = (
+            "\\n\\nI couldn't complete that request. It failed before I could verify "
+            "a successful result.\\n\\n"
+            f"Reason: {reason[:1800]}\\n\\n"
+            "Would you like me to retry using a different approach?"
+        )
+        message_id = self._active_assistant_message_id
+        if message_id is not None:
+            try:
+                self.store.append_message_content(message_id, message)
+            except Exception as exc:
+                self._set_status(
+                    f"Task failed and its explanation could not be saved: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+        self._append_chunk(message)
+        self._set_status("Task failed. Waiting for your retry decision.")
+
     def _generation_failed(self, error: str) -> None:
-        self._set_status(f"Generation failed: {error}")
+        self._append_generation_failure(error)
 
     def _generation_finished(self) -> None:
         generation_conversation_id = self._active_generation_conversation_id
@@ -1194,7 +1220,9 @@ class ChatWindow(QMainWindow):
         if assistant_message_id is not None:
             saved = self.store.message_by_id(assistant_message_id)
             if saved is not None and not saved["content"]:
-                self.store.delete_empty_message(assistant_message_id)
+                self._append_generation_failure(
+                    "The model finished without producing a response."
+                )
         self._current_reply = ""
         self._stream_active = False
         self._active_assistant_message_id = None
