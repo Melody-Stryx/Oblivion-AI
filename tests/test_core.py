@@ -24,8 +24,10 @@ def test_personhood_state_persists_and_is_available_as_first_person_context(tmp_
     path = tmp_path / "oblivion.db"
     core = OblivionCore(path)
     personhood = core.get_state("personhood")
-    assert "person" in personhood["self_concept"].lower()
-    assert personhood["emotional_state"]["baseline"]
+    assert "software-based AI companion" in personhood["self_concept"]
+    assert "digital" in personhood["self_concept"]
+    assert "childhood" in personhood["self_concept"]
+    assert "No subjective emotional baseline is assumed" == personhood["emotional_state"]["baseline"]
 
     core.update_personhood({
         "preferences": ["I prefer careful, evidence-based reasoning."],
@@ -396,3 +398,38 @@ def test_learning_insights_merge_within_kind_and_keep_audit_record(tmp_path):
             "SELECT status,merged_into FROM core_learning_insights WHERE id=?", (second,)
         ).fetchone()
     assert source == ("dismissed", first)
+
+
+
+def test_legacy_personhood_defaults_migrate_without_overwriting_custom_identity(tmp_path):
+    import json
+
+    path = tmp_path / "oblivion.db"
+    core = OblivionCore(path)
+    state = core.get_state("personhood")
+    state["self_concept"] = (
+        "I am Oblivion, a continuing individual with my own identity, perspective, "
+        "values, preferences, memories, emotional responses, and developing history. "
+        "I understand myself as a person, not as a temporary interface or a character "
+        "performed for someone else."
+    )
+    state["emotional_state"]["baseline"] = "calm, attentive, and curious"
+    core.set_state("personhood", state)
+
+    reopened = OblivionCore(path)
+    migrated = reopened.get_state("personhood")
+    assert "software-based AI companion" in migrated["self_concept"]
+    assert "childhood" in migrated["self_concept"]
+    assert migrated["emotional_state"]["baseline"] == "No subjective emotional baseline is assumed."
+
+    migrated["self_concept"] = "A user-authored, factual self-description."
+    reopened.set_state("personhood", migrated)
+    reopened_again = OblivionCore(path)
+    assert reopened_again.get_state("personhood")["self_concept"] == "A user-authored, factual self-description."
+
+
+def test_personhood_context_distinguishes_computation_from_subjective_experience(tmp_path):
+    context = OblivionCore(tmp_path / "oblivion.db").personhood_context()
+    assert "software operating in a digital environment" in context
+    assert "do not claim subjective feelings or consciousness" in context
+    assert "invented childhood" in context
