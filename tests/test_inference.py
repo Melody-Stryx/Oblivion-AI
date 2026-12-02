@@ -256,3 +256,30 @@ def test_fast_path_uses_smaller_context_budget():
     )
     assert fitted[-1]["content"] == "latest question"
     assert sum(runtime._message_token_count(item) for item in fitted) <= 4096 - 384 - 128
+
+
+
+def test_token_count_cache_is_bounded_by_bytes_and_entry_count():
+    class FakeModel:
+        def tokenize(self, content, add_bos=False):
+            return content.decode("utf-8").split()
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+    for index in range(runtime._TOKEN_CACHE_MAX_ENTRIES + 20):
+        runtime._message_token_count({"content": f"unique prompt {index}"})
+    assert len(runtime._token_count_cache) <= runtime._TOKEN_CACHE_MAX_ENTRIES
+    assert runtime._token_count_cache_bytes <= runtime._TOKEN_CACHE_MAX_BYTES
+
+    large = "x" * (runtime._TOKEN_CACHE_MAX_ITEM_BYTES + 1)
+    runtime._message_token_count({"content": large})
+    assert large not in runtime._token_count_cache
+
+
+def test_close_releases_token_cache_accounting():
+    runtime = LocalModel()
+    runtime._token_count_cache["cached prompt"] = 4
+    runtime._token_count_cache_bytes = len("cached prompt")
+    runtime.close()
+    assert not runtime._token_count_cache
+    assert runtime._token_count_cache_bytes == 0
