@@ -268,7 +268,7 @@ def run_benchmark(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Benchmark installed local Ollama vision models.")
     parser.add_argument("--dataset", required=True, type=Path, help="JSONL file with labelled image cases.")
-    parser.add_argument("--models", nargs="*", help="Exact installed Ollama model tags. Defaults to all installed models.")
+    parser.add_argument("--models", nargs="*", help="Exact installed Ollama model tags. Defaults to installed vision-capable models.")
     parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT, help="Loopback Ollama endpoint only.")
     parser.add_argument("--timeout", type=float, default=240.0, help="Per-image request timeout in seconds.")
     parser.add_argument("--output", type=Path, default=Path("benchmark-results/vision-benchmark.json"))
