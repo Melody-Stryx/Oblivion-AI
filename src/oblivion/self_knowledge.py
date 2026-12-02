@@ -296,6 +296,8 @@ class CodeStudyEngine:
                 continue
             digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
             record = records.get(relative, {})
+            if not isinstance(record, dict):
+                record = {}
             if record.get("source_sha256") != digest:
                 return True
             if record.get("status") in {"parse_error", "study_failed"}:
@@ -318,6 +320,8 @@ class CodeStudyEngine:
             digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
             chunks = self._chunks(source)
             old = records.get(relative, {})
+            if not isinstance(old, dict):
+                old = {}
             same_version = old.get("source_sha256") == digest
             if same_version and old.get("status") in {"parse_error", "study_failed"}:
                 continue
