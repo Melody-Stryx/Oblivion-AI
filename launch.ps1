@@ -79,7 +79,15 @@ function Update-Oblivion {
             New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
 
             $PreserveLocal = $false
-            if (Test-Path -LiteralPath $OverridePath) {
+            if ($RelativePath -in @("launch.ps1", "Launch Oblivion.bat", "pyproject.toml")) {
+                # These files control installation itself. Always restore the
+                # trusted upstream copy, even if an older launcher protected
+                # a malformed local copy before first-install detection existed.
+                if (Test-Path -LiteralPath $OverridePath) {
+                    Remove-Item -LiteralPath $OverridePath -Force
+                }
+            }
+            elseif (Test-Path -LiteralPath $OverridePath) {
                 if ((Get-FileHash -LiteralPath $OverridePath -Algorithm SHA256).Hash -eq
                     (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash) {
                     Remove-Item -LiteralPath $OverridePath -Force
