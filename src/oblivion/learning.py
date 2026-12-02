@@ -170,9 +170,9 @@ class MemoryLearner:
             raise ValueError("Knowledge reconciliation returned invalid JSON.") from exc
         if not isinstance(payload, dict):
             raise ValueError("Knowledge reconciliation returned a non-object JSON value.")
-        items = payload.get("insights")
-        updates = payload.get("memory_updates")
-        insight_updates = payload.get("insight_updates")
+        items = payload.get("insights", [])
+        updates = payload.get("memory_updates", [])
+        insight_updates = payload.get("insight_updates", [])
         if not isinstance(items, list) or not isinstance(updates, list) or not isinstance(insight_updates, list):
             raise ValueError("Knowledge reconciliation returned an invalid array schema.")
         valid_memory_ids = {item["id"] for item in memories}
