@@ -287,7 +287,7 @@ class LocalModel:
                 conversation.append({"role": role, "content": content})
         normalized = []
         if system_parts:
-            normalized.append({"role": "system", "content": "\\n\\n".join(system_parts)})
+            normalized.append({"role": "system", "content": "\n\n".join(system_parts)})
         normalized.extend(conversation)
         return normalized
 
