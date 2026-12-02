@@ -105,6 +105,8 @@ def test_code_study_reads_source_and_persists_hash_bound_understanding(tmp_path)
         '        self.running = True\n',
         encoding="utf-8",
     )
+    # Simulate Windows text-file newlines even when the test runs on Linux.
+    source.write_bytes(source.read_bytes().replace(b"\\n", b"\\r\\n"))
     model = _StudyModel()
     engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
 
