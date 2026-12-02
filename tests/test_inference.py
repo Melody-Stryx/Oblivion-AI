@@ -338,23 +338,14 @@ def test_load_configures_native_multimodal_handler(tmp_path, monkeypatch):
         def close(self):
             pass
 
-    class FakeHandler:
-        def __init__(self, **kwargs):
-            captured["handler"] = kwargs
-
     package = types.ModuleType("llama_cpp")
     package.__path__ = []
     package.Llama = FakeLlama
-    multimodal = types.ModuleType("llama_cpp.llama_multimodal")
-    multimodal.GenericMTMDChatHandler = FakeHandler
     monkeypatch.setitem(sys.modules, "llama_cpp", package)
-    monkeypatch.setitem(sys.modules, "llama_cpp.llama_multimodal", multimodal)
 
     runtime = LocalModel()
     runtime.load(str(model_path), mmproj_path=str(projector_path))
 
     assert runtime.supports_vision
     assert captured["mmproj_path"] == str(projector_path)
-    assert captured["handler"] == {
-        "chat_format": None, "mmproj_path": str(projector_path), "verbose": True,
-    }
+    assert "chat_handler" not in captured
