@@ -117,14 +117,26 @@ def test_screen_evidence_changes_schedule_self_evaluation(tmp_path, monkeypatch)
     engine = SelfImprovementEngine(
         project_root=tmp_path, state_path=tmp_path / "review.json"
     )
+    from datetime import datetime, timedelta, timezone
+
+    recent = datetime.now(timezone.utc).isoformat()
     engine._save({
         "last_review_user_count": 0,
-        "last_self_evaluation_attempt_learning_count": 0,
+        "last_self_evaluation_attempt_at": recent,
+        "last_opinion_review_attempt_at": recent,
     })
     assert not engine.should_run(store, core=core)
 
     for index in range(6):
         core.add_observation(f"A reviewed Python project state {index}.", confidence=0.9)
+    assert not engine.should_run(store, core=core)
+
+    overdue = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+    engine._save({
+        "last_review_user_count": 0,
+        "last_self_evaluation_attempt_at": overdue,
+        "last_opinion_review_attempt_at": recent,
+    })
     assert engine.should_run(store, core=core)
 
 
@@ -271,11 +283,6 @@ def test_opinion_reflection_persists_only_source_grounded_independent_positions(
         details="The original foregrounded vocal phrasing while the cover changed the arrangement.",
         source="conversation_observation", confidence=0.9,
     )
-    for index in range(5):
-        core.record_experience(
-            kind="screen_observation", summary=f"A separate observed activity {index}.",
-            details="A distinct contextual observation.", source="test", confidence=0.8,
-        )
     observed = next(
         item for item in core.learning_experiences(limit=20)
         if item["summary"] == "A music discussion compared two arrangements."
