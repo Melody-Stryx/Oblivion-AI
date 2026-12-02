@@ -33,6 +33,26 @@ def test_dataset_load_and_label_matching(tmp_path, monkeypatch):
     assert result["samples"][0]["missing"] == []
 
 
+
+def test_run_model_honors_cancellation_before_warmup(tmp_path, monkeypatch):
+    from threading import Event
+
+    image = tmp_path / "sample.png"
+    image.write_bytes(b"x")
+    case = benchmark.BenchmarkCase(
+        image=image, prompt="Describe it", expected_contains=("window",), case_id="cancel",
+    )
+    cancelled = Event()
+    cancelled.set()
+    monkeypatch.setattr(
+        benchmark, "_ask_ollama",
+        lambda *args: pytest.fail("A cancelled benchmark must not call Ollama."),
+    )
+    with pytest.raises(InterruptedError, match="cancelled"):
+        benchmark.run_model("vision:test", [case], cancel_event=cancelled)
+
+
+
 def test_dataset_rejects_missing_image_and_bad_labels(tmp_path):
     dataset = tmp_path / "cases.jsonl"
     dataset.write_text(json.dumps({
