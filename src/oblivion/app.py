@@ -275,18 +275,30 @@ class MemoryWorker(QObject):
 
 class SemanticWarmupWorker(QObject):
     finished = Signal()
+    status = Signal(str)
 
-    def __init__(self, semantic_index):
+    def __init__(self, semantic_index, core):
         super().__init__()
         self.semantic_index = semantic_index
+        self.core = core
 
     def run(self) -> None:
         try:
             if self.semantic_index is not None:
                 self.semantic_index.warm_up()
-        except Exception:
-            # Semantic recall is optional; lexical memory remains available.
-            pass
+        except Exception as exc:
+            detail = f"{type(exc).__name__}: {exc}"[:1200]
+            try:
+                self.core.record_experience(
+                    kind="learning_failure",
+                    summary="Semantic memory warm-up failed; lexical retrieval remains available.",
+                    details=detail,
+                    source="semantic_memory_warmup",
+                    confidence=1.0,
+                )
+            except Exception as record_error:
+                detail += f" | Failure logging: {type(record_error).__name__}: {record_error}"
+            self.status.emit("Semantic memory warm-up failed; lexical recall remains available: " + detail)
         self.finished.emit()
 
 
@@ -421,9 +433,10 @@ class ChatWindow(QMainWindow):
         if self.memory.semantic is None or self.semantic_warmup_thread is not None:
             return
         self.semantic_warmup_thread = QThread()
-        self.semantic_warmup_worker = SemanticWarmupWorker(self.memory.semantic)
+        self.semantic_warmup_worker = SemanticWarmupWorker(self.memory.semantic, self.core)
         self.semantic_warmup_worker.moveToThread(self.semantic_warmup_thread)
         self.semantic_warmup_thread.started.connect(self.semantic_warmup_worker.run)
+        self.semantic_warmup_worker.status.connect(self._learning_status)
         self.semantic_warmup_worker.finished.connect(self.semantic_warmup_thread.quit)
         self.semantic_warmup_worker.finished.connect(self.semantic_warmup_worker.deleteLater)
         self.semantic_warmup_thread.finished.connect(self.semantic_warmup_thread.deleteLater)
