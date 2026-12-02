@@ -400,6 +400,32 @@ if (-not $PythonCommand) {
     }
 }
 
+# Validate the package manifest before pip sees it. This also repairs malformed
+# manifests left behind by older first-install updater behaviour.
+$ProjectFile = Join-Path $PSScriptRoot "pyproject.toml"
+& $PythonCommand @PythonArgs -c "import tomllib,sys; tomllib.load(open(sys.argv[1], 'rb'))" $ProjectFile 2>$null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "The project manifest is missing or malformed. Restoring the trusted GitHub copy..."
+    $RepairManifestPath = Join-Path $env:TEMP ("oblivion-pyproject-" + [guid]::NewGuid().ToString("N") + ".toml")
+    try {
+        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Melody-Stryx/Oblivion-AI/main/pyproject.toml" -OutFile $RepairManifestPath
+        & $PythonCommand @PythonArgs -c "import tomllib,sys; tomllib.load(open(sys.argv[1], 'rb'))" $RepairManifestPath 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            throw "The downloaded project manifest is not valid TOML."
+        }
+        Copy-Item -LiteralPath $RepairManifestPath -Destination $ProjectFile -Force
+        Remove-Item -LiteralPath (Join-Path $PSScriptRoot "mods\pyproject.toml") -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $PSScriptRoot ".oblivion-local-overrides\pyproject.toml") -Force -ErrorAction SilentlyContinue
+        Write-Host "Restored pyproject.toml successfully." -ForegroundColor Green
+    }
+    catch {
+        Stop-WithMessage ("Could not restore the project manifest: " + $_.Exception.Message)
+    }
+    finally {
+        Remove-Item -LiteralPath $RepairManifestPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $VenvPath = Join-Path $PSScriptRoot ".venv"
 $VenvPython = Join-Path $VenvPath "Scripts\python.exe"
 
