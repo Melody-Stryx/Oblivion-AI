@@ -1050,7 +1050,7 @@ class ChatWindow(QMainWindow):
             self._set_status("Message queued. Screen analysis will yield before chat starts.")
             return
         if re.search(r"\bbenchmark(?:ing)?\b", prompt, re.IGNORECASE) and not re.search(
-            r"\b(what is|define|explain)\b", prompt, re.IGNORECASE
+            r"\b(what is|define|explain|don't|do not|never|avoid)\b", prompt, re.IGNORECASE
         ):
             self._start_benchmark_request(prompt)
             return
@@ -1281,6 +1281,7 @@ class ChatWindow(QMainWindow):
         self.benchmark_thread.start()
 
     def _record_benchmark_failure(self, prompt: str, reason: str) -> None:
+        self.composer.clear()
         self.store.add_message(self.conversation_id, "user", prompt)
         self.store.add_message(self.conversation_id, "assistant", reason)
         self._render_history()
