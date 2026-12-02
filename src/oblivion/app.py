@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import QObject, QThread, Signal, Qt
+from PySide6.QtCore import QObject, QThread, Signal, Qt, QTimer
 from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
@@ -29,6 +31,9 @@ from oblivion.storage import ConversationStore
 from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
 from oblivion.text_policy import OutputSanitizer, sanitize_output
 from oblivion.mod_health import ModHealth
+from oblivion.capture import ScreenCapture
+from oblivion.providers import LocalVisionAnalyzer
+from oblivion.resource_manager import ResourceManager, ResourceSnapshot
 from oblivion.self_improvement import SelfImprovementEngine
 
 
@@ -276,6 +281,67 @@ class SelfImprovementWorker(QObject):
         self.completed.emit(result)
 
 
+class ObservationWorker(QObject):
+    completed = Signal(str, str, str, float)
+    failed = Signal(str)
+
+    PROMPT = (
+        "You are Oblivion's visual observation system. Describe only useful, clearly visible "
+        "context from this screenshot. Do not identify people, infer private traits, read or "
+        "repeat passwords, authentication codes, private messages, or sensitive personal data. "
+        "Do not infer causes, intent, app identity, or system state from appearance alone. "
+        "Separate direct visual evidence from uncertainty. Prefer changes, active tasks, visible "
+        "problems, and context that may help maintain continuity. If nothing meaningful changed, "
+        "return exactly [SKIP]. Return concise JSON only with keys summary, evidence, uncertainty, "
+        "and confidence. Confidence must be between 0 and 1. "
+        "Example: {\"summary\":\"A code editor is open with a Python test failure.\","
+        "\"evidence\":\"The visible terminal shows a failed assertion in test_learning.py.\","
+        "\"uncertainty\":\"The cause of the failure is not established.\",\"confidence\":0.92}"
+    )
+
+    def __init__(self, snapshot: ResourceSnapshot, analyzer: LocalVisionAnalyzer):
+        super().__init__()
+        self.snapshot, self.analyzer = snapshot, analyzer
+
+    def run(self) -> None:
+        try:
+            image = ScreenCapture(max_width=1024).jpeg()
+            raw = self.analyzer.analyse(image, self.PROMPT).strip()
+            if not raw or raw == "[SKIP]":
+                self.completed.emit("", "", "", 0.0)
+                return
+            start, end = raw.find("{"), raw.rfind("}")
+            if start >= 0 and end > start:
+                try:
+                    data = json.loads(raw[start:end + 1])
+                except (ValueError, TypeError):
+                    data = {}
+            else:
+                data = {}
+            summary = " ".join(str(data.get("summary", raw)).split())[:600]
+            if not summary or summary == "[SKIP]":
+                self.completed.emit("", "", "", 0.0)
+                return
+            evidence = " ".join(str(data.get("evidence", "")).split())[:1200]
+            uncertainty = " ".join(str(data.get("uncertainty", "")).split())[:800]
+            details = "\n".join(
+                line for line in (f"Visible evidence: {evidence}" if evidence else "",
+                                  f"Uncertainty: {uncertainty}" if uncertainty else "")
+                if line
+            )
+            try:
+                confidence = float(data.get("confidence", 0.5))
+            except (TypeError, ValueError):
+                confidence = 0.5
+            confidence = max(0.0, min(1.0, confidence))
+            self.completed.emit(
+                summary, details, self.snapshot.foreground_process + " | " +
+                self.snapshot.foreground_title, confidence,
+            )
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class ChatWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -304,7 +370,18 @@ class ChatWindow(QMainWindow):
         self._active_assistant_message_id: int | None = None
         self._active_generation_conversation_id: str | None = None
         self.conversation_id = self.store.get_or_create_continuous_conversation()
+        self.resource_manager = ResourceManager()
+        self.vision_analyzer = LocalVisionAnalyzer()
+        self.observation_thread: QThread | None = None
+        self.observation_worker: ObservationWorker | None = None
+        self._observation_retry_after = 0.0
+        self._observation_failures = 0
+        self._last_observation_summary = ""
+        self.observation_timer = QTimer(self)
+        self.observation_timer.setInterval(1000)
+        self.observation_timer.timeout.connect(self._observe_screen)
         self._build_ui()
+        self.observation_timer.start()
         self._render_history()
         if self.settings.model_path and Path(self.settings.model_path).is_file():
             self._set_status(f"Model ready: {Path(self.settings.model_path).name}")
@@ -341,7 +418,10 @@ class ChatWindow(QMainWindow):
         settings_button.clicked.connect(self._edit_settings)
         models_button = QPushButton("Models")
         models_button.clicked.connect(self._manage_models)
+        self.learning_button = QPushButton("Learning")
+        self.learning_button.clicked.connect(self._open_learning)
         toolbar.addWidget(self.status, 1)
+        toolbar.addWidget(self.learning_button)
         toolbar.addWidget(settings_button)
         toolbar.addWidget(models_button)
         panel_layout.addLayout(toolbar)
@@ -458,6 +538,134 @@ class ChatWindow(QMainWindow):
             self.settings.username = username.strip() or "You"
             self.settings.save()
             self._render_history()
+
+    def _observe_screen(self) -> None:
+        if (
+            self._closing or self.observation_thread is not None
+            or time.monotonic() < self._observation_retry_after
+        ):
+            return
+        try:
+            snapshot = self.resource_manager.snapshot()
+            decision = ResourceManager.decide(snapshot)
+            if decision.mode != "local":
+                return
+            self.observation_thread = QThread()
+            self.observation_worker = ObservationWorker(snapshot, self.vision_analyzer)
+            self.observation_worker.moveToThread(self.observation_thread)
+            self.observation_thread.started.connect(self.observation_worker.run)
+            self.observation_worker.completed.connect(self._observation_completed)
+            self.observation_worker.failed.connect(self._observation_failed)
+            self.observation_worker.completed.connect(self.observation_thread.quit)
+            self.observation_worker.failed.connect(self.observation_thread.quit)
+            self.observation_worker.completed.connect(self.observation_worker.deleteLater)
+            self.observation_worker.failed.connect(self.observation_worker.deleteLater)
+            self.observation_thread.finished.connect(self.observation_thread.deleteLater)
+            self.observation_thread.finished.connect(self._observation_thread_finished)
+            self.observation_thread.start()
+        except Exception as exc:
+            self._observation_failed(f"{type(exc).__name__}: {exc}")
+
+    def _observation_completed(
+        self, summary: str, details: str, foreground: str, confidence: float
+    ) -> None:
+        self._observation_failures = 0
+        self._observation_retry_after = 0.0
+        if not summary or summary == self._last_observation_summary:
+            return
+        self._last_observation_summary = summary
+        process, _, title = foreground.partition(" | ")
+        self.core.add_observation(
+            summary, details, process, title, confidence
+        )
+        self._refresh_learning_button()
+
+    def _observation_failed(self, message: str) -> None:
+        self._observation_failures += 1
+        delay = min(180.0, 15.0 * (2 ** min(self._observation_failures - 1, 3)))
+        self._observation_retry_after = time.monotonic() + delay
+        if self._observation_failures == 1:
+            self._set_status(f"Screen learning paused: {message}. Retrying in {int(delay)} seconds.")
+
+    def _observation_thread_finished(self) -> None:
+        self.observation_thread = None
+        self.observation_worker = None
+
+    def _refresh_learning_button(self) -> None:
+        count = len(self.core.pending_observations(limit=500))
+        self.learning_button.setText(f"Learning ({count})" if count else "Learning")
+
+    def _open_learning(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Learning review")
+        dialog.setMinimumSize(720, 480)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(
+            "These are Oblivion's interpretations of recent screen observations. "
+            "Agree to retain one as a reviewed experience, or disagree to reject it. "
+            "Screenshots themselves are never saved."
+        ))
+        items = QListWidget()
+        layout.addWidget(items, 1)
+        actions = QHBoxLayout()
+        agree_button = QPushButton("Agree")
+        disagree_button = QPushButton("Disagree")
+        close_button = QPushButton("Close")
+        actions.addWidget(agree_button)
+        actions.addWidget(disagree_button)
+        actions.addStretch(1)
+        actions.addWidget(close_button)
+        layout.addLayout(actions)
+
+        def refresh() -> None:
+            items.clear()
+            for observation in self.core.pending_observations(limit=500):
+                created = self._format_timestamp(observation["created_at"])
+                source = " | ".join(
+                    value for value in (
+                        observation["foreground_process"], observation["foreground_title"]
+                    ) if value
+                )
+                label = (
+                    f"[{created}] {observation['summary']}\n"
+                    f"{observation['details']}\n"
+                    f"Context: {source or 'Unknown'} | "
+                    f"Model confidence: {observation['confidence']:.0%}"
+                )
+                item = QListWidgetItem(label)
+                item.setData(Qt.ItemDataRole.UserRole, observation["id"])
+                items.addItem(item)
+
+        def review(agree: bool) -> None:
+            item = items.currentItem()
+            if item is None:
+                QMessageBox.information(dialog, "Select an observation", "Choose an observation first.")
+                return
+            observation_id = item.data(Qt.ItemDataRole.UserRole)
+            observation = next(
+                (entry for entry in self.core.pending_observations(limit=500)
+                 if entry["id"] == observation_id), None
+            )
+            if observation is None:
+                refresh()
+                return
+            if self.core.review_observation(observation_id, agree=agree) and agree:
+                self.core.record_experience(
+                    "screen_observation", observation["summary"],
+                    observation["details"],
+                    source=" | ".join(filter(None, (
+                        observation["foreground_process"], observation["foreground_title"]
+                    ))),
+                    confidence=min(0.99, observation["confidence"] + 0.25),
+                )
+            refresh()
+            self._refresh_learning_button()
+
+        agree_button.clicked.connect(lambda: review(True))
+        disagree_button.clicked.connect(lambda: review(False))
+        close_button.clicked.connect(dialog.accept)
+        refresh()
+        dialog.exec()
 
     def _manage_memories(self) -> None:
         dialog = QDialog(self)
@@ -896,6 +1104,10 @@ class ChatWindow(QMainWindow):
         if self.learning_thread is not None:
             self.learning_thread.quit()
             self.learning_thread.wait()
+        self.observation_timer.stop()
+        if self.observation_thread is not None:
+            self.observation_thread.quit()
+            self.observation_thread.wait(2000)
         if self.semantic_warmup_thread is not None:
             self.semantic_warmup_thread.quit()
             self.semantic_warmup_thread.wait()
