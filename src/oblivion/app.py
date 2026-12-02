@@ -564,6 +564,7 @@ class ChatWindow(QMainWindow):
         self._pending_chat_prompt: str | None = None
         self._last_observation_summary = ""
         self._pending_images: list[str] = []
+        self._edited_message_id: int | None = None
         self.observation_timer = QTimer(self)
         self.observation_timer.setInterval(1000)
         self.observation_timer.timeout.connect(self._observe_screen)
@@ -627,6 +628,8 @@ class ChatWindow(QMainWindow):
         panel_layout.addLayout(toolbar)
         self.transcript = QTextBrowser()
         self.transcript.setOpenExternalLinks(True)
+        self.transcript.setOpenLinks(False)
+        self.transcript.anchorClicked.connect(self._transcript_link_clicked)
         panel_layout.addWidget(self.transcript, 1)
         self.composer = MessageComposer()
         self.composer.send_requested.connect(self._send)
@@ -1218,6 +1221,65 @@ class ChatWindow(QMainWindow):
         except (TypeError, ValueError):
             return datetime.now().astimezone().strftime("%Y-%m-%d %I:%M:%S %p")
 
+    def _transcript_link_clicked(self, url) -> None:
+        match = re.fullmatch(r"oblivion://edit/(\\d+)", url.toString())
+        if match:
+            self._edit_user_message(int(match.group(1)))
+
+    def _edit_user_message(self, message_id: int) -> None:
+        if self.thread is not None or self.model_load_thread is not None or self._pending_model_switch is not None:
+            QMessageBox.information(self, "Message editing", "Wait for the current response or model switch to finish.")
+            return
+        message = self.store.message_by_id(message_id)
+        if message is None or message.get("conversation_id") != self.conversation_id or message.get("role") != "user":
+            return
+        attachments = self.store.attachments_for_message(message_id)
+        original = str(message.get("content", ""))
+        editable = re.sub(r"\\n\\n\\[Attached image\\(s\\): .*?\\]$", "", original, flags=re.DOTALL)
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Edit your message")
+        dialog.resize(620, 300)
+        layout = QVBoxLayout(dialog)
+        editor = QTextEdit()
+        editor.setPlainText(editable)
+        layout.addWidget(editor, 1)
+        if attachments:
+            layout.addWidget(QLabel("Attached images will be retained: " + ", ".join(item["filename"] for item in attachments)))
+        actions = QHBoxLayout()
+        cancel_button = QPushButton("Cancel")
+        save_button = QPushButton("Save and regenerate")
+        actions.addStretch(1)
+        actions.addWidget(cancel_button)
+        actions.addWidget(save_button)
+        layout.addLayout(actions)
+        cancel_button.clicked.connect(dialog.reject)
+        save_button.clicked.connect(dialog.accept)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        revised_text = editor.toPlainText().strip()
+        if not revised_text and not attachments:
+            QMessageBox.warning(self, "Empty message", "A message must contain text or an image.")
+            return
+        revised = revised_text
+        if attachments:
+            revised += "\\n\\n[Attached image(s): " + ", ".join(item["filename"] for item in attachments) + "]"
+        try:
+            removed_paths = self.store.edit_user_message_and_truncate(message_id, revised)
+        except Exception as exc:
+            QMessageBox.critical(self, "Edit failed", f"{type(exc).__name__}: {exc}")
+            return
+        for path in removed_paths:
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
+        self._edited_message_id = message_id
+        self._pending_images = [item["path"] for item in attachments if Path(item["path"]).is_file()]
+        self.composer.setPlainText(revised_text)
+        self._refresh_attachments_label()
+        self._render_history()
+        self._send()
+
     def _render_history(self) -> None:
         # Render each message independently so Qt cannot collapse message
         # boundaries. Markdown is converted to HTML per message, then placed
@@ -1241,9 +1303,13 @@ class ChatWindow(QMainWindow):
             body_match = re.search(r"<body[^>]*>(.*?)</body>", body_html, re.IGNORECASE | re.DOTALL)
             body = body_match.group(1) if body_match else html.escape(content)
             header = html.escape(header_text + ":")
+            edit_link = (
+                f' <a href="oblivion://edit/{int(message["id"])}">Edit</a>'
+                if message["role"] == "user" else ""
+            )
             blocks.append(
                 '<div style="margin-bottom: 0px;">'
-                f'<p style="margin: 0 0 4px 0;"><b>{header}</b></p>'
+                f'<p style="margin: 0 0 4px 0;"><b>{header}</b>{edit_link}</p>'
                 f'{body}'
                 '</div><br>'
             )
@@ -1470,9 +1536,14 @@ class ChatWindow(QMainWindow):
                 )
                 return
             visible_prompt = prompt
-            if image_paths:
-                visible_prompt += "\n\n[Attached image(s): " + ", ".join(Path(p).name for p in image_paths) + "]"
-            source_message_id = self.store.add_message(self.conversation_id, "user", visible_prompt)
+            if image_paths and "[Attached image(s):" not in visible_prompt:
+                visible_prompt += "\\n\\n[Attached image(s): " + ", ".join(Path(p).name for p in image_paths) + "]"
+            if self._edited_message_id is not None:
+                source_message_id = self._edited_message_id
+                self.store.replace_message_content(source_message_id, visible_prompt)
+                self._edited_message_id = None
+            else:
+                source_message_id = self.store.add_message(self.conversation_id, "user", visible_prompt)
             self._pending_images = []
             self._refresh_attachments_label()
             self.composer.clear()
