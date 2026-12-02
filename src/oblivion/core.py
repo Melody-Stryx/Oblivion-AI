@@ -872,7 +872,7 @@ class OblivionCore:
     def screen_observation_context(self, query: str, limit: int = 3) -> str:
         """Retrieve relevant accepted screen observations without treating them as facts."""
         import re
-        terms = {token.casefold() for token in re.findall(r"[\\w']{3,}", query)}
+        terms = {token.casefold() for token in re.findall(r"[\w']{3,}", query)}
         if not terms:
             return ""
         rows = self.learning_experiences(limit=200)
