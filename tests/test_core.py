@@ -353,3 +353,46 @@ def test_memory_merge_rejects_cross_category_records(tmp_path):
     )
     assert result["revised"] == 0
     assert {item["id"] for item in core.active_memories(limit=20)} == {project, song}
+
+
+def test_learning_insights_merge_within_kind_and_keep_audit_record(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    evidence_ids = []
+    for index in range(4):
+        evidence_ids.append(core.record_experience(
+            kind="screen_observation",
+            summary=f"Second Life project observation {index}",
+            details="The same Second Life viewer project was visible.",
+            source="test", confidence=0.9,
+        ))
+    first = core.save_learning_insight(
+        kind="pattern", summary="Second Life viewer development",
+        memory_ids=[], reflection_ids=[], experience_ids=evidence_ids[:2],
+        confidence=0.82,
+    )
+    second = core.save_learning_insight(
+        kind="pattern", summary="Ongoing work on the Second Life viewer",
+        memory_ids=[], reflection_ids=[], experience_ids=evidence_ids[2:],
+        confidence=0.85,
+    )
+    result = core.reconcile_learning(
+        memory_updates=[],
+        insight_updates=[{
+            "decision": "merge",
+            "insight_id": first,
+            "supporting_insight_ids": [first, second],
+            "summary": "Second Life: ongoing development of the custom viewer.",
+            "rationale": "Both insights describe the same continuing project.",
+            "confidence": 0.9,
+        }],
+    )
+    active = core.recent_learning_insights(limit=20)
+    assert result["merged_insights"] == 1
+    assert len(active) == 1
+    assert active[0]["id"] == first
+    assert len(active[0]["supporting_experience_ids"]) == 4
+    with core._connect() as db:
+        source = db.execute(
+            "SELECT status,merged_into FROM core_learning_insights WHERE id=?", (second,)
+        ).fetchone()
+    assert source == ("dismissed", first)
