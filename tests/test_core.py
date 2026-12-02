@@ -20,6 +20,15 @@ def test_core_identity_and_self_model_persist(tmp_path):
     assert "Human-reviewed baseline, observation, and evidence-backed evaluation of self-development experiments" not in capabilities
 
 
+def test_system_context_teaches_conversational_rationales_and_uncertainty(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    context = core.system_context()
+    assert "When asked why you think something" in context
+    assert "relevant evidence, context, assumptions" in context
+    assert "never invent a justification" in context
+    assert "say what is missing and investigate" in context
+
+
 def test_personhood_state_persists_and_is_available_as_first_person_context(tmp_path):
     path = tmp_path / "oblivion.db"
     core = OblivionCore(path)
