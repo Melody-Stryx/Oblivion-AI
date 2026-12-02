@@ -1135,7 +1135,7 @@ class ChatWindow(QMainWindow):
         self.observation_timer.stop()
         if self.observation_thread is not None:
             self.observation_thread.quit()
-            self.observation_thread.wait(2000)
+            self.observation_thread.wait(16000)
         if self.semantic_warmup_thread is not None:
             self.semantic_warmup_thread.quit()
             self.semantic_warmup_thread.wait()
