@@ -895,8 +895,9 @@ class ChatWindow(QMainWindow):
         dialog.setMinimumSize(820, 700)
         layout = QVBoxLayout(dialog)
         layout.addWidget(QLabel(
-            "Review new screen interpretations at the top. Confirmed knowledge and retained "
-            "learning appear below. Rejected interpretations are excluded from learned knowledge."
+            "Review new screen interpretations at the top. Consolidated learning appears "
+            "below, grouped by category. Personal memories are available separately from the "
+            "Memories button. Rejected interpretations are excluded from learned knowledge."
         ))
         pause_box = QCheckBox("Pause screen observation")
         pause_box.setChecked(not self.observation_timer.isActive())
