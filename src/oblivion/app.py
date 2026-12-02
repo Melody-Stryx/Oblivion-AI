@@ -132,6 +132,30 @@ class GenerationWorker(QObject):
                 for item in self.messages
             ]
             code_request = resolve_code_change_request(code_messages)
+            from oblivion.research import ResearchEngine, research_request
+            research_query = research_request(latest_user)
+            if research_query and not code_request:
+                try:
+                    result = ResearchEngine().run(research_query, self.model)
+                    source_lines = "\\n".join(
+                        f"[{item['id']}] {item['title']}\\n{item['url']}"
+                        for item in result["sources"]
+                    )
+                    reply = (
+                        result["answer"].rstrip()
+                        + "\\n\\nSources consulted:\\n" + source_lines
+                        + "\\n\\nSaved to my local research library."
+                    )
+                    self.store.append_message_content(self.assistant_message_id, reply)
+                    self.chunk.emit(reply)
+                except Exception as exc:
+                    reply = (
+                        "I couldn't complete the research reliably. "
+                        f"{type(exc).__name__}: {exc}"
+                    )
+                    self.store.append_message_content(self.assistant_message_id, reply)
+                    self.chunk.emit(reply)
+                return
             pending_mod_failures = ModHealth().pending_failures()
             repair_followup = bool(
                 pending_mod_failures
