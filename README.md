@@ -132,7 +132,7 @@ Run from the project environment:
 python -m oblivion.benchmark --dataset path\\to\\benchmark.jsonl
 ```
 
-By default, every model currently installed in Ollama is tested. To compare a chosen set, pass exact installed model tags:
+Set `OBLIVION_OLLAMA_MODEL` to benchmark the configured vision model, or pass exact installed vision model tags to compare a chosen set:
 
 ```powershell
 python -m oblivion.benchmark --dataset path\\to\\benchmark.jsonl --models qwen2.5vl:7b qwen3-vl:4b
