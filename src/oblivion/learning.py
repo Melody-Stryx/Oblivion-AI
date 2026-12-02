@@ -75,9 +75,13 @@ def _parse_reflection(raw: str) -> dict[str, Any] | None:
 class MemoryLearner:
     """Extract durable user knowledge and reconcile accumulated evidence."""
 
-    def consolidate_if_due(self, *, model: Any, core: Any) -> int:
+    def consolidate_if_due(
+        self, *, model: Any, core: Any, minimum_new_observations: int = 6
+    ) -> int:
         """Reconcile accumulated knowledge using an explicit 70% evidence threshold."""
-        if not core.learning_consolidation_due():
+        if not core.learning_consolidation_due(
+            minimum_new_observations=minimum_new_observations
+        ):
             return 0
         material = core.learning_material(memory_limit=150, reflection_limit=60)
         memories = material["memories"]
