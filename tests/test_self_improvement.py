@@ -218,3 +218,43 @@ def test_self_review_can_validate_exact_experience_evidence(tmp_path):
         }],
     }
     assert engine._validate(candidate, [], [], [], experiences=[experience])["status"] == "candidate"
+
+
+def test_interrupted_self_evaluation_remains_pending(tmp_path):
+    import pytest
+    from oblivion.inference import InferenceInterruptedError
+    from oblivion.mod_health import ModHealth
+
+    core = OblivionCore(tmp_path / "oblivion.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+
+    class Architecture:
+        def context(self):
+            return "Architecture."
+
+    class Study:
+        def _load(self):
+            return {"modules": {}}
+
+        def context(self, limit=24):
+            return "Code notes."
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            raise InferenceInterruptedError()
+
+    with pytest.raises(InferenceInterruptedError):
+        engine._self_evaluate(
+            model=Model(), core=core, architecture=Architecture(),
+            study_engine=Study(),
+            files=[{
+                "path": "src/oblivion/core.py",
+                "summary": "Core persistence.",
+                "symbols": ["system_context"],
+            }],
+            code_study={"status": "up_to_date"},
+        )
+    assert engine._state()["last_self_evaluation_attempt_learning_count"] == -1
+    assert engine.should_run(ConversationStore(tmp_path / "oblivion.db"), core=core)
