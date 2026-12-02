@@ -207,6 +207,7 @@ class GenerationWorker(QObject):
 
 class MemoryWorker(QObject):
     finished = Signal()
+    status = Signal(str)
 
     def __init__(self, model: LocalModel, core: OblivionCore, store: ConversationStore,
                  conversation_id: str, message_id: int, user_text: str,
@@ -218,33 +219,57 @@ class MemoryWorker(QObject):
 
     def run(self) -> None:
         learner = MemoryLearner()
-        try:
-            learner.reflect_on_previous_exchange(
-                model=self.model, core=self.core, store=self.store,
-                conversation_id=self.conversation_id,
-                message_id=self.message_id, user_text=self.user_text,
-            )
-        except Exception:
-            pass
-        try:
-            learner.learn_from_message(
-                model=self.model, core=self.core, store=self.store,
-                conversation_id=self.conversation_id,
-                message_id=self.message_id, user_text=self.user_text,
-            )
-        except Exception:
-            pass
-        try:
-            learner.consolidate_if_due(model=self.model, core=self.core)
-        except Exception:
-            pass
+        outcomes: dict[str, object] = {}
+        failures: list[str] = []
+
+        def execute(name: str, operation) -> None:
+            try:
+                outcomes[name] = operation()
+            except Exception as exc:
+                detail = f"{name}: {type(exc).__name__}: {exc}"[:1200]
+                failures.append(detail)
+                try:
+                    self.core.record_experience(
+                        kind="learning_failure",
+                        summary=f"Learning step failed: {name}",
+                        details=detail,
+                        source=f"memory_worker:{self.conversation_id}:{self.message_id}",
+                        confidence=1.0,
+                    )
+                except Exception as record_error:
+                    failures.append(
+                        f"failure logging: {type(record_error).__name__}: {record_error}"[:500]
+                    )
+
+        execute("response_reflection", lambda: learner.reflect_on_previous_exchange(
+            model=self.model, core=self.core, store=self.store,
+            conversation_id=self.conversation_id,
+            message_id=self.message_id, user_text=self.user_text,
+        ))
+        execute("memory_extraction", lambda: learner.learn_from_message(
+            model=self.model, core=self.core, store=self.store,
+            conversation_id=self.conversation_id,
+            message_id=self.message_id, user_text=self.user_text,
+        ))
+        execute("knowledge_reconciliation", lambda: learner.consolidate_if_due(
+            model=self.model, core=self.core
+        ))
         # Historical embeddings are maintained incrementally after the reply,
         # never synchronously in the user's send path.
         if self.semantic_index is not None:
-            try:
-                self.semantic_index.index_missing_batch()
-            except Exception:
-                pass
+            execute("semantic_indexing", self.semantic_index.index_missing_batch)
+
+        if failures:
+            self.status.emit(
+                "Learning needs attention: " + " | ".join(failures[:3])
+            )
+        else:
+            self.status.emit(
+                "Learning complete: "
+                f"{int(outcomes.get('memory_extraction') or 0)} memories extracted; "
+                f"{'feedback reflected' if outcomes.get('response_reflection') else 'no explicit feedback'}; "
+                f"{int(outcomes.get('knowledge_reconciliation') or 0)} knowledge updates."
+            )
         self.finished.emit()
 
 
@@ -1031,6 +1056,9 @@ class ChatWindow(QMainWindow):
             learned_context = self.core.memory_context(prompt)
             if learned_context:
                 messages.append({"role": "system", "content": learned_context})
+            screen_context = self.core.screen_observation_context(prompt)
+            if screen_context:
+                messages.append({"role": "system", "content": screen_context})
             messages.extend(self.store.messages(self.conversation_id))
             assistant_message_id = self.store.add_message(self.conversation_id, "assistant", "")
             self._active_assistant_message_id = assistant_message_id
@@ -1110,11 +1138,16 @@ class ChatWindow(QMainWindow):
                     )
                     self.learning_worker.moveToThread(self.learning_thread)
                     self.learning_thread.started.connect(self.learning_worker.run)
+                    self.learning_worker.status.connect(self._learning_status)
                     self.learning_worker.finished.connect(self.learning_thread.quit)
                     self.learning_worker.finished.connect(self.learning_worker.deleteLater)
                     self.learning_thread.finished.connect(self.learning_thread.deleteLater)
                     self.learning_thread.finished.connect(self._memory_processing_finished)
                     self.learning_thread.start()
+    def _learning_status(self, message: str) -> None:
+        if not self._closing:
+            self._set_status(message[:700])
+
     def _memory_processing_finished(self) -> None:
         self.learning_thread = None
         self.learning_worker = None
