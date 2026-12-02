@@ -44,20 +44,35 @@ def test_starts_ollama_when_local_api_is_unavailable(monkeypatch):
     assert started[0][0][0] == ["ollama", "serve"]
 
 
-def test_reports_missing_ollama_installation_without_crashing(monkeypatch):
+def test_downloads_missing_vision_model_automatically(monkeypatch):
     analyzer = LocalVisionAnalyzer(VisionConfig("http://127.0.0.1:11434", "qwen2.5vl:7b"))
+    calls = []
+
+    monkeypatch.setattr(analyzer, "_ollama_executable", lambda: "ollama")
     monkeypatch.setattr(
-        "oblivion.providers.requests.get",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(requests.ConnectionError("refused")),
+        "oblivion.providers.subprocess.run",
+        lambda args, **kwargs: calls.append(args)
+        or __import__("subprocess").CompletedProcess(args, 0, stdout="success", stderr=""),
     )
-    monkeypatch.setattr(analyzer, "_ollama_executable", lambda: None)
+    monkeypatch.setattr(
+        analyzer, "_ensure_service",
+        lambda: {"models": [{"name": "qwen2.5vl:7b"}]},
+    )
 
-    with pytest.raises(VisionServiceUnavailable, match="Ollama is not running"):
-        analyzer._ensure_service()
+    analyzer._ensure_model({"models": []})
+
+    assert calls == [["ollama", "pull", "qwen2.5vl:7b"]]
 
 
-def test_reports_configured_model_missing_from_local_ollama():
-    analyzer = LocalVisionAnalyzer(VisionConfig("http://127.0.0.1:11434", "missing:latest"))
+def test_model_pull_failure_is_reported_for_retry(monkeypatch):
+    analyzer = LocalVisionAnalyzer(VisionConfig("http://127.0.0.1:11434", "qwen2.5vl:7b"))
+    monkeypatch.setattr(analyzer, "_ollama_executable", lambda: "ollama")
+    monkeypatch.setattr(
+        "oblivion.providers.subprocess.run",
+        lambda args, **kwargs: __import__("subprocess").CompletedProcess(
+            args, 1, stdout="", stderr="registry unavailable"
+        ),
+    )
 
-    with pytest.raises(RuntimeError, match="ollama pull missing:latest"):
+    with pytest.raises(VisionServiceUnavailable, match="registry unavailable"):
         analyzer._ensure_model({"models": []})
