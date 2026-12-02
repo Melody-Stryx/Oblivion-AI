@@ -277,10 +277,10 @@ def test_opinion_reflection_persists_only_source_grounded_independent_positions(
             details="A distinct contextual observation.", source="test", confidence=0.8,
         )
     observed = next(
-        item for item in core.recent_experiences(limit=20)
+        item for item in core.learning_experiences(limit=20)
         if item["summary"] == "A music discussion compared two arrangements."
     )
-    source_id = f"experience:screen_observation:{observed['created_at']}"
+    source_id = f"experience:{observed['id']}"
 
     class Model:
         calls = 0
