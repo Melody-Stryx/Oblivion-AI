@@ -1740,11 +1740,19 @@ class ChatWindow(QMainWindow):
             else self.settings.mmproj_path
         )
         if selected_projector and not Path(selected_projector).is_file():
-            QMessageBox.warning(
-                self, "Image projector not found",
-                f"The configured multimodal projector does not exist:\n{selected_projector}",
+            # A stale optional projector must not prevent a valid text model
+            # from loading. Treat the missing file as evidence that this
+            # pairing is unavailable, clear the stale setting, and continue
+            # in text-only mode. Model capability discovery is handled
+            # separately from this user-configured optional attachment.
+            missing_projector = selected_projector
+            selected_projector = ""
+            self.settings.mmproj_path = ""
+            self.settings.save()
+            self._set_status(
+                f"Optional vision projector is missing ({Path(missing_projector).name}); "
+                "continuing with the selected model in text-only mode."
             )
-            return
         if self._model_workers_active():
             self._pending_model_switch = (str(model_path), selected_projector)
             self.send_button.setEnabled(False)
