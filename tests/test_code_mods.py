@@ -197,10 +197,10 @@ def test_editor_repairs_a_failed_implementation_before_staging(tmp_path, monkeyp
     ])
     monkeypatch.setattr(engine, "_validate_and_test", lambda changes: next(validation_results))
     corrected = (
-        '"""Desktop UI."""\\n'
-        "class ChatWindow:\\n"
-        "    def send(self):\\n"
-        "        return 'corrected'\\n"
+        '"""Desktop UI."""\n'
+        "class ChatWindow:\n"
+        "    def send(self):\n"
+        "        return 'corrected'\n"
     )
     model = FakeModel([
         json.dumps({"files": [{
@@ -208,8 +208,8 @@ def test_editor_repairs_a_failed_implementation_before_staging(tmp_path, monkeyp
             "focus": ["ChatWindow.send"], "reason": "implement request",
         }]}),
         json.dumps({"edits": [{
-            "old": "    def send(self):\\n        return 'original'\\n",
-            "new": "    def send(self):\\n        return 'incorrect'\\n",
+            "old": "    def send(self):\n        return 'original'\n",
+            "new": "    def send(self):\n        return 'incorrect'\n",
         }]}),
         json.dumps({
             "understood": True,
@@ -242,8 +242,8 @@ def test_editor_does_not_guess_when_failed_change_is_not_understood(tmp_path, mo
             "focus": ["ChatWindow.send"], "reason": "implement request",
         }]}),
         json.dumps({"edits": [{
-            "old": "    def send(self):\\n        return 'original'\\n",
-            "new": "    def send(self):\\n        return 'changed'\\n",
+            "old": "    def send(self):\n        return 'original'\n",
+            "new": "    def send(self):\n        return 'changed'\n",
         }]}),
         json.dumps({"understood": False, "diagnosis": "The failure cause is unclear.", "files": []}),
     ])
