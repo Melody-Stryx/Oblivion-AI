@@ -86,9 +86,11 @@ relevant accepted screen evidence instead of dumping the entire experience log.
 
 The learning worker records failures instead of silently swallowing them.
 Failures are retained in the core experience history and surfaced in the
-application status. Malformed model output is reported as a learning failure;
-it does not block chat. Semantic retrieval can fall back to lexical retrieval,
-and failures during semantic warm-up or indexing are recorded.
+application status. If foreground chat interrupts background learning, the
+same message is re-queued and retried after chat yields; completed steps are
+idempotent. Malformed model output is reported as a learning failure; it does
+not block chat. Semantic retrieval can fall back to lexical retrieval, and
+failures during semantic warm-up or indexing are recorded.
 
 ### Autonomous self-evaluation
 
