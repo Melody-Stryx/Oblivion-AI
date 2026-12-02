@@ -41,9 +41,11 @@ def test_qwen3_reasoning_mode_is_not_disabled_and_private_tokens_are_filtered():
     class FakeModel:
         def __init__(self):
             self.messages = None
+            self.kwargs = None
 
         def create_chat_completion(self, *, messages, **kwargs):
             self.messages = messages
+            self.kwargs = kwargs
             return iter([
                 {"choices": [{"delta": {"content": "<think>private reasoning</think>Answer"}}]}
             ])
@@ -57,6 +59,7 @@ def test_qwen3_reasoning_mode_is_not_disabled_and_private_tokens_are_filtered():
 
     assert fake.messages[-1]["content"] == "Solve this"
     assert "/no_think" not in fake.messages[-1]["content"]
+    assert fake.kwargs["reasoning_budget"] == 256
     assert result == "Answer"
 
 
