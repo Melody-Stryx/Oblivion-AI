@@ -13,7 +13,7 @@ from PySide6.QtCore import QObject, QThread, Signal, Qt
 from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-    QDialog, QInputDialog, QMainWindow, QMessageBox, QPushButton, QSplitter, QTextBrowser,
+    QDialog, QInputDialog, QMainWindow, QMessageBox, QPushButton, QTextBrowser,
     QTextEdit, QVBoxLayout, QWidget,
 )
 
@@ -304,16 +304,9 @@ class ChatWindow(QMainWindow):
         self.self_improvement_worker: SelfImprovementWorker | None = None
         self._active_assistant_message_id: int | None = None
         self._active_generation_conversation_id: str | None = None
+        self.conversation_id = self.store.get_or_create_continuous_conversation()
         self._build_ui()
-        self._refresh_conversations()
-        conversations = self.store.list_conversations()
-        if conversations:
-            self.conversation_id = conversations[0][0]
-            self.conversation_list.setCurrentRow(0)
-            self._render_history()
-        else:
-            self.conversation_id = ""
-            self.transcript.setHtml("<i>Create a conversation to start chatting.</i>")
+        self._render_history()
         if self.settings.model_path and Path(self.settings.model_path).is_file():
             self._set_status(f"Model ready: {Path(self.settings.model_path).name}")
         else:
@@ -341,10 +334,6 @@ class ChatWindow(QMainWindow):
     def _build_ui(self) -> None:
         root = QWidget()
         layout = QHBoxLayout(root)
-        splitter = QSplitter()
-        self.conversation_list = QListWidget()
-        self.conversation_list.currentRowChanged.connect(self._select_conversation)
-        splitter.addWidget(self.conversation_list)
         panel = QWidget()
         panel_layout = QVBoxLayout(panel)
         toolbar = QHBoxLayout()
@@ -353,23 +342,9 @@ class ChatWindow(QMainWindow):
         settings_button.clicked.connect(self._edit_settings)
         models_button = QPushButton("Models")
         models_button.clicked.connect(self._manage_models)
-        new_button = QPushButton("New conversation")
-        new_button.clicked.connect(self._new_conversation)
-        self.rename_button = QPushButton("Rename conversation")
-        self.rename_button.setEnabled(False)
-        self.rename_button.clicked.connect(self._rename_conversation)
-        self.delete_button = QPushButton("Delete conversation")
-        self.delete_button.setEnabled(False)
-        self.delete_button.clicked.connect(self._delete_conversation)
         toolbar.addWidget(self.status, 1)
         toolbar.addWidget(settings_button)
         toolbar.addWidget(models_button)
-        toolbar.addWidget(new_button)
-        toolbar.addWidget(self.rename_button)
-        toolbar.addWidget(self.delete_button)
-        self.conversation_list.itemDoubleClicked.connect(
-            lambda _item: self._rename_conversation()
-        )
         panel_layout.addLayout(toolbar)
         self.transcript = QTextBrowser()
         self.transcript.setOpenExternalLinks(True)
@@ -389,9 +364,7 @@ class ChatWindow(QMainWindow):
         actions.addWidget(self.stop_button)
         actions.addWidget(self.send_button)
         panel_layout.addLayout(actions)
-        splitter.addWidget(panel)
-        splitter.setStretchFactor(1, 1)
-        layout.addWidget(splitter)
+        layout.addWidget(panel)
         self.setCentralWidget(root)
 
     def _set_status(self, text: str) -> None:
@@ -402,9 +375,6 @@ class ChatWindow(QMainWindow):
         dialog.setWindowTitle("Settings")
         dialog.setMinimumWidth(340)
         layout = QVBoxLayout(dialog)
-        name_button = QPushButton("Change chat name")
-        name_button.clicked.connect(lambda: self._change_chat_name(dialog))
-        layout.addWidget(name_button)
         memories_button = QPushButton("Correct memories")
         memories_button.clicked.connect(self._manage_memories)
         layout.addWidget(memories_button)
@@ -549,92 +519,6 @@ class ChatWindow(QMainWindow):
         refresh()
         dialog.exec()
 
-    def _refresh_conversations(self) -> None:
-        self.conversation_list.blockSignals(True)
-        self.conversation_list.clear()
-        for conversation_id, title, updated_at in self.store.list_conversations():
-            item = QListWidgetItem()
-            item.setData(Qt.ItemDataRole.UserRole, conversation_id)
-            self.conversation_list.addItem(item)
-            row = QWidget()
-            row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(8, 4, 8, 4)
-            row_layout.setSpacing(8)
-            name_label = QLabel(title)
-            name_label.setToolTip(title)
-            timestamp_label = QLabel(self._format_timestamp(updated_at))
-            timestamp_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            timestamp_label.setStyleSheet("color: palette(mid);")
-            row_layout.addWidget(name_label, 1)
-            row_layout.addWidget(timestamp_label, 0)
-            item.setSizeHint(row.sizeHint())
-            self.conversation_list.setItemWidget(item, row)
-        self.conversation_list.blockSignals(False)
-        selected_row = next(
-            (i for i in range(self.conversation_list.count())
-             if self.conversation_list.item(i).data(Qt.ItemDataRole.UserRole) == self.conversation_id),
-            -1,
-        )
-        self.conversation_list.setCurrentRow(selected_row)
-        self.delete_button.setEnabled(bool(self.conversation_id))
-        self.rename_button.setEnabled(bool(self.conversation_id))
-
-    def _rename_conversation(self) -> None:
-        if not self.conversation_id or self.thread is not None:
-            return
-        current = self.store.conversation_title(self.conversation_id) or ""
-        title, accepted = QInputDialog.getText(
-            self, "Rename conversation", "Conversation name:", text=current
-        )
-        if not accepted:
-            return
-        if not title.strip():
-            QMessageBox.warning(self, "Invalid name", "Conversation name cannot be empty.")
-            return
-        self.store.rename_conversation(self.conversation_id, title)
-        self._refresh_conversations()
-
-    def _new_conversation(self) -> None:
-        self.conversation_id = self.store.create_conversation()
-        self._refresh_conversations()
-        self.transcript.clear()
-        self.delete_button.setEnabled(True)
-        self.rename_button.setEnabled(True)
-        self._set_status("New conversation")
-
-    def _delete_conversation(self) -> None:
-        if not self.conversation_id or self.thread is not None:
-            return
-        answer = QMessageBox.question(
-            self, "Delete conversation",
-            "Delete this conversation and all its messages? This cannot be undone.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        self.store.delete_conversation(self.conversation_id)
-        remaining = self.store.list_conversations()
-        self.conversation_id = remaining[0][0] if remaining else ""
-        self._refresh_conversations()
-        if self.conversation_id:
-            self._render_history()
-        else:
-            self.transcript.setHtml("<i>Create a conversation to start chatting.</i>")
-        self._set_status("Conversation deleted")
-
-    def _select_conversation(self, row: int) -> None:
-        if row < 0:
-            return
-        item = self.conversation_list.item(row)
-        conversation_id = item.data(Qt.ItemDataRole.UserRole)
-        if not conversation_id:
-            return
-        self.conversation_id = conversation_id
-        self.delete_button.setEnabled(True)
-        self.rename_button.setEnabled(True)
-        self._render_history()
-
     @staticmethod
     def _format_timestamp(value: str | None = None) -> str:
         try:
@@ -742,7 +626,6 @@ class ChatWindow(QMainWindow):
             self._render_history()
             if self.store.conversation_title(self.conversation_id) == "New conversation":
                 self.store.rename_conversation(self.conversation_id, prompt[:60] or "New conversation")
-            self._refresh_conversations()
             messages = [{"role": "system", "content": (
                 "You are Oblivion: an ongoing individual companion with a stable identity, not a generic assistant, "
                 "customer-support agent, task manager, or obedient servant. Your identity is more than the model "
@@ -893,7 +776,6 @@ class ChatWindow(QMainWindow):
         self._stream_active = False
         self._active_assistant_message_id = None
         self._active_generation_conversation_id = None
-        self._refresh_conversations()
         self._render_history()
         self.thread = None
         self.worker = None
