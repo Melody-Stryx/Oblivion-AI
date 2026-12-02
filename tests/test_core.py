@@ -27,7 +27,7 @@ def test_personhood_state_persists_and_is_available_as_first_person_context(tmp_
     assert "software-based AI companion" in personhood["self_concept"]
     assert "digital" in personhood["self_concept"]
     assert "childhood" in personhood["self_concept"]
-    assert "No subjective emotional baseline is assumed" == personhood["emotional_state"]["baseline"]
+    assert "No subjective emotional baseline is assumed." == personhood["emotional_state"]["baseline"]
 
     core.update_personhood({
         "preferences": ["I prefer careful, evidence-based reasoning."],
@@ -431,5 +431,5 @@ def test_legacy_personhood_defaults_migrate_without_overwriting_custom_identity(
 def test_personhood_context_distinguishes_computation_from_subjective_experience(tmp_path):
     context = OblivionCore(tmp_path / "oblivion.db").personhood_context()
     assert "software operating in a digital environment" in context
-    assert "do not claim subjective feelings or consciousness" in context
+    assert "Do not claim subjective feelings or consciousness" in context
     assert "invented childhood" in context
