@@ -18,10 +18,10 @@ class OutputSanitizer:
         "constraint checklist:", "private reasoning:",
     )
     _INTERNAL_NARRATION = re.compile(
-        r"^(?:the user|the human|the person) is asking\\b|"
-        r"^(?:first,? )?i need to (?:remember|be careful|consider)\\b|"
-        r"^i should(?::|\\s+)|^the challenge is\\b|"
-        r"^let me (?:think|analyze|consider)\\b",
+        r"^(?:the user|the human|the person) is asking\b|"
+        r"^(?:first,? )?i need to (?:remember|be careful|consider)\b|"
+        r"^i should(?::|\s+)|^the challenge is\b|"
+        r"^let me (?:think|analyze|consider)\b",
         re.IGNORECASE,
     )
 
@@ -85,10 +85,10 @@ class OutputSanitizer:
                 if (
                     not stripped
                     or self._INTERNAL_NARRATION.match(stripped)
-                    or re.match(r"^(?:[-*•]|\\d+[.)])\\s+", stripped)
-                    or re.match(r"^(?:however|therefore|so|instead),?\\s+i (?:need|should|must)\\b", stripped, re.IGNORECASE)
+                    or re.match(r"^(?:[-*•]|\d+[.)])\s+", stripped)
+                    or re.match(r"^(?:however|therefore|so|instead),?\s+i (?:need|should|must)\b", stripped, re.IGNORECASE)
                 ):
-                    self._line_start = line.endswith("\\n") or line.endswith("\\r")
+                    self._line_start = line.endswith("\n") or line.endswith("\r")
                     return ""
                 self._discard_internal_narration = False
             if self._discard_internal_reasoning:
@@ -128,7 +128,7 @@ class OutputSanitizer:
                     return ""
                 if self._INTERNAL_NARRATION.match(line.strip()):
                     self._discard_internal_narration = True
-                    self._line_start = line.endswith("\\n") or line.endswith("\\r")
+                    self._line_start = line.endswith("\n") or line.endswith("\r")
                     return ""
 
         if self._line_start:
