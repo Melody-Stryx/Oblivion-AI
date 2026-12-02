@@ -90,23 +90,23 @@ class GenerationWorker(QObject):
                     if not operations:
                         reply = "I inspected the project, but the code editor found no file changes to make. No mod was created."
                     else:
-                        file_lines = "\\n".join(
+                        file_lines = "\n".join(
                             f"- {item.get('action', 'changed').title()}: {item.get('path', 'unknown')}"
                             for item in operations
                         )
                         reply = (
-                            "The code changes have been staged in mods/. They will become active after restarting Oblivion.\\n\\n"
-                            f"Files:\\n{file_lines}\\n\\n"
-                            f"Syntax validation: {checks.get('syntax', 'not reported')}.\\n"
+                            "The code changes have been staged in mods/. They will become active after restarting Oblivion.\n\n"
+                            f"Files:\n{file_lines}\n\n"
+                            f"Syntax validation: {checks.get('syntax', 'not reported')}.\n"
                             f"Project tests: {checks.get('tests', 'not reported')}."
                         )
                         if checks.get("tests") == "unavailable":
-                            reply += "\\nThe test runner was unavailable, so test coverage was not verified."
+                            reply += "\nThe test runner was unavailable, so test coverage was not verified."
                         elif checks.get("tests") == "no_tests":
-                            reply += "\\nNo project tests were discovered."
+                            reply += "\nNo project tests were discovered."
                         if result.get("impact", {}).get("critical_modules_affected"):
                             reply += (
-                                "\\nAffected critical modules: "
+                                "\nAffected critical modules: "
                                 + ", ".join(result["impact"]["critical_modules_affected"])
                                 + "."
                             )
@@ -122,17 +122,17 @@ class GenerationWorker(QObject):
                         repair = incident.get("repair") or {}
                         operations = repair.get("operations", [])
                         if status == "repair_staged":
-                            files = "\\n".join(
+                            files = "\n".join(
                                 f"- {item.get('action', 'changed').title()}: {item.get('path', 'unknown')}"
                                 for item in operations
                             )
                             checks = repair.get("checks", {})
                             reply = (
                                 "The original change failed, so I diagnosed the failure and staged a repair. "
-                                "The repair passed syntax validation and is pending restart.\\n\\n"
-                                f"Repair files:\\n{files}\\n"
-                                f"Syntax validation: {checks.get('syntax', 'not reported')}.\\n"
-                                f"Project tests: {checks.get('tests', 'not reported')}.\\n"
+                                "The repair passed syntax validation and is pending restart.\n\n"
+                                f"Repair files:\n{files}\n"
+                                f"Syntax validation: {checks.get('syntax', 'not reported')}.\n"
+                                f"Project tests: {checks.get('tests', 'not reported')}.\n"
                                 "I recorded the incident and repair outcome for future troubleshooting."
                             )
                         elif status == "no_change":
@@ -143,15 +143,15 @@ class GenerationWorker(QObject):
                             )
                         else:
                             reply = (
-                                "The requested change failed, and my automatic recovery attempt also failed.\\n"
-                                f"Original error: {type(exc).__name__}: {exc}\\n"
-                                f"Recovery error: {repair.get('error', 'No safe repair was produced.')}\\n"
+                                "The requested change failed, and my automatic recovery attempt also failed.\n"
+                                f"Original error: {type(exc).__name__}: {exc}\n"
+                                f"Recovery error: {repair.get('error', 'No safe repair was produced.')}\n"
                                 "I saved the diagnostic evidence and failure history."
                             )
                     except Exception as maintenance_error:
                         reply = (
-                            "The requested code change was not applied, and self-diagnostics could not complete.\\n"
-                            f"Original error: {type(exc).__name__}: {exc}\\n"
+                            "The requested code change was not applied, and self-diagnostics could not complete.\n"
+                            f"Original error: {type(exc).__name__}: {exc}\n"
                             f"Diagnostic error: {type(maintenance_error).__name__}: {maintenance_error}"
                         )
                     self.store.append_message_content(self.assistant_message_id, reply)
@@ -1044,7 +1044,7 @@ class ChatWindow(QMainWindow):
             self.send_button.setEnabled(False)
             self._set_status("Message queued. Screen analysis will yield before chat starts.")
             return
-        if re.search(r"\bbenchmark(?:ing)?\\b", prompt, re.IGNORECASE) and not re.search(
+        if re.search(r"\bbenchmark(?:ing)?\b", prompt, re.IGNORECASE) and not re.search(
             r"\b(what is|define|explain)\\b", prompt, re.IGNORECASE
         ):
             self._start_benchmark_request(prompt)
@@ -1216,7 +1216,7 @@ class ChatWindow(QMainWindow):
         dataset: Path | None = None
 
         explicit_path = re.search(
-            r"""(?:"([^"]+\\.jsonl)"|'([^']+\\.jsonl)'|([A-Za-z]:\\\\[^\s"]+\\.jsonl))""",
+            r"""(?:"([^"]+\.jsonl)"|'([^']+\.jsonl)'|([A-Za-z]:\\\\[^\s"]+\.jsonl))""",
             prompt, re.IGNORECASE,
         )
         if explicit_path:
@@ -1301,7 +1301,7 @@ class ChatWindow(QMainWindow):
             f"Report: {result_path}",
             "No model was switched automatically. Accuracy uses exact substring matching against the dataset labels.",
         ])
-        message = "\\n".join(lines)
+        message = "\n".join(lines)
         if self._benchmark_message_id is not None:
             self.store.append_message_content(self._benchmark_message_id, message)
         self._render_history()
@@ -1309,8 +1309,8 @@ class ChatWindow(QMainWindow):
 
     def _benchmark_failed(self, error: str) -> None:
         message = (
-            "The vision benchmark failed and no successful result was recorded.\\n\\n"
-            f"Reason: {error}\\n\\n"
+            "The vision benchmark failed and no successful result was recorded.\n\n"
+            f"Reason: {error}\n\n"
             "Check that Ollama is running, at least one vision model is installed, and the dataset is valid. "
             "I can retry with a different dataset or model selection."
         )
