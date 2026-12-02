@@ -241,3 +241,50 @@ def test_reflection_rejects_non_verbatim_feedback_and_keeps_old_history(tmp_path
     )
     assert core.recent_reflections() == []
     assert store.message_by_id(assistant_id)["content"] == "An answer."
+
+
+
+def test_repeated_memory_observations_reinforce_across_conversations(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    first = core.remember(
+        category="preference",
+        content="The user prefers concise technical answers.",
+        evidence="I prefer concise technical answers.",
+        evidence_type="explicit",
+        confidence=0.8,
+        source_conversation_id="conversation-one",
+        source_message_id=1,
+        source_created_at="2026-12-01T10:00:00+00:00",
+    )
+    assert first
+
+    # Reprocessing the same source message must not inflate recurrence.
+    assert core.remember(
+        category="preference",
+        content="The user prefers concise technical answers.",
+        evidence="I prefer concise technical answers.",
+        evidence_type="explicit",
+        confidence=0.8,
+        source_conversation_id="conversation-one",
+        source_message_id=1,
+        source_created_at="2026-12-01T10:00:00+00:00",
+    ) is None
+
+    # An independent conversation reinforces the existing knowledge.
+    reinforced = core.remember(
+        category="preference",
+        content="The user prefers concise technical answers.",
+        evidence="Keep the answer concise and technical.",
+        evidence_type="explicit",
+        confidence=0.9,
+        source_conversation_id="conversation-two",
+        source_message_id=7,
+        source_created_at="2026-12-02T10:00:00+00:00",
+    )
+    assert reinforced == first
+    memory = core.active_memories()[0]
+    assert memory["occurrence_count"] == 2
+    assert memory["conversation_count"] == 2
+    assert memory["confidence"] > 0.8
+    assert len(core.active_memories()) == 1
+    assert "occurrences 2" in core.memory_context("How should answers be written?")
