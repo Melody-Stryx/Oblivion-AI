@@ -127,9 +127,12 @@ class LocalModel:
 
     def _fit_messages_to_context(
         self, messages: Sequence[dict[str, str]], max_tokens: int,
+        *, context_limit_override: int | None = None,
     ) -> list[dict[str, str]]:
-        """Keep core instructions and recent turns inside the model's real context window."""
+        """Keep core instructions and recent turns inside an adaptive context budget."""
         context_limit = self._context_limit()
+        if context_limit_override is not None:
+            context_limit = min(context_limit, max(2048, int(context_limit_override)))
         output_reserve = min(max(64, int(max_tokens)), max(64, context_limit // 4))
         input_budget = max(256, context_limit - output_reserve - 128)
         system_budget = min(input_budget // 2, int(context_limit * 0.42))
@@ -224,11 +227,16 @@ class LocalModel:
             raise ModelNotConfiguredError("No model is loaded. Select a GGUF model in Settings.")
         with self._lock:
             bounded_max_tokens = max(64, min(8192, int(max_tokens)))
-            request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
             # Do not append Qwen3's /no_think directive: it disables the
             # model's reasoning mode. Private <think> content is filtered below.
             reasoning_budget = self._reasoning_budget(messages)
-            response_limit = bounded_max_tokens if reasoning_budget else min(bounded_max_tokens, 512)
+            fast_path = reasoning_budget == 0
+            prompt_context_limit = min(self._context_limit(), 4096) if fast_path else self._context_limit()
+            request_messages = self._fit_messages_to_context(
+                messages, bounded_max_tokens,
+                context_limit_override=prompt_context_limit,
+            )
+            response_limit = bounded_max_tokens if not fast_path else min(bounded_max_tokens, 384)
             started = time.perf_counter()
             stream = self._model.create_chat_completion(
                 messages=request_messages,
@@ -250,8 +258,8 @@ class LocalModel:
                         if first_token_at is None:
                             first_token_at = time.perf_counter()
                             logging.getLogger(__name__).info(
-                                "Inference first token: %.2fs (reasoning budget=%d, prompt messages=%d)",
-                                first_token_at - started, reasoning_budget, len(request_messages),
+                                "Inference first token: %.2fs (reasoning budget=%d, prompt messages=%d, context budget=%d)",
+                                first_token_at - started, reasoning_budget, len(request_messages), prompt_context_limit,
                             )
                         yield delta
 
