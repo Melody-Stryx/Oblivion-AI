@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from threading import Event
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, QThread, Signal, Qt
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QMessageBox, QProgressDialog, QPushButton, QVBoxLayout,
@@ -15,6 +16,48 @@ from PySide6.QtWidgets import (
 from oblivion.model_manager import ModelManager, RemoteGGUF
 
 
+class ModelLibraryWorker(QObject):
+    completed = Signal(object)
+    failed = Signal(str)
+    progress = Signal(int, object)
+
+    def __init__(self, operation: str, manager: ModelManager, *, repo_id: str = "",
+                 model: RemoteGGUF | None = None, source: str = ""):
+        super().__init__()
+        self.operation = operation
+        self.manager = manager
+        self.repo_id = repo_id
+        self.model = model
+        self.source = source
+        self.cancel_event = Event()
+
+    def run(self) -> None:
+        try:
+            if self.operation == "discover":
+                result = self.manager.discover(self.repo_id)
+            elif self.operation == "download" and self.model is not None:
+                result = self.manager.download(
+                    self.model,
+                    progress=lambda done, total: self.progress.emit(done, total),
+                    cancelled=self.cancel_event.is_set,
+                )
+            elif self.operation == "import":
+                source = Path(self.source)
+                target = self.manager.models_dir / source.name
+                if source.resolve() != target.resolve():
+                    if target.exists():
+                        raise FileExistsError(f"{target.name} is already in the model library.")
+                    shutil.copy2(source, target)
+                result = target
+            else:
+                raise ValueError("Unknown model-library operation.")
+            self.completed.emit(result)
+        except InterruptedError as exc:
+            self.completed.emit(exc)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class ModelLibraryDialog(QDialog):
     def __init__(self, manager: ModelManager, selected_path: str = "", parent=None) -> None:
         super().__init__(parent)
@@ -22,6 +65,9 @@ class ModelLibraryDialog(QDialog):
         self.resize(700, 540)
         self.manager = manager
         self.selected_model = ""
+        self._worker_thread: QThread | None = None
+        self._worker: ModelLibraryWorker | None = None
+        self._progress: QProgressDialog | None = None
         layout = QVBoxLayout(self)
 
         layout.addWidget(QLabel("Installed local models"))
@@ -71,22 +117,16 @@ class ModelLibraryDialog(QDialog):
                 self.local.setCurrentItem(item)
 
     def _import(self) -> None:
+        if self._worker_thread is not None:
+            return
         chosen, _ = QFileDialog.getOpenFileName(
             self, "Import a local GGUF", str(Path.home()), "GGUF models (*.gguf)"
         )
-        if not chosen:
-            return
-        source = Path(chosen)
-        target = self.manager.models_dir / source.name
-        try:
-            if source.resolve() != target.resolve():
-                if target.exists():
-                    raise FileExistsError(f"{target.name} is already in the model library.")
-                shutil.copy2(source, target)
-            self._refresh_local(str(target))
-            self.selected_model = str(target)
-        except OSError as exc:
-            QMessageBox.critical(self, "Import failed", str(exc))
+        if chosen:
+            self._start_worker(
+                ModelLibraryWorker("import", self.manager, source=chosen),
+                "Importing model…",
+            )
 
     def _use(self) -> None:
         item = self.local.currentItem()
@@ -96,59 +136,102 @@ class ModelLibraryDialog(QDialog):
         self.selected_model = item.data(Qt.ItemDataRole.UserRole)
         self.accept()
 
-    def _discover(self) -> None:
-        self.remote.clear()
-        try:
-            models = self.manager.discover(self.repo.text())
-        except Exception as exc:
-            QMessageBox.warning(self, "Model discovery failed", str(exc))
+    def _start_worker(self, worker: ModelLibraryWorker, label: str) -> None:
+        if self._worker_thread is not None:
             return
-        for model in models:
-            item = QListWidgetItem(f"{model.filename}  |  {model.display_size}")
-            item.setData(Qt.ItemDataRole.UserRole, model)
-            self.remote.addItem(item)
-        if not models:
-            QMessageBox.information(self, "No GGUF files", "No GGUF files were found in that public repository.")
+        self._worker_thread = QThread(self)
+        self._worker = worker
+        worker.moveToThread(self._worker_thread)
+        self._worker_thread.started.connect(worker.run)
+        worker.completed.connect(self._worker_completed)
+        worker.failed.connect(self._worker_failed)
+        worker.progress.connect(self._download_progress)
+        worker.completed.connect(self._worker_thread.quit)
+        worker.failed.connect(self._worker_thread.quit)
+        worker.completed.connect(worker.deleteLater)
+        worker.failed.connect(worker.deleteLater)
+        self._worker_thread.finished.connect(self._worker_thread.deleteLater)
+        self._worker_thread.finished.connect(self._worker_finished)
+        self._set_busy(True)
+        self._progress = QProgressDialog(label, "Cancel", 0, 100, self)
+        self._progress.setWindowTitle("Model library")
+        self._progress.setWindowModality(Qt.WindowModality.WindowModal)
+        self._progress.setMinimumDuration(0)
+        self._progress.setValue(0)
+        self._progress.canceled.connect(worker.cancel_event.set)
+        self._worker_thread.start()
+
+    def _set_busy(self, busy: bool) -> None:
+        for widget in (self.local, self.remote):
+            widget.setEnabled(not busy)
+        for button in self.findChildren(QPushButton):
+            button.setEnabled(not busy)
+
+    def _download_progress(self, done: int, total: object) -> None:
+        if self._progress is None:
+            return
+        if isinstance(total, int) and total > 0:
+            self._progress.setRange(0, 100)
+            self._progress.setValue(min(100, int(done * 100 / total)))
+            self._progress.setLabelText(
+                f"Downloading model…\n{done / (1024 ** 3):.2f} / {total / (1024 ** 3):.2f} GB"
+            )
+        else:
+            self._progress.setRange(0, 0)
+            self._progress.setLabelText(f"Downloading model…\n{done / (1024 ** 3):.2f} GB")
+
+    def _worker_completed(self, result: object) -> None:
+        if isinstance(result, InterruptedError):
+            QMessageBox.information(self, "Download paused", str(result))
+        elif isinstance(result, list):
+            self.remote.clear()
+            for model in result:
+                item = QListWidgetItem(f"{model.filename}  |  {model.display_size}")
+                item.setData(Qt.ItemDataRole.UserRole, model)
+                self.remote.addItem(item)
+            if not result:
+                QMessageBox.information(
+                    self, "No GGUF files",
+                    "No GGUF files were found in that public repository.",
+                )
+        elif isinstance(result, Path):
+            self.selected_model = str(result)
+            self._refresh_local(self.selected_model)
+            QMessageBox.information(self, "Model ready", f"Installed {result.name}")
+        self._finish_progress()
+
+    def _worker_failed(self, error: str) -> None:
+        QMessageBox.warning(self, "Model library operation failed", error)
+        self._finish_progress()
+
+    def _finish_progress(self) -> None:
+        if self._progress is not None:
+            self._progress.close()
+            self._progress = None
+
+    def _worker_finished(self) -> None:
+        self._worker_thread = None
+        self._worker = None
+        self._set_busy(False)
+
+    def _discover(self) -> None:
+        if self._worker_thread is not None:
+            return
+        self.remote.clear()
+        self._start_worker(
+            ModelLibraryWorker("discover", self.manager, repo_id=self.repo.text().strip()),
+            "Searching Hugging Face…",
+        )
 
     def _download(self) -> None:
+        if self._worker_thread is not None:
+            return
         item = self.remote.currentItem()
         if item is None:
             QMessageBox.information(self, "Select a model", "Choose a GGUF file to download.")
             return
         model: RemoteGGUF = item.data(Qt.ItemDataRole.UserRole)
-        progress = QProgressDialog("Preparing download…", "Cancel", 0, 100, self)
-        progress.setWindowTitle("Downloading model")
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-        progress.setMinimumDuration(0)
-        progress.setValue(0)
-        last_percent = [-1]
-
-        def report(done: int, total: int | None) -> None:
-            QApplication.processEvents()
-            if total:
-                progress.setRange(0, 100)
-                percent = min(100, int(done * 100 / total))
-                if percent != last_percent[0]:
-                    progress.setValue(percent)
-                    progress.setLabelText(
-                        f"{model.filename}\n{done / (1024 ** 3):.2f} / {total / (1024 ** 3):.2f} GB"
-                    )
-                    last_percent[0] = percent
-            else:
-                progress.setRange(0, 0)
-                progress.setLabelText(f"{model.filename}\n{done / (1024 ** 3):.2f} GB downloaded")
-
-        try:
-            path = self.manager.download(
-                model, progress=report, cancelled=progress.wasCanceled
-            )
-            progress.setValue(100)
-            self.selected_model = str(path)
-            self._refresh_local(self.selected_model)
-            QMessageBox.information(self, "Download complete", f"Installed {path.name}")
-        except InterruptedError as exc:
-            QMessageBox.information(self, "Download paused", str(exc))
-        except Exception as exc:
-            QMessageBox.critical(self, "Download failed", str(exc))
-        finally:
-            progress.close()
+        self._start_worker(
+            ModelLibraryWorker("download", self.manager, model=model),
+            f"Preparing {model.filename}…",
+        )
