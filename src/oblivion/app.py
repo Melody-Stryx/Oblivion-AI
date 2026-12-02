@@ -1022,9 +1022,88 @@ class ChatWindow(QMainWindow):
         super().closeEvent(event)
 
 
+_APP_STYLESHEET = """
+QWidget {
+    background-color: #FFF1F5;
+    color: #59414A;
+    selection-background-color: #E8A1B5;
+    selection-color: #402B33;
+}
+QMainWindow, QDialog {
+    background-color: #FFF1F5;
+}
+QListWidget, QTextBrowser, QTextEdit {
+    background-color: #FFFAFC;
+    color: #59414A;
+    border: 1px solid #EBC6D1;
+    border-radius: 9px;
+    padding: 7px;
+}
+QListWidget::item {
+    padding: 8px;
+    border-radius: 6px;
+}
+QListWidget::item:selected {
+    background-color: #F7D5E0;
+    color: #49313A;
+}
+QPushButton {
+    background-color: #F6D2DE;
+    color: #563843;
+    border: 1px solid #E9B8C8;
+    border-radius: 8px;
+    padding: 7px 13px;
+}
+QPushButton:hover {
+    background-color: #F1BDCE;
+    border-color: #DF9FB4;
+}
+QPushButton:pressed {
+    background-color: #E9AFC2;
+}
+QPushButton:disabled {
+    background-color: #F8E8ED;
+    color: #B99FA8;
+    border-color: #EEDDE3;
+}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+    background-color: #FFFAFC;
+    color: #59414A;
+    border: 1px solid #EBC6D1;
+    border-radius: 7px;
+    padding: 6px;
+}
+QScrollBar:vertical {
+    background: #FCE8EE;
+    width: 11px;
+    margin: 2px;
+    border-radius: 5px;
+}
+QScrollBar::handle:vertical {
+    background: #EAB7C8;
+    min-height: 24px;
+    border-radius: 5px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #DFA0B5;
+}
+QSplitter::handle {
+    background-color: #F1D5DE;
+    width: 3px;
+}
+QToolTip {
+    background-color: #FFF8FA;
+    color: #59414A;
+    border: 1px solid #EBC6D1;
+    padding: 5px;
+}
+"""
+
+
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Oblivion")
+    app.setStyleSheet(_APP_STYLESHEET)
     window = ChatWindow()
     window.show()
     return app.exec()
