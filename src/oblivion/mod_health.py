@@ -267,12 +267,12 @@ class ModHealth:
         # application frame that produced the wrong result. When a test is named
         # test_<module>.py and exactly one matching source mod exists, use that
         # conventional pairing as additional attribution evidence.
-        test_modules = set(re.findall(r"(?:^|[/\\\\])test_([a-z0-9_]+)\\.py", normalized))
+        test_modules = set(re.findall(r"(?:^|[/\\])test_([a-z0-9_]+)\.py", normalized))
         for module in test_modules:
             expected = f"src/oblivion/{module}.py"
             matches = [
                 key for key, _path in entries
-                if key.removeprefix(".delete/").replace("\\\\", "/").lower() == expected
+                if key.removeprefix(".delete/").replace("\\", "/").lower() == expected
             ]
             if len(matches) == 1:
                 return matches[0]
