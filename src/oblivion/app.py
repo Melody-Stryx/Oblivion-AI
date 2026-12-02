@@ -400,19 +400,24 @@ class ObservationWorker(QObject):
 class BenchmarkWorker(QObject):
     completed = Signal(object)
     failed = Signal(str)
+    cancelled = Signal(str)
 
     def __init__(self, dataset: Path, output: Path):
         super().__init__()
         self.dataset = dataset
         self.output = output
+        self.cancel_event = Event()
 
     def run(self) -> None:
         try:
             from oblivion.benchmark import run_benchmark
             report = run_benchmark(
-                self.dataset, output=self.output,
+                self.dataset, output=self.output, timeout=60.0,
+                cancel_event=self.cancel_event,
             )
             self.completed.emit(report)
+        except InterruptedError as exc:
+            self.cancelled.emit(str(exc))
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -1261,14 +1266,17 @@ class ChatWindow(QMainWindow):
         self.benchmark_thread.started.connect(self.benchmark_worker.run)
         self.benchmark_worker.completed.connect(self._benchmark_completed)
         self.benchmark_worker.failed.connect(self._benchmark_failed)
+        self.benchmark_worker.cancelled.connect(self._benchmark_cancelled)
         self.benchmark_worker.completed.connect(self.benchmark_thread.quit)
         self.benchmark_worker.failed.connect(self.benchmark_thread.quit)
+        self.benchmark_worker.cancelled.connect(self.benchmark_thread.quit)
         self.benchmark_worker.completed.connect(self.benchmark_worker.deleteLater)
         self.benchmark_worker.failed.connect(self.benchmark_worker.deleteLater)
+        self.benchmark_worker.cancelled.connect(self.benchmark_worker.deleteLater)
         self.benchmark_thread.finished.connect(self.benchmark_thread.deleteLater)
         self.benchmark_thread.finished.connect(self._benchmark_thread_finished)
         self.send_button.setEnabled(False)
-        self.stop_button.setEnabled(False)
+        self.stop_button.setEnabled(True)
         self._set_status(f"Benchmark running against local Ollama models using {dataset.name}…")
         self.benchmark_thread.start()
 
@@ -1318,6 +1326,16 @@ class ChatWindow(QMainWindow):
             self.store.append_message_content(self._benchmark_message_id, message)
         self._render_history()
         self._set_status("Vision benchmark failed.")
+
+    def _benchmark_cancelled(self, reason: str) -> None:
+        message = (
+            "The vision benchmark was cancelled. No complete benchmark report was written.\\n\\n"
+            f"Reason: {reason}"
+        )
+        if self._benchmark_message_id is not None:
+            self.store.append_message_content(self._benchmark_message_id, message)
+        self._render_history()
+        self._set_status("Vision benchmark cancelled.")
 
     def _benchmark_thread_finished(self) -> None:
         self.benchmark_thread = None
@@ -1553,6 +1571,11 @@ class ChatWindow(QMainWindow):
                 self._maybe_start_self_improvement()
 
     def _stop(self) -> None:
+        if self.benchmark_worker is not None:
+            self.benchmark_worker.cancel_event.set()
+            self.stop_button.setEnabled(False)
+            self._set_status("Stopping benchmark after the current model request…")
+            return
         if self.cancel_event:
             self.cancel_event.set()
             self._set_status("Stopping generation…")
@@ -1560,6 +1583,15 @@ class ChatWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self._closing = True
         self._stop()
+        if self.benchmark_thread is not None and self.benchmark_thread.isRunning():
+            if not self.benchmark_thread.wait(65000):
+                self._closing = False
+                self._set_status(
+                    "The benchmark is still finishing its current local model request. "
+                    "Close Oblivion again after it stops."
+                )
+                event.ignore()
+                return
         if self.self_improvement_thread is not None:
             self.self_improvement_thread.quit()
             self.self_improvement_thread.wait()
