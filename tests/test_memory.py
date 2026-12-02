@@ -80,9 +80,15 @@ def test_semantic_failure_falls_back_to_lexical_and_disables_retry(tmp_path):
     store = ConversationStore(tmp_path / "fallback.sqlite3")
     old_id = store.create_conversation("Local inference")
     current_id = store.create_conversation("Current")
-    store.add_message(old_id, "user", "We selected local inference for privacy.")
+    message_id = store.add_message(old_id, "user", "We selected local inference for privacy.")
 
     semantic = SemanticIndex(store.path, embedder=UnavailableEmbedder())
+    from oblivion.semantic_memory import MODEL_NAME
+    with semantic._connect() as db:
+        db.execute(
+            "INSERT INTO memory_embeddings(message_id,model,vector) VALUES(?,?,?)",
+            (message_id, MODEL_NAME, semantic._pack([1.0, 0.0])),
+        )
     memory = ConversationMemory(store, semantic_index=semantic)
     context = memory.context_for("What did we choose for local inference?", current_id)
 
