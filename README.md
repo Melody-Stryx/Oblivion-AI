@@ -78,3 +78,10 @@ reflection records that support them. They are added to the model's persistent
 context as hypotheses, not facts. Consolidation does not silently rewrite or
 supersede source memories. Malformed model output or unsupported evidence is
 rejected; chat generation is not blocked by learning failures.
+
+
+## Live observation and reviewed learning
+
+When the desktop app is open, screen observation runs automatically when system headroom allows. It checks foreground-app metadata and CPU, RAM, GPU utilisation, and VRAM pressure. Screens are captured transiently, resized, and sent only to the local Ollama vision endpoint at `127.0.0.1:11434`; raw screenshots are never saved. The default vision model is `qwen2.5vl:7b`, overridable with `OBLIVION_OLLAMA_MODEL`.
+
+Observation slows down during games or heavy workloads and pauses under critical resource pressure. Chat and memory-learning work take priority. If a vision request is already running when a chat message is sent, the message is queued until that request finishes or times out. The **Learning** button opens a review queue. Agreeing promotes an observation into Oblivion's durable experience history; disagreeing rejects it. Observation can be paused or resumed from that window. Unreviewed interpretations remain provisional and are not treated as established facts.
