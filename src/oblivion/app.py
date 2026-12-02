@@ -951,36 +951,12 @@ class ChatWindow(QMainWindow):
 
             learned_items.clear()
             learned_groups: dict[str, list[str]] = {}
-            for memory in self.core.active_memories(limit=500):
-                category = str(memory.get("category", "other")).replace("_", " ").title()
-                evidence_type = str(memory.get("evidence_type", "inferred")).title()
-                confidence = float(memory.get("confidence", 0.0))
-                learned_groups.setdefault(category, []).append(
-                    f"[{evidence_type} | {confidence:.0%}] {memory.get('content', '')}\n"
-                    f"Evidence: {memory.get('evidence', '')}"
-                )
-            screen_items = [
-                experience for experience in self.core.learning_experiences(limit=500)
-                if experience.get("kind") == "screen_observation"
-            ]
-            if screen_items:
-                learned_groups["Reviewed observations"] = [
-                    f"[{float(item.get('confidence', 0.0)):.0%}] {item.get('summary', '')}\n"
-                    f"{item.get('details', '')}" for item in screen_items
-                ]
-            reflections = self.core.recent_reflections(limit=100)
-            if reflections:
-                learned_groups["Response reflections"] = [
-                    f"[{item.get('outcome', 'reviewed').title()} | "
-                    f"{float(item.get('confidence', 0.0)):.0%}] {item.get('lesson', '')}\n"
-                    f"Feedback: {item.get('feedback_quote', '')}" for item in reflections
-                ]
-            insights = self.core.recent_learning_insights(limit=100)
-            for insight in insights:
-                category = "Insights: " + str(insight.get("kind", "pattern")).replace("_", " ").title()
+            for insight in self.core.recent_learning_insights(limit=100):
+                category = str(insight.get("kind", "pattern")).replace("_", " ").title()
                 learned_groups.setdefault(category, []).append(
                     f"[{insight.get('status', 'provisional').title()} | "
-                    f"{float(insight.get('confidence', 0.0)):.0%}] {insight.get('summary', '')}\n"
+                    f"{float(insight.get('confidence', 0.0)):.0%}] "
+                    f"{insight.get('summary', '')}\n"
                     f"Supported by {len(insight.get('supporting_memory_ids', []))} memories, "
                     f"{len(insight.get('supporting_reflection_ids', []))} reflections and "
                     f"{len(insight.get('supporting_experience_ids', []))} experiences."
@@ -992,7 +968,7 @@ class ChatWindow(QMainWindow):
                 for label in learned_groups[category]:
                     learned_items.addItem(QListWidgetItem(label))
             if learned_items.count() == 0:
-                learned_items.addItem("No retained learning has been recorded yet.")
+                learned_items.addItem("No consolidated learning has been recorded yet.")
 
         def review(agree: bool) -> None:
             item = pending_items.currentItem()
