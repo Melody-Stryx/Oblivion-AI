@@ -1329,7 +1329,7 @@ class ChatWindow(QMainWindow):
 
     def _benchmark_cancelled(self, reason: str) -> None:
         message = (
-            "The vision benchmark was cancelled. No complete benchmark report was written.\\n\\n"
+            "The vision benchmark was cancelled. No complete benchmark report was written.\n\n"
             f"Reason: {reason}"
         )
         if self._benchmark_message_id is not None:
