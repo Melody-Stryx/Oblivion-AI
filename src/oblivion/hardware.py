@@ -38,7 +38,6 @@ def detect_hardware() -> HardwareProfile:
     gpu_name = ""
     vram_gb = 0.0
     vram_free_gb = 0.0
-    vram_free_gb = 0.0
     try:
         import pynvml
 
@@ -65,7 +64,6 @@ def detect_hardware() -> HardwareProfile:
         ram_gb=round(ram_gb, 2),
         gpu=gpu_name,
         vram_gb=round(vram_gb, 2),
-        vram_free_gb=round(vram_free_gb, 2),
         vram_free_gb=round(vram_free_gb, 2),
     )
 
