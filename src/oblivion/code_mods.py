@@ -46,7 +46,8 @@ def is_code_change_request(text: str) -> bool:
         r"app|module|config|configuration|architecture|inference|storage|database|"
         r"settings|launcher|updater|worker|test suite|tests|ui|interface|window|"
         r"button|panel|toolbar|sidebar|transcript|composer|layout|theme|font|"
-        r"plugin|mods?|overrides?)\b",
+        r"plugin|mods?|overrides?|efficien(?:t|cy)|performance|latency|"
+        r"response time|inference speed|generation speed)\b",
         text, re.IGNORECASE,
     )
     # Retain the established natural-language shorthand for asking Oblivion
