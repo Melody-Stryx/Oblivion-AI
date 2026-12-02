@@ -1,4 +1,4 @@
-from oblivion.self_knowledge import ArchitectureMap
+from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
 
 
 def _project(tmp_path):
@@ -70,3 +70,68 @@ def test_impact_includes_dependencies_of_the_changed_module(tmp_path):
 
     assert impact["required_modules"] == ["config", "inference"]
     assert impact["critical_modules_affected"] == ["app", "config", "inference"]
+
+
+
+class _StudyModel:
+    def __init__(self):
+        self.calls = 0
+
+    def complete(self, messages, **kwargs):
+        self.calls += 1
+        return (
+            '{"summary":"Coordinates service startup and state changes.",'
+            '"responsibilities":["Initialises the service."],'
+            '"key_symbols":[{"name":"Service","purpose":"Owns service state."},'
+            '{"name":"start","purpose":"Starts the service."}],'
+            '"data_flows":["start() changes running from false to true."],'
+            '"invariants":["running is true only after start()."],'
+            '"dependencies":["Uses the standard library."],'
+            '"failure_modes":["Startup may fail if configuration is invalid."],'
+            '"unknowns":["The caller is not present in this file."]}'
+        )
+
+
+def test_code_study_reads_source_and_persists_hash_bound_understanding(tmp_path):
+    package = tmp_path / "src" / "oblivion"
+    package.mkdir(parents=True)
+    source = package / "service.py"
+    source.write_text(
+        'class Service:\n'
+        '    def __init__(self):\n'
+        '        self.running = False\n'
+        '    def start(self):\n'
+        '        self.running = True\n',
+        encoding="utf-8",
+    )
+    model = _StudyModel()
+    engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
+
+    result = engine.study_next(model)
+
+    assert result["status"] == "studied"
+    assert result["path"] == "src/oblivion/service.py"
+    context = engine.context()
+    assert "Coordinates service startup" in context
+    assert "running is true only after start()" in context
+    saved = json.loads((tmp_path / "study.json").read_text(encoding="utf-8"))
+    assert saved["modules"]["src/oblivion/service.py"]["source_sha256"]
+    assert model.calls == 1
+
+
+def test_code_study_revisits_a_module_when_source_changes(tmp_path):
+    package = tmp_path / "src" / "oblivion"
+    package.mkdir(parents=True)
+    source = package / "service.py"
+    source.write_text("def start():\n    return True\n", encoding="utf-8")
+    model = _StudyModel()
+    engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
+
+    first = engine.study_next(model)
+    assert first["status"] == "studied"
+    source.write_text("def start():\n    return False\n", encoding="utf-8")
+    second = engine.study_next(model)
+
+    assert second["status"] == "studied"
+    assert model.calls == 2
+    assert engine.study_next(model)["status"] == "up_to_date"
