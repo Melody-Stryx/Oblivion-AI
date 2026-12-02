@@ -358,6 +358,10 @@ class LocalModel:
             # Do not append Qwen3's /no_think directive: it disables the
             # model's reasoning mode. Private <think> content is filtered below.
             reasoning_budget = self._reasoning_budget(messages)
+            if show_thinking and reasoning_budget == 0:
+                # The debug switch is an explicit request to observe a
+                # reasoning pass, even when the normal adaptive path is fast.
+                reasoning_budget = 128
             fast_path = reasoning_budget == 0
             prompt_context_limit = min(self._context_limit(), 4096) if fast_path else self._context_limit()
             request_messages = self._fit_messages_to_context(
@@ -383,6 +387,8 @@ class LocalModel:
             first_token_at: float | None = None
             finish_reason: str | None = None
             generated_parts: list[str] = []
+            reasoning_header_emitted = False
+            answer_header_emitted = False
 
             def text_chunks() -> Iterator[str]:
                 nonlocal first_token_at, finish_reason
@@ -393,16 +399,49 @@ class LocalModel:
                         choice = chunk.get("choices", [{}])[0]
                         if choice.get("finish_reason") is not None:
                             finish_reason = str(choice["finish_reason"])
-                        delta = choice.get("delta", {}).get("content", "")
-                        if delta:
+                        delta_payload = choice.get("delta", {}) or {}
+                        if not isinstance(delta_payload, dict):
+                            delta_payload = {}
+                        content = delta_payload.get("content", "")
+                        if isinstance(content, list):
+                            content = "".join(
+                                str(part.get("text", "")) for part in content
+                                if isinstance(part, dict) and part.get("type") == "text"
+                            )
+                        reasoning = ""
+                        if show_thinking:
+                            reasoning = next((
+                                value for value in (
+                                    delta_payload.get("reasoning_content"),
+                                    delta_payload.get("reasoning"),
+                                    delta_payload.get("thinking"),
+                                    choice.get("reasoning_content"),
+                                ) if isinstance(value, str) and value
+                            ), "")
+                        if reasoning:
                             if first_token_at is None:
                                 first_token_at = time.perf_counter()
                                 logging.getLogger(__name__).info(
                                     "Inference first token: %.2fs (reasoning budget=%d, prompt messages=%d, prompt tokens~%d, context budget=%d)",
                                     first_token_at - started, reasoning_budget, len(request_messages), prompt_tokens, prompt_context_limit,
                                 )
-                            generated_parts.append(str(delta))
-                            yield delta
+                            if not reasoning_header_emitted:
+                                reasoning_header_emitted = True
+                                yield "Thinking:\\n"
+                            generated_parts.append(reasoning)
+                            yield reasoning
+                        if content:
+                            if first_token_at is None:
+                                first_token_at = time.perf_counter()
+                                logging.getLogger(__name__).info(
+                                    "Inference first token: %.2fs (reasoning budget=%d, prompt messages=%d, prompt tokens~%d, context budget=%d)",
+                                    first_token_at - started, reasoning_budget, len(request_messages), prompt_tokens, prompt_context_limit,
+                                )
+                            if reasoning_header_emitted and not answer_header_emitted:
+                                answer_header_emitted = True
+                                yield "\\n\\n"
+                            generated_parts.append(str(content))
+                            yield str(content)
                 finally:
                     finished = time.perf_counter()
                     generated_text = "".join(generated_parts)
