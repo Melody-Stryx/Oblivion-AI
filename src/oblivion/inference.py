@@ -12,6 +12,11 @@ class ModelNotConfiguredError(RuntimeError):
     pass
 
 
+class InferenceInterruptedError(RuntimeError):
+    """Raised when foreground chat pre-empts background inference."""
+
+
+
 def _filter_reasoning_chunks(chunks: Iterator[str]) -> Iterator[str]:
     """Remove Qwen-style private reasoning blocks, including tags split across chunks."""
     opening = "<think>"
@@ -58,6 +63,13 @@ class LocalModel:
         self._model: Any | None = None
         self._loaded_path: str | None = None
         self._lock = RLock()
+        self._background_cancel = Event()
+
+    def prioritize_foreground(self) -> None:
+        self._background_cancel.set()
+
+    def resume_background(self) -> None:
+        self._background_cancel.clear()
 
     @property
     def loaded(self) -> bool:
@@ -122,27 +134,30 @@ class LocalModel:
         *,
         max_tokens: int = 512,
         temperature: float = 0.1,
+        background: bool = False,
     ) -> str:
-        """Run a bounded, non-streaming local completion for internal tasks."""
+        """Run a bounded completion; background requests yield to foreground chat."""
         if self._model is None:
             raise ModelNotConfiguredError("No model is loaded.")
+        cancel = self._background_cancel if background else None
         with self._lock:
-            response = self._model.create_chat_completion(
+            if cancel is not None and cancel.is_set():
+                raise InferenceInterruptedError("Background inference yielded to foreground chat.")
+            stream = self._model.create_chat_completion(
                 messages=[dict(message) for message in messages],
                 max_tokens=max(64, min(2048, int(max_tokens))),
                 temperature=max(0.0, min(1.0, float(temperature))),
-                stream=False,
+                stream=True,
             )
-        choices = response.get("choices", [])
-        if not choices:
-            return ""
-        content = choices[0].get("message", {}).get("content", "")
-        if isinstance(content, list):
-            content = "".join(
-                part.get("text", "") if isinstance(part, dict) else str(part)
-                for part in content
-            )
-        return "".join(_filter_reasoning_chunks(iter([str(content or "")]))).strip()
+            chunks: list[str] = []
+            for chunk in stream:
+                if cancel is not None and cancel.is_set():
+                    raise InferenceInterruptedError("Background inference yielded to foreground chat.")
+                choice = chunk.get("choices", [{}])[0]
+                delta = choice.get("delta", {}).get("content", "")
+                if delta:
+                    chunks.append(str(delta))
+        return "".join(_filter_reasoning_chunks(iter(["".join(chunks)]))).strip()
 
     def close(self) -> None:
         with self._lock:
