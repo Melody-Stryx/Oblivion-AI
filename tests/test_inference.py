@@ -67,16 +67,51 @@ def test_complete_uses_non_streaming_local_completion_and_filters_reasoning():
 
         def create_chat_completion(self, *, messages, **kwargs):
             self.kwargs = kwargs
-            return {
-                "choices": [{
-                    "message": {"content": '<think>private</think>{"memories":[]}'}
-                }]
-            }
+            return iter([{
+                "choices": [{"delta": {"content": '<think>private</think>{"memories":[]}'}}]
+            }])
 
     runtime = LocalModel()
     fake = FakeModel()
     runtime._model = fake
     result = runtime.complete([{"role": "user", "content": "Extract memories"}])
 
-    assert fake.kwargs["stream"] is False
+    assert fake.kwargs["stream"] is True
     assert result == '{"memories":[]}'
+
+
+
+def test_background_completion_is_interrupted_for_foreground_chat():
+    from oblivion.inference import InferenceInterruptedError
+
+    class FakeModel:
+        def create_chat_completion(self, *, messages, **kwargs):
+            def chunks():
+                yield {"choices": [{"delta": {"content": "partial"}}]}
+                runtime.prioritize_foreground()
+                yield {"choices": [{"delta": {"content": "not consumed"}}]}
+            return chunks()
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+    with pytest.raises(InferenceInterruptedError):
+        runtime.complete(
+            [{"role": "user", "content": "Background task"}],
+            background=True,
+        )
+
+
+def test_foreground_completion_ignores_background_priority_flag():
+    class FakeModel:
+        def create_chat_completion(self, *, messages, **kwargs):
+            return iter([{
+                "choices": [{"delta": {"content": "foreground answer"}}]
+            }])
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+    runtime.prioritize_foreground()
+    assert runtime.complete(
+        [{"role": "user", "content": "Chat"}],
+        background=False,
+    ) == "foreground answer"
