@@ -424,6 +424,13 @@ class CodeStudyEngine:
         for path, item in sorted(records.items()):
             if not isinstance(item, dict) or item.get("status") not in {"studying", "studied"}:
                 continue
+            current_path = self.project_root / path
+            try:
+                current_hash = hashlib.sha256(current_path.read_bytes()).hexdigest()
+            except OSError:
+                continue
+            if current_hash != item.get("source_sha256"):
+                continue
             lines.append(
                 f"- {path} [source sha256 {str(item.get('source_sha256', ''))[:12]}]: "
                 f"{item.get('summary', '')}"
