@@ -796,6 +796,31 @@ class OblivionCore:
         keys = ("kind", "summary", "details", "source", "confidence", "created_at")
         return [dict(zip(keys, row)) for row in rows]
 
+    def latest_self_evaluation(self) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                """SELECT summary,details,source,confidence,created_at
+                   FROM core_experiences WHERE kind='self_evaluation'
+                   ORDER BY created_at DESC LIMIT 1"""
+            ).fetchone()
+        if row is None:
+            return None
+        return dict(zip(
+            ("summary", "details", "source", "confidence", "created_at"), row
+        ))
+
+    def recent_learning_failures(self, limit: int = 5) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT kind,summary,details,source,created_at
+                   FROM core_experiences
+                   WHERE kind IN ('learning_failure','self_evaluation_failure','self_improvement_failed')
+                   ORDER BY created_at DESC LIMIT ?""",
+                (max(1, min(int(limit), 20)),),
+            ).fetchall()
+        keys = ("kind", "summary", "details", "source", "created_at")
+        return [dict(zip(keys, row)) for row in rows]
+
     def record_reflection(
         self, *, outcome: str, lesson: str, feedback_quote: str,
         conversation_id: str, user_message_id: int, assistant_message_id: int,
@@ -1227,6 +1252,8 @@ class OblivionCore:
         experiences = self.recent_experiences()
         reflections = self.recent_reflections()
         insights = self.recent_learning_insights()
+        self_evaluation = self.latest_self_evaluation()
+        learning_failures = self.recent_learning_failures()
         return (
             "PERSISTENT OBLIVION CORE (model-independent state)\n"
             + json.dumps(
@@ -1237,6 +1264,8 @@ class OblivionCore:
                     "recent_learning_experiences": experiences,
                     "recent_response_reflections": reflections,
                     "provisional_learning_insights": insights,
+                    "latest_self_evaluation": self_evaluation,
+                    "recent_learning_failures": learning_failures,
                 },
                 ensure_ascii=False, indent=2,
             )
