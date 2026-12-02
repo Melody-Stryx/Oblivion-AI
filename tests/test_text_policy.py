@@ -141,10 +141,9 @@ def test_discards_full_prompt_monologue_until_explicit_architecture_finding():
         "This avoids reparsing unchanged Python files on repeated inspections.\\n"
     )
     assert sanitize_output(source) == (
-        "Cache the architecture snapshot between source changes.\\n"
+        "Optimization: Cache the architecture snapshot between source changes.\\n"
         "This avoids reparsing unchanged Python files on repeated inspections.\\n"
     )
-
 
 def test_does_not_leak_monologue_when_no_finding_is_produced():
     source = (
