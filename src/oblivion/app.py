@@ -688,6 +688,8 @@ class ChatWindow(QMainWindow):
             self.composer.setPlainText(prompt)
             self.send_button.setEnabled(True)
             self._send()
+        else:
+            self._maybe_start_self_improvement()
 
     def _refresh_learning_button(self) -> None:
         count = len(self.core.pending_observations(limit=500))
@@ -761,6 +763,7 @@ class ChatWindow(QMainWindow):
             self.core.review_observation(observation_id, agree=agree)
             refresh()
             self._refresh_learning_button()
+            self._maybe_start_self_improvement()
 
         def review_all(agree: bool) -> None:
             if not agree:
@@ -775,6 +778,7 @@ class ChatWindow(QMainWindow):
             self.core.review_all_observations(agree=agree)
             refresh()
             self._refresh_learning_button()
+            self._maybe_start_self_improvement()
 
         agree_button.clicked.connect(lambda: review(True))
         disagree_button.clicked.connect(lambda: review(False))
@@ -1161,10 +1165,11 @@ class ChatWindow(QMainWindow):
             or self.thread is not None
             or self.learning_thread is not None
             or self.self_improvement_thread is not None
+            or self.observation_thread is not None
         ):
             return
         try:
-            if not self.self_improvement_engine.should_run(self.store):
+            if not self.self_improvement_engine.should_run(self.store, core=self.core):
                 return
         except Exception as exc:
             self._set_status(f"Self-review unavailable: {exc}")
