@@ -106,8 +106,9 @@ class LocalVisionAnalyzer:
 
             # Do not execute a downloaded binary unless Windows validates its
             # Authenticode signature and the signing identity is Ollama.
+            escaped_installer = str(installer_path).replace("'", "''")
             verify_script = (
-                "$s = Get-AuthenticodeSignature -LiteralPath $args[0]; "
+                f"$s = Get-AuthenticodeSignature -LiteralPath '{escaped_installer}'; "
                 "if ($s.Status -ne 'Valid' -or "
                 "$s.SignerCertificate.Subject -notmatch 'Ollama') { exit 23 }"
             )
@@ -159,6 +160,13 @@ class LocalVisionAnalyzer:
         executable = self._ollama_executable()
         if not executable:
             executable = self._install_ollama()
+            # The Windows installer may already have launched the tray service.
+            try:
+                response = requests.get(f"{self.config.endpoint}/api/tags", timeout=1.5)
+                response.raise_for_status()
+                return
+            except requests.RequestException:
+                pass
         kwargs: dict[str, Any] = {
             "stdin": DEVNULL,
             "stdout": DEVNULL,
