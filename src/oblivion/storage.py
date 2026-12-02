@@ -280,6 +280,39 @@ class ConversationStore:
                 (now, row[0]),
             )
 
+
+    def edit_user_message_and_truncate(self, message_id: int, content: str) -> list[str]:
+        """Edit a user message and remove all later turns; return deleted attachment paths."""
+        now = self._now()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT conversation_id FROM messages WHERE id=? AND role='user'",
+                (int(message_id),),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Only an existing user message can be edited.")
+            conversation_id = str(row[0])
+            paths = [str(item[0]) for item in db.execute(
+                """
+                SELECT a.path FROM message_attachments AS a
+                JOIN messages AS m ON m.id=a.message_id
+                WHERE m.conversation_id=? AND m.id>?
+                """, (conversation_id, int(message_id))
+            ).fetchall()]
+            db.execute(
+                "DELETE FROM messages WHERE conversation_id=? AND id>?",
+                (conversation_id, int(message_id)),
+            )
+            db.execute(
+                "UPDATE messages SET content=?,created_at=? WHERE id=?",
+                (str(content), now, int(message_id)),
+            )
+            db.execute(
+                "UPDATE conversations SET updated_at=? WHERE id=?",
+                (now, conversation_id),
+            )
+        return paths
+
     def delete_empty_message(self, message_id: int) -> None:
         """Remove an unused empty streaming placeholder."""
         with self._connect() as db:
