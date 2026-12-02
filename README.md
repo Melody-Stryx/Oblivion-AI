@@ -99,11 +99,12 @@ reflection, and feedback. She compares the architecture map and source-hash-boun
 code study with runtime counts and failure records. Each accepted finding must
 cite a real project path, a symbol in that file, and an exact source excerpt.
 The report distinguishes connected, partially connected, missing, failing,
-and unverified capabilities. The first evaluation runs during the first idle
-review; subsequent evaluations are batched after six additional learning
-evidence records. Findings are saved as experiences and supplied to the
-autonomous code-review process. The **Self-evaluation** button opens the latest
-report. An evaluation is not proof that runtime behaviour or tests passed.
+and unverified capabilities. The first evaluation runs during the first complete idle review after
+the source-study pass is current; subsequent evaluations are batched after six
+additional learning evidence records. Findings are saved as experiences,
+included in live reasoning context, and supplied to the autonomous code-review
+process. The **Self-evaluation** button opens the latest report. An evaluation
+is not proof that runtime behaviour or tests passed.
 
 ## Live observation and confidence-gated learning
 
