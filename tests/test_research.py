@@ -91,3 +91,19 @@ def test_research_rejects_private_and_non_http_targets(tmp_path):
         engine._public_url("http://127.0.0.1/admin")
     with pytest.raises(ValueError):
         engine._public_url("file:///etc/passwd")
+
+
+
+def test_research_library_can_be_retrieved_for_future_conversations(tmp_path):
+    engine = ResearchEngine(tmp_path / "research.json")
+    engine._save_knowledge(
+        "Python free-threading architecture",
+        "Free-threaded CPython changes interpreter locking and extension compatibility.",
+        [{"title": "Python docs", "url": "https://docs.python.org/3/howto/free-threading-python.html", "text": "Primary source"}],
+    )
+
+    context = engine.context_for("Explain Python free-threading architecture")
+
+    assert "Free-threaded CPython" in context
+    assert "docs.python.org" in context
+    assert "not guaranteed current" in context
