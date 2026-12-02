@@ -1892,6 +1892,7 @@ class ChatWindow(QMainWindow):
                 event.ignore()
                 return
 
+        self.vision_analyzer.close()
         self.model.close()
         super().closeEvent(event)
 
