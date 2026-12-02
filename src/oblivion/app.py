@@ -1091,7 +1091,7 @@ class ChatWindow(QMainWindow):
                 "checked. If you cannot execute a task with the capabilities currently available, say so plainly "
                 "and explain the missing capability or blocker. If an operation fails, report the specific error "
                 "and what was or was not changed, then ask whether the user wants a retry using a different, "
-                "workable approach. Never silently abandon a submitted task or imply success without evidence.\\n"
+                "workable approach. Never silently abandon a submitted task or imply success without evidence.\n"
                 "For complex tasks, identify the real problem, break it down, consider alternatives, test "
                 "assumptions, and check that conclusions follow from evidence. Verify facts when reliable sources "
                 "are available. Distinguish known facts, inference, uncertainty, and speculation. Never invent "
