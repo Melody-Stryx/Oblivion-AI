@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, QThread, Signal, Qt, QTimer
 from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-    QDialog, QInputDialog, QMainWindow, QMessageBox, QPushButton, QTextBrowser,
+    QCheckBox, QDialog, QInputDialog, QMainWindow, QMessageBox, QPushButton, QTextBrowser,
     QTextEdit, QVBoxLayout, QWidget,
 )
 
@@ -375,7 +375,9 @@ class ChatWindow(QMainWindow):
         self.observation_thread: QThread | None = None
         self.observation_worker: ObservationWorker | None = None
         self._observation_retry_after = 0.0
+        self._next_observation_at = 0.0
         self._observation_failures = 0
+        self._pending_chat_prompt: str | None = None
         self._last_observation_summary = ""
         self.observation_timer = QTimer(self)
         self.observation_timer.setInterval(1000)
@@ -546,6 +548,7 @@ class ChatWindow(QMainWindow):
             or self.thread is not None or self.learning_thread is not None
             or self.self_improvement_thread is not None
             or time.monotonic() < self._observation_retry_after
+            or time.monotonic() < self._next_observation_at
         ):
             return
         try:
@@ -557,7 +560,9 @@ class ChatWindow(QMainWindow):
                 return
             decision = ResourceManager.decide(snapshot)
             if decision.mode != "local":
+                self._next_observation_at = time.monotonic() + decision.analysis_cooldown
                 return
+            self._next_observation_at = time.monotonic() + decision.analysis_cooldown
             self.observation_thread = QThread()
             self.observation_worker = ObservationWorker(snapshot, self.vision_analyzer)
             self.observation_worker.moveToThread(self.observation_thread)
@@ -579,6 +584,8 @@ class ChatWindow(QMainWindow):
     ) -> None:
         self._observation_failures = 0
         self._observation_retry_after = 0.0
+        if self._closing or not self.observation_timer.isActive():
+            return
         if not summary or summary == self._last_observation_summary:
             return
         self._last_observation_summary = summary
@@ -598,6 +605,11 @@ class ChatWindow(QMainWindow):
     def _observation_thread_finished(self) -> None:
         self.observation_thread = None
         self.observation_worker = None
+        if self._pending_chat_prompt and not self._closing:
+            prompt, self._pending_chat_prompt = self._pending_chat_prompt, None
+            self.composer.setPlainText(prompt)
+            self.send_button.setEnabled(True)
+            self._send()
 
     def _refresh_learning_button(self) -> None:
         count = len(self.core.pending_observations(limit=500))
@@ -613,6 +625,13 @@ class ChatWindow(QMainWindow):
             "Agree to retain one as a reviewed experience, or disagree to reject it. "
             "Screenshots themselves are never saved."
         ))
+        pause_box = QCheckBox("Pause screen observation")
+        pause_box.setChecked(not self.observation_timer.isActive())
+        pause_box.toggled.connect(
+            lambda paused: self.observation_timer.stop()
+            if paused else self.observation_timer.start()
+        )
+        layout.addWidget(pause_box)
         items = QListWidget()
         layout.addWidget(items, 1)
         actions = QHBoxLayout()
@@ -805,7 +824,16 @@ class ChatWindow(QMainWindow):
 
     def _send(self) -> None:
         prompt = self.composer.toPlainText().strip()
-        if not prompt or self.thread is not None or not self.conversation_id:
+        if (
+            not prompt or self.thread is not None or not self.conversation_id
+            or self._pending_chat_prompt is not None
+        ):
+            return
+        if self.observation_thread is not None:
+            self._pending_chat_prompt = prompt
+            self.composer.clear()
+            self.send_button.setEnabled(False)
+            self._set_status("Message queued. Screen analysis will yield before chat starts.")
             return
         try:
             if not self.model.loaded:
