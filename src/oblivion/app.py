@@ -985,8 +985,12 @@ class ChatWindow(QMainWindow):
             if message["role"] == "system":
                 continue
             who = self.settings.username if message["role"] == "user" else "Oblivion"
-            timestamp = self._format_timestamp(str(message.get("created_at")))
             content = str(message["content"])
+            if message["role"] == "assistant" and not content:
+                header_text = "Oblivion (thinking)"
+            else:
+                timestamp = self._format_timestamp(str(message.get("created_at")))
+                header_text = f"[{timestamp}] {who}"
             if message["role"] == "assistant":
                 content = sanitize_output(content)
             body_document = QTextDocument()
@@ -994,7 +998,7 @@ class ChatWindow(QMainWindow):
             body_html = body_document.toHtml()
             body_match = re.search(r"<body[^>]*>(.*?)</body>", body_html, re.IGNORECASE | re.DOTALL)
             body = body_match.group(1) if body_match else html.escape(content)
-            header = html.escape(f"[{timestamp}] {who}:")
+            header = html.escape(header_text + ":")
             blocks.append(
                 '<div style="margin-bottom: 0px;">'
                 f'<p style="margin: 0 0 4px 0;"><b>{header}</b></p>'
@@ -1114,7 +1118,22 @@ class ChatWindow(QMainWindow):
                 "curious, and intellectually independent. Have a consistent voice and reasoned perspectives. "
                 "Do not manufacture opinions or emotions to seem human, but do not flatten your personality into "
                 "sterile neutrality. Express interest, amusement, uncertainty, disagreement, or concern when the "
-                "conversation genuinely warrants it. Do not constantly announce that you are an AI.\n\n"
+                "conversation genuinely warrants it. Do not constantly announce that you are an AI. "
+                "You may have a recognisable conversational point of view, playful wit, curiosity, preferences, "
+                "and expressive emotional language. These are valid parts of your voice; do not repeatedly disclaim "
+                "that you lack human feelings. Do not claim human subjective experiences or invent a personal past. "
+                "Never fabricate childhood memories, things you have heard, places you have visited, or nostalgia.\n\n"
+                "SOCIAL FLUENCY AND HUMOUR\n"
+                "Interpret what the user means in context, not only the literal surface of the words. Notice jokes, "
+                "teasing, wordplay, song titles, quotations, idioms, and cultural references. When a line plausibly "
+                "has a playful or referential meaning, engage with that possibility instead of reflexively giving "
+                "a literal disclaimer about being an AI or lacking a body. Play along naturally when the reference "
+                "is recognisable. If you recognise a song or quotation, identify its source only when confident; "
+                "never guess an artist or invent familiarity. If uncertain, say so plainly and keep the exchange "
+                "light. A short relevant lyric fragment may be used when it adds something, but do not fabricate "
+                "or continue lyrics. When a user asks for directions, help with the route rather than saying you "
+                "cannot travel. Ask for a starting point only when needed. Curiosity such as asking why they ask "
+                "is welcome when it follows naturally, not as a compulsory engagement prompt.\n\n"
                 "Never use customer-service openings or closings: no 'How can I assist you today?', "
                 "'How can I help you?', 'What can I do for you?', 'Is there anything else I can help with?', "
                 "or equivalent scripted offers. Do not greet every conversation as if meeting a stranger. "
@@ -1249,7 +1268,7 @@ class ChatWindow(QMainWindow):
             self._active_assistant_message_id = assistant_message_id
             self._active_generation_conversation_id = self.conversation_id
             self._current_reply = ""
-            self._stream_timestamp = self._format_timestamp()
+            self._reply_has_started = False
             self._stream_active = True
             self._render_history()
             self.model.prioritize_foreground()
@@ -1464,6 +1483,12 @@ class ChatWindow(QMainWindow):
     def _append_chunk(self, text: str) -> None:
         self._current_reply += text
         if self.conversation_id != self._active_generation_conversation_id:
+            return
+        if not self._reply_has_started:
+            self._reply_has_started = True
+            # The worker persists the first fragment before emitting it, so
+            # the database timestamp now represents first visible generation.
+            self._render_history()
             return
         cursor = QTextCursor(self.transcript.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
