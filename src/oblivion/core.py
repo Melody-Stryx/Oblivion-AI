@@ -437,17 +437,28 @@ class OblivionCore:
             )
             if cursor.rowcount != 1:
                 return False
+            experience_id = str(uuid.uuid4())
+            source = " | ".join(value for value in (row[2], row[3]) if value)
             if agree:
-                experience_id = str(uuid.uuid4())
-                source = " | ".join(value for value in (row[2], row[3]) if value)
+                kind = "screen_observation"
+                summary = row[0]
+                details = row[1]
                 confidence = min(0.99, float(row[4]) + 0.25)
-                db.execute(
-                    """INSERT INTO core_experiences(
-                        id,kind,summary,details,source,confidence,created_at
-                    ) VALUES(?,?,?,?,?,?,?)""",
-                    (experience_id, "screen_observation", row[0], row[1],
-                     source, confidence, now),
+            else:
+                kind = "screen_observation_feedback"
+                summary = "User disagreed with this screen interpretation: " + row[0]
+                details = (
+                    "The user explicitly rejected this interpretation. The reason is unknown. "
+                    "Do not repeat it as a fact or infer why it was wrong. Original details: "
+                    + str(row[1])
                 )
+                confidence = 1.0
+            db.execute(
+                """INSERT INTO core_experiences(
+                    id,kind,summary,details,source,confidence,created_at
+                ) VALUES(?,?,?,?,?,?,?)""",
+                (experience_id, kind, summary, details, source, confidence, now),
+            )
         return True
 
     def record_experience(
@@ -1097,7 +1108,9 @@ class OblivionCore:
               "Screen observations are user-reviewed interpretations of visual evidence, "
               "not proof of a user's identity, intent, preferences, or stable habits. Preserve "
               "their original context and confidence, and seek independent corroboration before "
-              "generalising them. Provisional learning insights are hypotheses supported by the "
+              "generalising them. Explicit screen-observation feedback records whether the user "
+              "agreed or disagreed, not why; never invent a reason for disagreement. Provisional "
+              "learning insights are hypotheses supported by the "
               "listed evidence, not established facts; verify them before relying on them. "
               "Do not claim listed future capabilities are already implemented."
         )
