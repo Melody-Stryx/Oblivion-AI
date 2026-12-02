@@ -1030,20 +1030,30 @@ class ChatWindow(QMainWindow):
 
     def _manage_memories(self) -> None:
         dialog = QDialog(self)
-        dialog.setWindowTitle("Correct Oblivion's memories")
+        dialog.setWindowTitle("Oblivion's memories")
         dialog.setMinimumSize(680, 420)
         layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel("Select a memory to correct its wording or mark it as incorrect. Corrected memories retain their original source history."))
+        layout.addWidget(QLabel("Memories are grouped by category. Select one to correct its wording or mark it as incorrect. Corrections retain the original source history."))
         memory_list = QListWidget()
         layout.addWidget(memory_list, 1)
         def refresh() -> None:
             memory_list.clear()
-            for memory in self.core.active_memories(limit=500):
-                source = memory.get("source_conversation_title") or "Unknown conversation"
-                label = f"[{memory['category']}] {memory['content']}\nEvidence: {memory['evidence']} | Source: {source}"
-                item = QListWidgetItem(label)
-                item.setData(Qt.ItemDataRole.UserRole, memory["id"])
-                memory_list.addItem(item)
+            memories = self.core.active_memories(limit=500)
+            grouped: dict[str, list[dict]] = {}
+            for memory in memories:
+                grouped.setdefault(str(memory.get("category", "other")), []).append(memory)
+            for category in sorted(grouped):
+                heading = QListWidgetItem(
+                    f"{category.replace('_', ' ').title()} ({len(grouped[category])})"
+                )
+                heading.setFlags(Qt.ItemFlag.NoItemFlags)
+                memory_list.addItem(heading)
+                for memory in grouped[category]:
+                    source = memory.get("source_conversation_title") or "Unknown conversation"
+                    label = f"{memory['content']}\nEvidence: {memory['evidence']} | Source: {source}"
+                    item = QListWidgetItem(label)
+                    item.setData(Qt.ItemDataRole.UserRole, memory["id"])
+                    memory_list.addItem(item)
         def selected_memory() -> dict | None:
             item = memory_list.currentItem()
             if item is None:
