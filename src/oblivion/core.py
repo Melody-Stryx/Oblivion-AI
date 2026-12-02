@@ -482,7 +482,7 @@ class OblivionCore:
                 return False
             experience_id = str(uuid.uuid4())
             source = " | ".join(value for value in (row[2], row[3]) if value)
-            source = " | ".join(value for value in (source, f"acceptance: {review_method}") if value)
+            source = " | ".join(value for value in (source, f"review method: {review_method}") if value)
             if agree:
                 kind = "screen_observation"
                 summary = row[0]
@@ -503,7 +503,7 @@ class OblivionCore:
                     "Do not repeat it as a fact or infer why it was wrong. Original details: "
                     + str(row[1])
                 )
-                confidence = 1.0
+                confidence = float(row[4])
             db.execute(
                 """INSERT INTO core_experiences(
                     id,kind,summary,details,source,confidence,created_at
