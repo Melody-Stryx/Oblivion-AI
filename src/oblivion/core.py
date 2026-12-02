@@ -420,14 +420,35 @@ class OblivionCore:
         return [dict(zip(keys, row)) for row in rows]
 
     def review_observation(self, observation_id: str, *, agree: bool) -> bool:
-        """Accept or reject one observation without rewriting the original evidence."""
+        """Accept or reject one observation, preserving its original evidence."""
         with self._connect() as db:
+            row = db.execute(
+                """SELECT summary,details,foreground_process,foreground_title,confidence
+                   FROM core_observations WHERE id=? AND status='pending'""",
+                (observation_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            now = self._now()
             cursor = db.execute(
                 """UPDATE core_observations SET status=?, reviewed_at=?
                    WHERE id=? AND status='pending'""",
-                ("accepted" if agree else "rejected", self._now(), observation_id),
+                ("accepted" if agree else "rejected", now, observation_id),
             )
-        return cursor.rowcount == 1
+            if cursor.rowcount != 1:
+                return False
+            if agree:
+                experience_id = str(uuid.uuid4())
+                source = " | ".join(value for value in (row[2], row[3]) if value)
+                confidence = min(0.99, float(row[4]) + 0.25)
+                db.execute(
+                    """INSERT INTO core_experiences(
+                        id,kind,summary,details,source,confidence,created_at
+                    ) VALUES(?,?,?,?,?,?,?)""",
+                    (experience_id, "screen_observation", row[0], row[1],
+                     source, confidence, now),
+                )
+        return True
 
     def record_experience(
         self, kind: str, summary: str, details: str = "",
