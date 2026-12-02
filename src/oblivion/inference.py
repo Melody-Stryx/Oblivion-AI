@@ -69,11 +69,23 @@ class LocalModel:
         r"\b(multiple files|codebase|repository|project-wide|regression test)\b",
     )
 
-    def _reasoning_budget(self, messages: Sequence[dict[str, str]]) -> int:
+    @staticmethod
+    def _message_text(content: Any) -> str:
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return " ".join(
+                str(part.get("text", ""))
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+        return str(content or "")
+
+    def _reasoning_budget(self, messages: Sequence[dict[str, Any]]) -> int:
         """Use minimal deliberation for conversation; reserve it for demanding work."""
         import re
         latest = next(
-            (str(item.get("content", "")) for item in reversed(messages)
+            (self._message_text(item.get("content", "")) for item in reversed(messages)
              if item.get("role") == "user"),
             "",
         )
@@ -90,8 +102,18 @@ class LocalModel:
         except (AttributeError, TypeError, ValueError):
             return 8192
 
-    def _message_token_count(self, message: dict[str, str]) -> int:
-        content = str(message.get("content", ""))
+    def _message_token_count(self, message: dict[str, Any]) -> int:
+        raw_content = message.get("content", "")
+        if isinstance(raw_content, list):
+            text_content = self._message_text(raw_content)
+            image_count = sum(
+                1 for part in raw_content
+                if isinstance(part, dict) and part.get("type") == "image_url"
+            )
+            # Reserve a conservative amount for visual patches; the native
+            # multimodal runtime accounts for the exact number during prefill.
+            return self._message_token_count({"content": text_content}) + image_count * 1024
+        content = self._message_text(raw_content)
         cached = self._token_count_cache.get(content)
         if cached is not None:
             self._token_count_cache.move_to_end(content)
@@ -116,9 +138,27 @@ class LocalModel:
                 self._token_count_cache_bytes -= len(oldest.encode("utf-8"))
         return count
 
-    def _truncate_message(self, message: dict[str, str], token_budget: int) -> dict[str, str]:
+    def _truncate_message(self, message: dict[str, Any], token_budget: int) -> dict[str, Any]:
         result = dict(message)
-        content = str(result.get("content", ""))
+        content = result.get("content", "")
+        if isinstance(content, list):
+            image_parts = [
+                part for part in content
+                if isinstance(part, dict) and part.get("type") == "image_url"
+            ]
+            text_parts = [
+                dict(part) for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            ]
+            text_budget = max(32, token_budget - len(image_parts) * 1024)
+            text = self._message_text(text_parts)
+            text_message = self._truncate_message({"content": text}, text_budget)
+            result["content"] = (
+                [{"type": "text", "text": text_message["content"]}]
+                + image_parts
+            )
+            return result
+        content = self._message_text(content)
         tokenizer = getattr(self._model, "tokenize", None)
         detokenizer = getattr(self._model, "detokenize", None)
         if callable(tokenizer) and callable(detokenizer):
@@ -133,7 +173,7 @@ class LocalModel:
         return result
 
     def _fit_messages_to_context(
-        self, messages: Sequence[dict[str, str]], max_tokens: int,
+        self, messages: Sequence[dict[str, Any]], max_tokens: int,
         *, context_limit_override: int | None = None,
     ) -> list[dict[str, str]]:
         """Keep core instructions and recent turns inside an adaptive context budget."""
@@ -187,6 +227,7 @@ class LocalModel:
     def __init__(self) -> None:
         self._model: Any | None = None
         self._loaded_path: str | None = None
+        self._mmproj_path: str | None = None
         self._lock = RLock()
         self._background_cancel = Event()
         self._token_count_cache: OrderedDict[str, int] = OrderedDict()
@@ -202,20 +243,51 @@ class LocalModel:
     def loaded(self) -> bool:
         return self._model is not None
 
-    def load(self, model_path: str, *, context_size: int = 8192, threads: int = 4) -> None:
+    @property
+    def supports_vision(self) -> bool:
+        return self._model is not None and self._mmproj_path is not None
+
+    def load(
+        self, model_path: str, *, mmproj_path: str | None = None,
+        context_size: int = 8192, threads: int = 4,
+    ) -> None:
         path = Path(model_path).expanduser()
         if not path.is_file() or path.suffix.lower() != ".gguf":
             raise ModelNotConfiguredError("Choose an existing GGUF model file in Settings.")
+        projector = Path(mmproj_path).expanduser() if mmproj_path else None
+        if projector is not None and (
+            not projector.is_file() or projector.suffix.lower() != ".gguf"
+        ):
+            raise ModelNotConfiguredError(
+                "Choose an existing GGUF multimodal projector (mmproj) file."
+            )
         with self._lock:
-            if self._loaded_path == str(path.resolve()) and self._model is not None:
+            if (
+                self._loaded_path == str(path.resolve())
+                and self._mmproj_path == (str(projector.resolve()) if projector else None)
+                and self._model is not None
+            ):
                 return
             self.close()
             try:
                 from llama_cpp import Llama
+                chat_handler = None
+                if projector is not None:
+                    from llama_cpp.llama_multimodal import GenericMTMDChatHandler
+                    chat_handler = GenericMTMDChatHandler(
+                        chat_format=None,
+                        mmproj_path=str(projector),
+                        verbose=True,
+                    )
             except ImportError as exc:
-                raise RuntimeError("llama-cpp-python is not installed. Install the project dependencies first.") from exc
+                raise RuntimeError(
+                    "This llama-cpp-python build does not include native multimodal support. "
+                    "Update Oblivion's CUDA inference engine before loading a projector."
+                ) from exc
             self._model = Llama(
                 model_path=str(path),
+                mmproj_path=str(projector) if projector else None,
+                chat_handler=chat_handler,
                 n_ctx=max(2048, min(32768, int(context_size))),
                 n_threads=max(1, min(64, int(threads))),
                 n_batch=512,
@@ -225,6 +297,7 @@ class LocalModel:
                 verbose=True,
             )
             self._loaded_path = str(path.resolve())
+            self._mmproj_path = str(projector.resolve()) if projector else None
             self._token_count_cache.clear()
             self._token_count_cache_bytes = 0
 
@@ -249,6 +322,10 @@ class LocalModel:
                 messages, bounded_max_tokens,
                 context_limit_override=prompt_context_limit,
             )
+            request_messages = [
+                {"role": item["role"], "content": item.get("content", "")}
+                for item in request_messages
+            ]
             response_limit = bounded_max_tokens if not fast_path else min(bounded_max_tokens, 384)
             started = time.perf_counter()
             stream = self._model.create_chat_completion(
@@ -302,6 +379,10 @@ class LocalModel:
                 raise InferenceInterruptedError("Background inference yielded to foreground chat.")
             bounded_max_tokens = max(64, min(2048, int(max_tokens)))
             request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
+            request_messages = [
+                {"role": item["role"], "content": item.get("content", "")}
+                for item in request_messages
+            ]
             stream = self._model.create_chat_completion(
                 messages=request_messages,
                 max_tokens=bounded_max_tokens,
@@ -323,6 +404,7 @@ class LocalModel:
         with self._lock:
             model, self._model = self._model, None
             self._loaded_path = None
+            self._mmproj_path = None
             self._token_count_cache.clear()
             self._token_count_cache_bytes = 0
             if model is not None:
