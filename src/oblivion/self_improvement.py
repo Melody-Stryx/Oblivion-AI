@@ -133,6 +133,7 @@ class SelfImprovementEngine:
 
     def _self_evaluate(self, *, model, core, architecture, study_engine, files, code_study):
         """Compare implemented components with their real runtime connections."""
+        learning_count = core.learning_observation_count()
         state = self._state()
         if not self._interval_due(
             state, "last_self_evaluation_attempt_at", self.SELF_EVALUATION_INTERVAL
