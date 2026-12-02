@@ -672,7 +672,16 @@ class CodeModEngine:
             )
 
         changes = {Path(path): content for path, content in generated.items()}
-        checks = self._validate_and_test(changes)
+        def validate_candidate(candidate: dict[Path, str | None]) -> dict[str, Any]:
+            try:
+                return self._validate_and_test(candidate)
+            except Exception as exc:
+                return {
+                    "syntax": "failed", "tests": "failed",
+                    "test_output": f"{type(exc).__name__}: {exc}"[-12000:],
+                }
+
+        checks = validate_candidate(changes)
         repair_history: list[dict[str, Any]] = []
         # A failed check is actionable feedback, not an automatic dead end.
         # Allow two evidence-led correction attempts, validating each complete
@@ -689,7 +698,7 @@ class CodeModEngine:
                 changes = self._repair_failed_changes(
                     request, plan, changes, checks, model, background=background,
                 )
-                checks = self._validate_and_test(changes)
+                checks = validate_candidate(changes)
                 failure["diagnosis"] = "Repair generated and revalidated."
                 failure["result"] = checks.get("tests")
             except Exception as repair_error:
