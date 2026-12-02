@@ -139,6 +139,7 @@ class MemoryLearner:
                 ],
                 max_tokens=350,
                 temperature=0.0,
+                background=True,
             )
         except Exception:
             return False
@@ -237,6 +238,7 @@ class MemoryLearner:
                 ],
                 max_tokens=700,
                 temperature=0.0,
+                background=True,
             )
         except Exception:
             return 0
