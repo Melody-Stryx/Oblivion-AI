@@ -442,6 +442,9 @@ class ChatWindow(QMainWindow):
         self.benchmark_thread: QThread | None = None
         self.benchmark_worker: BenchmarkWorker | None = None
         self._benchmark_message_id: int | None = None
+        self._benchmark_file_dialog: QFileDialog | None = None
+        self._benchmark_waiting_for_dataset = False
+        self._benchmark_dataset_path: Path | None = None
         self.learning_thread: QThread | None = None
         self.learning_worker: MemoryWorker | None = None
         self._pending_memory_jobs: list[tuple[str, int, str]] = [
@@ -1039,7 +1042,7 @@ class ChatWindow(QMainWindow):
     def _send(self) -> None:
         prompt = self.composer.toPlainText().strip()
         if (
-            not prompt or self.thread is not None or self.benchmark_thread is not None
+            not prompt or self.thread is not None
             or not self.conversation_id or self._pending_chat_prompt is not None
         ):
             return
@@ -1049,10 +1052,22 @@ class ChatWindow(QMainWindow):
             self.send_button.setEnabled(False)
             self._set_status("Message queued. Screen analysis will yield before chat starts.")
             return
+        if re.search(r"\bbenchmark(?:ing)?\b", prompt, re.IGNORECASE) and re.search(
+            r"\b(are you|is it|status|progress|how long|what(?:'s| is) happening)\b",
+            prompt, re.IGNORECASE,
+        ):
+            self._record_benchmark_status(prompt)
+            return
         if re.search(r"\bbenchmark(?:ing)?\b", prompt, re.IGNORECASE) and not re.search(
             r"\b(what is|define|explain|don't|do not|never|avoid)\b", prompt, re.IGNORECASE
         ):
-            self._start_benchmark_request(prompt)
+            if self.benchmark_thread is not None or self._benchmark_waiting_for_dataset:
+                self._record_benchmark_status(prompt)
+            else:
+                self._start_benchmark_request(prompt)
+            return
+        if re.search(r"\b(what date is it|what is the date|what day is it|today'?s date)\b", prompt, re.IGNORECASE):
+            self._record_current_datetime(prompt)
             return
         try:
             if not self.model.loaded:
@@ -1152,6 +1167,12 @@ class ChatWindow(QMainWindow):
                 "Never reveal private reasoning or internal deliberation. Never output <think> tags or their "
                 "contents; provide useful conclusions and concise explanations instead."
             )}]
+            now_local = datetime.now().astimezone()
+            messages.append({"role": "system", "content": (
+                "CURRENT LOCAL DATE AND TIME (authoritative for this turn): "
+                + now_local.strftime("%A, %B %d, %Y, %I:%M:%S %p %Z")
+                + ". Use this when asked about today's date, day, or current time."
+            )})
             messages.append({"role": "system", "content": self.core.system_context()})
             messages.append({"role": "system", "content": self.architecture.context()})
             studied_code = self.code_study.context(limit=12)
@@ -1235,30 +1256,63 @@ class ChatWindow(QMainWindow):
             ]
             dataset = next((item for item in candidates if item is not None and item.is_file()), None)
 
-        if dataset is None or not dataset.is_file():
-            selected, _ = QFileDialog.getOpenFileName(
-                self, "Select labelled vision benchmark dataset",
-                str(project_root), "Benchmark datasets (*.jsonl);;All files (*)",
-            )
-            if not selected:
-                self._record_benchmark_failure(
-                    prompt,
-                    "No benchmark was run because no labelled screenshot dataset was selected. "
-                    "Select a JSONL dataset with image, prompt, and expected_contains fields "
-                    "when you ask me to run the benchmark.",
-                )
-                return
-            dataset = Path(selected)
-
         self.store.add_message(self.conversation_id, "user", prompt)
         self.composer.clear()
-        self._render_history()
         if self.store.conversation_title(self.conversation_id) == "New conversation":
             self.store.rename_conversation(self.conversation_id, prompt[:60] or "Vision benchmark")
         self._benchmark_message_id = self.store.add_message(
             self.conversation_id, "assistant", ""
         )
         self._render_history()
+
+        if dataset is None or not dataset.is_file():
+            self._benchmark_waiting_for_dataset = True
+            dialog = QFileDialog(
+                self, "Select labelled vision benchmark dataset", str(project_root)
+            )
+            dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
+            dialog.setNameFilter("Benchmark datasets (*.jsonl);;All files (*)")
+            dialog.setModal(False)
+            dialog.fileSelected.connect(self._benchmark_dataset_selected)
+            dialog.rejected.connect(self._benchmark_dataset_cancelled)
+            self._benchmark_file_dialog = dialog
+            dialog.open()
+            self.send_button.setEnabled(True)
+            self._set_status(
+                "Waiting for a labelled screenshot dataset. You can keep chatting while selecting it."
+            )
+            return
+
+        self._launch_benchmark(dataset)
+
+    def _benchmark_dataset_selected(self, selected: str) -> None:
+        dialog, self._benchmark_file_dialog = self._benchmark_file_dialog, None
+        if dialog is not None:
+            dialog.deleteLater()
+        self._benchmark_waiting_for_dataset = False
+        self._launch_benchmark(Path(selected))
+
+    def _benchmark_dataset_cancelled(self) -> None:
+        self._benchmark_file_dialog = None
+        if not self._benchmark_waiting_for_dataset:
+            return
+        self._benchmark_waiting_for_dataset = False
+        message = (
+            "The benchmark was not started because the dataset selection was cancelled. "
+            "No screenshots were tested."
+        )
+        if self._benchmark_message_id is not None:
+            self.store.append_message_content(self._benchmark_message_id, message)
+        self._benchmark_message_id = None
+        self._render_history()
+        self._set_status("Benchmark not started. Dataset selection was cancelled.")
+
+    def _launch_benchmark(self, dataset: Path) -> None:
+        if not dataset.is_file():
+            self._benchmark_failed(f"Dataset file does not exist: {dataset}")
+            return
+        project_root = Path(__file__).resolve().parents[2]
+        self._benchmark_dataset_path = dataset.resolve()
         output = project_root / "benchmark-results" / "vision-benchmark.json"
         self.benchmark_thread = QThread()
         self.benchmark_worker = BenchmarkWorker(dataset, output)
@@ -1275,17 +1329,38 @@ class ChatWindow(QMainWindow):
         self.benchmark_worker.cancelled.connect(self.benchmark_worker.deleteLater)
         self.benchmark_thread.finished.connect(self.benchmark_thread.deleteLater)
         self.benchmark_thread.finished.connect(self._benchmark_thread_finished)
-        self.send_button.setEnabled(False)
+        self.send_button.setEnabled(True)
         self.stop_button.setEnabled(True)
-        self._set_status(f"Benchmark running against local Ollama models using {dataset.name}…")
+        self._set_status(
+            f"Benchmark running against local Ollama models using {dataset.name}. Chat remains available."
+        )
         self.benchmark_thread.start()
 
-    def _record_benchmark_failure(self, prompt: str, reason: str) -> None:
-        self.composer.clear()
+    def _record_benchmark_status(self, prompt: str) -> None:
+        if self._benchmark_waiting_for_dataset:
+            status = (
+                "I have not started the benchmark yet. I am waiting for you to select "
+                "a labelled screenshot dataset in the open file dialog."
+            )
+        elif self.benchmark_thread is not None and self.benchmark_worker is not None:
+            status = (
+                f"Yes. The benchmark is running against {self.benchmark_worker.dataset.name}. "
+                "It is executing in a background worker; this conversation remains available."
+            )
+        else:
+            status = "No vision benchmark is currently running."
         self.store.add_message(self.conversation_id, "user", prompt)
-        self.store.add_message(self.conversation_id, "assistant", reason)
+        self.store.add_message(self.conversation_id, "assistant", status)
         self._render_history()
-        self._set_status("Benchmark not run. A labelled dataset is required.")
+        self._set_status(status)
+
+    def _record_current_datetime(self, prompt: str) -> None:
+        now_local = datetime.now().astimezone()
+        answer = "Yes. It is " + now_local.strftime("%A, %B %d, %Y, %I:%M %p %Z") + "."
+        self.store.add_message(self.conversation_id, "user", prompt)
+        self.store.add_message(self.conversation_id, "assistant", answer)
+        self._render_history()
+        self._set_status("Ready")
 
     def _benchmark_completed(self, report: dict) -> None:
         models = report.get("models", [])
@@ -1345,8 +1420,8 @@ class ChatWindow(QMainWindow):
         self.benchmark_worker = None
         self._benchmark_message_id = None
         if not self._closing:
-            self.send_button.setEnabled(True)
-            self.stop_button.setEnabled(False)
+            self.send_button.setEnabled(self.thread is None)
+            self.stop_button.setEnabled(self.thread is not None)
             self._start_next_memory_job()
             self._maybe_start_self_improvement()
 
@@ -1401,8 +1476,13 @@ class ChatWindow(QMainWindow):
         self.cancel_event = None
         self.model.resume_background()
         self.send_button.setEnabled(True)
-        self.stop_button.setEnabled(False)
-        self._set_status("Ready" if self.model.loaded else "Model not loaded")
+        self.stop_button.setEnabled(self.benchmark_worker is not None)
+        if self._benchmark_waiting_for_dataset:
+            self._set_status("Waiting for a labelled benchmark dataset. Chat remains available.")
+        elif self.benchmark_worker is not None:
+            self._set_status("Vision benchmark still running. Chat remains available.")
+        else:
+            self._set_status("Ready" if self.model.loaded else "Model not loaded")
 
         # Learning is queued independently of response generation. If a newer
         # chat pre-empts a background pass, the interrupted message is retried.
@@ -1430,6 +1510,7 @@ class ChatWindow(QMainWindow):
     def _start_next_memory_job(self) -> None:
         if (
             self._closing or not self.model.loaded or self.thread is not None
+            or self.benchmark_thread is not None or self._benchmark_waiting_for_dataset
             or self.learning_thread is not None or self.self_improvement_thread is not None
             or self.observation_thread is not None
         ):
@@ -1574,14 +1655,16 @@ class ChatWindow(QMainWindow):
                 self._maybe_start_self_improvement()
 
     def _stop(self) -> None:
+        stopping: list[str] = []
         if self.benchmark_worker is not None:
             self.benchmark_worker.cancel_event.set()
-            self.stop_button.setEnabled(False)
-            self._set_status("Stopping benchmark after the current model request…")
-            return
+            stopping.append("benchmark after its current model request")
         if self.cancel_event:
             self.cancel_event.set()
-            self._set_status("Stopping generation…")
+            stopping.append("chat generation")
+        if stopping:
+            self.stop_button.setEnabled(False)
+            self._set_status("Stopping " + " and ".join(stopping) + "…")
 
     def closeEvent(self, event) -> None:
         self._closing = True
