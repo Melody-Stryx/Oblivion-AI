@@ -99,6 +99,17 @@ class OblivionCore:
                         CHECK(confidence >= 0.0 AND confidence <= 1.0),
                     created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS core_learning_jobs (
+                    message_id INTEGER PRIMARY KEY,
+                    conversation_id TEXT NOT NULL,
+                    user_text TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending'
+                        CHECK(status IN ('pending','complete')),
+                    created_at TEXT NOT NULL,
+                    completed_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_core_learning_jobs_pending
+                    ON core_learning_jobs(status, created_at);
                 CREATE TABLE IF NOT EXISTS core_memories (
                     id TEXT PRIMARY KEY,
                     category TEXT NOT NULL,
@@ -812,6 +823,47 @@ class OblivionCore:
             ).fetchall()
         keys = ("kind", "summary", "details", "source", "created_at")
         return [dict(zip(keys, row)) for row in rows]
+
+    def queue_learning_job(
+        self, conversation_id: str, message_id: int, user_text: str
+    ) -> bool:
+        """Persist one response's learning work; completed messages are never requeued."""
+        if not conversation_id or not user_text.strip() or int(message_id) <= 0:
+            return False
+        with self._connect() as db:
+            db.execute(
+                """INSERT OR IGNORE INTO core_learning_jobs(
+                    message_id,conversation_id,user_text,status,created_at
+                ) VALUES(?,?,?,'pending',?)""",
+                (int(message_id), str(conversation_id), str(user_text), self._now()),
+            )
+            row = db.execute(
+                "SELECT status FROM core_learning_jobs WHERE message_id=?",
+                (int(message_id),),
+            ).fetchone()
+        return bool(row and row[0] == "pending")
+
+    def pending_learning_jobs(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT conversation_id,message_id,user_text
+                   FROM core_learning_jobs WHERE status='pending'
+                   ORDER BY created_at,message_id LIMIT ?""",
+                (max(1, min(int(limit), 500)),),
+            ).fetchall()
+        return [
+            {"conversation_id": row[0], "message_id": row[1], "user_text": row[2]}
+            for row in rows
+        ]
+
+    def complete_learning_job(self, message_id: int) -> bool:
+        with self._connect() as db:
+            cursor = db.execute(
+                """UPDATE core_learning_jobs SET status='complete',completed_at=?
+                   WHERE message_id=? AND status='pending'""",
+                (self._now(), int(message_id)),
+            )
+        return cursor.rowcount == 1
 
     def record_reflection(
         self, *, outcome: str, lesson: str, feedback_quote: str,
