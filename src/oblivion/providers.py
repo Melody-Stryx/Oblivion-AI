@@ -61,6 +61,15 @@ class LocalVisionAnalyzer:
         self.config = config or VisionConfig.from_environment()
         self._managed_process: subprocess.Popen | None = None
         self._provision_lock = threading.Lock()
+        self._active_response_lock = threading.Lock()
+        self._active_response: requests.Response | None = None
+
+    def cancel_active(self) -> None:
+        """Abort an in-flight observation request when foreground chat needs the GPU."""
+        with self._active_response_lock:
+            response, self._active_response = self._active_response, None
+        if response is not None:
+            response.close()
 
     @staticmethod
     def _ollama_executable() -> str | None:
@@ -280,11 +289,20 @@ class LocalVisionAnalyzer:
                 # Cleanup is best-effort; never mask the application's shutdown.
                 pass
 
-    def analyse(self, image_bytes: bytes, prompt: str) -> str:
+    def analyse(
+        self, image_bytes: bytes, prompt: str,
+        *, cancel: threading.Event | None = None,
+    ) -> str:
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("Screen observation yielded to foreground chat.")
         if not self.config.model:
             raise RuntimeError("Set OBLIVION_OLLAMA_MODEL to a local vision-capable model.")
         tags = self._ensure_service()
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("Screen observation yielded to foreground chat.")
         self._ensure_model(tags)
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("Screen observation yielded to foreground chat.")
         payload = {
             "model": self.config.model,
             "messages": [{
@@ -295,16 +313,33 @@ class LocalVisionAnalyzer:
             "keep_alive": "30s",
             "options": {"num_predict": 180, "num_ctx": 4096},
         }
+        response: requests.Response | None = None
         try:
             response = requests.post(
-                f"{self.config.endpoint}/api/chat", json=payload, timeout=(3, 180)
+                f"{self.config.endpoint}/api/chat", json=payload,
+                timeout=(3, 180), stream=True,
             )
+            with self._active_response_lock:
+                self._active_response = response
+            if cancel is not None and cancel.is_set():
+                response.close()
+                raise InterruptedError("Screen observation yielded to foreground chat.")
             response.raise_for_status()
+            result = response.json().get("message", {}).get("content", "").strip()
         except requests.ConnectionError as exc:
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError("Screen observation yielded to foreground chat.") from exc
             raise VisionServiceUnavailable(
                 "Ollama became unreachable during image analysis. It will be restarted automatically."
             ) from exc
-        result = response.json().get("message", {}).get("content", "").strip()
+        finally:
+            with self._active_response_lock:
+                if self._active_response is response:
+                    self._active_response = None
+            if response is not None:
+                response.close()
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("Screen observation yielded to foreground chat.")
         if not result:
             raise RuntimeError("The vision model returned an empty observation.")
         return result
