@@ -69,9 +69,9 @@ class SemanticIndex:
     def _unpack(blob: bytes) -> list[float]:
         return list(array("f", blob))
 
-    def _index_missing(self, db: sqlite3.Connection) -> None:
-        model = self._model()
-        while True:
+    def index_missing_batch(self, limit: int = 16) -> int:
+        """Index a small batch of historical messages; call from background work only."""
+        with self._connect() as db:
             rows = db.execute("""
                 SELECT m.id, m.content
                 FROM messages AS m
@@ -79,11 +79,12 @@ class SemanticIndex:
                 WHERE m.role IN ('user','assistant') AND e.message_id IS NULL
                 ORDER BY m.id
                 LIMIT ?
-            """, (BATCH_SIZE,)).fetchall()
+            """, (max(1, min(int(limit), BATCH_SIZE)),)).fetchall()
             if not rows:
-                break
-            texts = [content[:4000] for _, content in rows]
-            vectors = list(model.embed(texts))
+                return 0
+            vectors = list(self._model().embed(
+                [content[:4000] for _, content in rows]
+            ))
             if len(vectors) != len(rows):
                 raise RuntimeError("Embedding model returned an incomplete batch.")
             db.executemany(
@@ -94,6 +95,7 @@ class SemanticIndex:
                 ],
             )
             db.commit()
+            return len(rows)
 
     def search(
         self, query: str, *, exclude_conversation_id: str | None = None,
@@ -114,12 +116,17 @@ class SemanticIndex:
             if db.execute(count_sql, count_params).fetchone()[0] == 0:
                 return []
 
+            rows_available = db.execute(
+                "SELECT 1 FROM memory_embeddings WHERE model=? LIMIT 1",
+                (MODEL_NAME,),
+            ).fetchone()
+            if rows_available is None:
+                return []
             model = self._model()
             query_vector = self._unpack(
                 next(iter(model.embed([QUERY_PREFIX + query[:3900]])))
             )
             query_norm = math.sqrt(sum(value * value for value in query_vector)) or 1.0
-            self._index_missing(db)
             sql = """
                 SELECT m.conversation_id, c.title, m.role, m.content, m.created_at,
                        e.vector
