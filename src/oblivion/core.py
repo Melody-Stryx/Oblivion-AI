@@ -44,7 +44,11 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Periodic evidence-backed consolidation of recurring knowledge, relationships, contradictions, and response lessons",
             "Project-wide reversible self-editing with source inspection, dependency analysis, staged validation, and regression testing",
             "Autonomous evidence-gated self-review and reversible code improvement during idle time",
-            "Resource-aware foreground-app and screen observation with user-reviewed learning",
+            "Resource-aware foreground-app and screen observation with confidence-gated acceptance",
+            "Evidence-linked learning from accepted screen observations and explicit disagreement feedback",
+            "Runtime retrieval of relevant accepted screen observations into conversation context",
+            "Autonomous source-grounded architecture self-evaluation with traceable findings",
+            "Observable learning pipeline failures and persistent diagnostics",
         ],
         "not_yet_implemented": [
             "Independent background research",
@@ -302,6 +306,21 @@ class OblivionCore:
                 )
                 if autonomous_capability not in implemented:
                     implemented.append(autonomous_capability)
+                old_screen_capability = (
+                    "Resource-aware foreground-app and screen observation with user-reviewed learning"
+                )
+                if old_screen_capability in implemented:
+                    implemented.remove(old_screen_capability)
+                new_capabilities = [
+                    "Resource-aware foreground-app and screen observation with confidence-gated acceptance",
+                    "Evidence-linked learning from accepted screen observations and explicit disagreement feedback",
+                    "Runtime retrieval of relevant accepted screen observations into conversation context",
+                    "Autonomous source-grounded architecture self-evaluation with traceable findings",
+                    "Observable learning pipeline failures and persistent diagnostics",
+                ]
+                for capability in new_capabilities:
+                    if capability not in implemented:
+                        implemented.append(capability)
                 pending_code_editing = "Self-modification and autonomous software development"
                 if pending_code_editing in not_yet:
                     not_yet.remove(pending_code_editing)
