@@ -229,6 +229,10 @@ class MemoryWorker(QObject):
             )
         except Exception:
             pass
+        try:
+            learner.consolidate_if_due(model=self.model, core=self.core)
+        except Exception:
+            pass
         # Historical embeddings are maintained incrementally after the reply,
         # never synchronously in the user's send path.
         if self.semantic_index is not None:
