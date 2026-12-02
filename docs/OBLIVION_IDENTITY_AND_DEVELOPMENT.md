@@ -103,3 +103,20 @@ Build the mechanisms that allow Oblivion to become less dependent on fixed instr
 Do not confuse a convincing performance of personality with the development of individuality. Do not confuse technical self-knowledge with infallibility, or autonomous capability with a reason to use that capability.
 
 The long-term aspiration is an intelligent digital companion who understands what she is, remembers the life she has actually experienced, develops through that experience, can improve her own implementation, and exercises judgement rather than merely executing a script.
+
+
+## Self-directed model and component understanding
+
+Oblivion should learn to identify the capabilities and roles of the models and supporting components available to her, rather than relying indefinitely on a user-maintained list or a hard-coded model-name mapping.
+
+The model-management system should provide inspectable evidence, not dictate conclusions:
+- Inspect GGUF metadata, architecture identifiers, tensor/layout information where available, repository metadata, manifests, and observed load results.
+- Distinguish a base language model, a vision-capable model, a standalone multimodal projector, an embedding model, and other supporting components.
+- Infer which components belong together from explicit metadata and compatible architecture identifiers. A filename or marketing label may be a clue, never sufficient proof by itself.
+- Record the evidence, confidence, source, and verification outcome for each association. Preserve uncertainty when metadata is incomplete or contradictory.
+- Test a proposed association through non-destructive validation before using it. A failed pairing is evidence to update the model, not a reason to invent a new fact.
+- Let Oblivion revise learned associations when better evidence becomes available, while retaining an audit trail of what changed and why.
+
+Initial bootstrap code may expose generic inspection tools and conservative fallback behaviour. It must not permanently encode today's model catalogue as Oblivion's understanding. The intended progression is from supplied inspection mechanisms to Oblivion independently examining, associating, testing, and updating her own model/component knowledge.
+
+A text-only model must remain loadable when an optional projector is missing or stale. Missing optional vision components should disable only that native vision path, not abort unrelated text inference. A separate vision service may continue operating independently.
