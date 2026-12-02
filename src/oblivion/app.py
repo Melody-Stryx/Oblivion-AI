@@ -695,6 +695,7 @@ class ChatWindow(QMainWindow):
             self._stream_timestamp = self._format_timestamp()
             self._stream_active = True
             self._render_history()
+            self.model.prioritize_foreground()
             self.cancel_event = Event()
             self.thread = QThread()
             self.worker = GenerationWorker(
@@ -744,6 +745,7 @@ class ChatWindow(QMainWindow):
         self.thread = None
         self.worker = None
         self.cancel_event = None
+        self.model.resume_background()
         self.send_button.setEnabled(True)
         self.stop_button.setEnabled(False)
         self._set_status("Ready" if self.model.loaded else "Model not loaded")
@@ -815,6 +817,8 @@ class ChatWindow(QMainWindow):
             self._set_status(f"Self-improvement staged. Restart to apply: {files}")
         elif status == "failed":
             self._set_status(f"Self-improvement failed: {result.get('error', 'Unknown error')}")
+        elif status == "interrupted":
+            self._set_status("Background self-improvement paused for chat; it will resume when idle.")
         elif status == "no_change":
             self._set_status("Self-review complete. No justified changes found.")
         elif status == "rejected":
