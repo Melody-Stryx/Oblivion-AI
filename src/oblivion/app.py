@@ -290,7 +290,6 @@ class ChatWindow(QMainWindow):
         self.memory = ConversationMemory(self.store)
         self.model = LocalModel()
         self.model_manager = ModelManager()
-        self.conversation_id = ""
         self.cancel_event: Event | None = None
         self.thread: QThread | None = None
         self.worker: GenerationWorker | None = None
@@ -968,10 +967,6 @@ QScrollBar::handle:vertical {
 }
 QScrollBar::handle:vertical:hover {
     background: #DFA0B5;
-}
-QSplitter::handle {
-    background-color: #F1D5DE;
-    width: 3px;
 }
 QToolTip {
     background-color: #FFF8FA;
