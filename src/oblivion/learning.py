@@ -144,7 +144,7 @@ class MemoryLearner:
                 max_tokens=1800, temperature=0.0, background=True,
             )
         except Exception:
-            return 0
+            raise
         text = raw.strip()
         if text.startswith("```"):
             text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
@@ -303,7 +303,7 @@ class MemoryLearner:
                 background=True,
             )
         except Exception:
-            return False
+            raise
 
         item = _parse_reflection(raw)
         if not item:
@@ -406,7 +406,7 @@ class MemoryLearner:
                 background=True,
             )
         except Exception:
-            return 0
+            raise
 
         learned = 0
         allowed_prior_ids = {item["id"] for item in prior}
