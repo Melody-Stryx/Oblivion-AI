@@ -115,3 +115,19 @@ def test_message_attachments_are_persisted_and_retrievable(tmp_path):
     assert stored_path.read_bytes() == b"image-bytes"
     assert saved[0]["filename"] == "diagram.png"
     assert store.attachments_for_message(message_id) == saved
+
+
+def test_deleting_conversation_removes_persisted_image_files(tmp_path):
+    source = tmp_path / "photo.jpg"
+    source.write_bytes(b"photo")
+    store = ConversationStore(tmp_path / "chat.db")
+    conversation_id = store.create_conversation()
+    message_id = store.add_message(conversation_id, "user", "Look")
+    saved = store.save_message_attachments(message_id, [str(source)])
+    stored_path = __import__("pathlib").Path(saved[0]["path"])
+    assert stored_path.exists()
+
+    store.delete_conversation(conversation_id)
+
+    assert not stored_path.exists()
+    assert store.attachments_for_message(message_id) == []
