@@ -527,9 +527,12 @@ class ChatWindow(QMainWindow):
         self.learning_button.clicked.connect(self._open_learning)
         self.self_evaluation_button = QPushButton("Self-evaluation")
         self.self_evaluation_button.clicked.connect(self._open_self_evaluation)
+        self.opinions_button = QPushButton("Opinions")
+        self.opinions_button.clicked.connect(self._open_opinions)
         toolbar.addWidget(self.status, 1)
         toolbar.addWidget(self.learning_button)
         toolbar.addWidget(self.self_evaluation_button)
+        toolbar.addWidget(self.opinions_button)
         toolbar.addWidget(settings_button)
         toolbar.addWidget(models_button)
         panel_layout.addLayout(toolbar)
@@ -811,6 +814,73 @@ class ChatWindow(QMainWindow):
             view = QTextBrowser()
             view.setPlainText(rendered)
             layout.addWidget(view, 1)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button)
+        dialog.exec()
+
+    def _open_opinions(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Oblivion's opinions")
+        dialog.setMinimumSize(780, 600)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(
+            "These are Oblivion's own recorded positions. They are distinct from user preferences "
+            "and reported opinions. Confidence and status describe how firmly she currently holds each view."
+        ))
+        opinions = self.core.get_state("personhood").get("opinions", [])
+        if not opinions:
+            layout.addWidget(QLabel(
+                "No independent opinions have been recorded yet. This list will populate as "
+                "Oblivion reflects on subjects and forms evidence-grounded positions."
+            ))
+        else:
+            listing = QListWidget()
+            for opinion in sorted(
+                opinions, key=lambda item: item.get("updated_at", ""), reverse=True
+            ):
+                status = str(opinion.get("status", "tentative")).replace("_", " ").title()
+                confidence = float(opinion.get("confidence", 0.0))
+                label = (
+                    f"{opinion.get('topic', 'Untitled')}  |  {status}  |  "
+                    f"Confidence: {confidence:.0%}\n{opinion.get('position', '')}"
+                )
+                item = QListWidgetItem(label)
+                item.setData(Qt.ItemDataRole.UserRole, opinion.get("id"))
+                listing.addItem(item)
+            details = QTextBrowser()
+            details.setOpenExternalLinks(False)
+
+            def show_opinion(item: QListWidgetItem) -> None:
+                opinion = next((entry for entry in opinions if entry.get("id") == item.data(
+                    Qt.ItemDataRole.UserRole
+                )), None)
+                if opinion is None:
+                    details.clear()
+                    return
+                evidence = opinion.get("evidence", [])
+                rendered = [
+                    f"Topic: {opinion.get('topic', '')}",
+                    f"Position: {opinion.get('position', '')}",
+                    f"Reasoning: {opinion.get('reasoning') or 'Not recorded'}",
+                    f"Status: {opinion.get('status', 'tentative').title()}",
+                    f"Confidence: {float(opinion.get('confidence', 0.0)):.0%}",
+                    f"Created: {self._format_timestamp(opinion.get('created_at'))}",
+                    f"Last updated: {self._format_timestamp(opinion.get('updated_at'))}",
+                    "Evidence:",
+                ]
+                rendered.extend(f"• {entry}" for entry in evidence)
+                if not evidence:
+                    rendered.append("No supporting evidence has been attached yet.")
+                details.setPlainText("\\n\\n".join(rendered))
+
+            listing.currentItemChanged.connect(
+                lambda current, _previous: show_opinion(current) if current else details.clear()
+            )
+            layout.addWidget(listing, 1)
+            layout.addWidget(details, 2)
+            if listing.count():
+                listing.setCurrentRow(0)
         close_button = QPushButton("Close")
         close_button.clicked.connect(dialog.accept)
         layout.addWidget(close_button)
