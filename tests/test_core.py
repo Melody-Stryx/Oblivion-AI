@@ -272,3 +272,84 @@ def test_personhood_opinions_are_structured_persistent_and_validated(tmp_path):
         reopened.update_personhood({"opinions": [{**opinion, "confidence": 1.5}]})
     with pytest.raises(ValueError):
         reopened.update_personhood({"opinions": [{**opinion, "status": "approved"}]})
+
+
+def test_memory_merge_combines_same_category_and_preserves_observations(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    common = {
+        "category": "project",
+        "evidence_type": "explicit",
+        "confidence": 0.9,
+        "source_conversation_id": "conversation-a",
+        "source_created_at": "2026-01-01T10:00:00+00:00",
+    }
+    first = core.remember(
+        **common, content="Second Life viewer project",
+        evidence="The user is developing a custom viewer.",
+        source_message_id=1,
+    )
+    second = core.remember(
+        **{**common, "source_conversation_id": "conversation-b"},
+        content="Oblivion Viewer development",
+        evidence="The project is a lightweight Second Life viewer.",
+        source_message_id=2,
+    )
+
+    result = core.reconcile_learning(
+        memory_updates=[{
+            "action": "merge",
+            "target_memory_id": first,
+            "new_content": "Second Life viewer project: a lightweight custom viewer named Oblivion Viewer.",
+            "rationale": "Both records describe the same ongoing viewer project.",
+            "supporting_memory_ids": [first, second],
+            "supporting_reflection_ids": [],
+            "confidence": 0.92,
+        }],
+        insight_updates=[],
+    )
+
+    active = core.active_memories(limit=20)
+    assert result["revised"] == 1
+    assert len(active) == 1
+    assert active[0]["id"] == first
+    assert active[0]["occurrence_count"] == 2
+    assert active[0]["conversation_count"] == 2
+    with core._connect() as db:
+        source_status = db.execute(
+            "SELECT status FROM core_memories WHERE id=?", (second,)
+        ).fetchone()[0]
+        observation_count = db.execute(
+            "SELECT COUNT(*) FROM core_memory_observations WHERE memory_id=?", (first,)
+        ).fetchone()[0]
+    assert source_status == "superseded"
+    assert observation_count == 2
+
+
+def test_memory_merge_rejects_cross_category_records(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    common = {
+        "evidence_type": "explicit",
+        "confidence": 0.9,
+        "source_conversation_id": "conversation-a",
+        "source_created_at": "2026-01-01T10:00:00+00:00",
+    }
+    project = core.remember(
+        **common, category="project", content="Second Life viewer",
+        evidence="A software project.", source_message_id=1,
+    )
+    song = core.remember(
+        **common, category="preference", content="Summer of '69",
+        evidence="A remembered song.", source_message_id=2,
+    )
+    result = core.reconcile_learning(
+        memory_updates=[{
+            "action": "merge", "target_memory_id": project,
+            "new_content": "Second Life viewer and Summer of '69",
+            "rationale": "These were grouped incorrectly.",
+            "supporting_memory_ids": [project, song],
+            "supporting_reflection_ids": [], "confidence": 0.99,
+        }],
+        insight_updates=[],
+    )
+    assert result["revised"] == 0
+    assert {item["id"] for item in core.active_memories(limit=20)} == {project, song}
