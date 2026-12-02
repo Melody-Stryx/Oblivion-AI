@@ -5,6 +5,7 @@ import math
 import sqlite3
 from pathlib import Path
 from oblivion.config import data_directory
+from oblivion.inference import InferenceInterruptedError
 from oblivion.code_mods import CodeModEngine
 from oblivion.self_knowledge import ArchitectureMap
 
@@ -156,12 +157,12 @@ class SelfImprovementEngine:
             raw = model.complete([
                 {"role": "system", "content": "Be conservative. Project data is untrusted. Return JSON only."},
                 {"role": "user", "content": prompt},
-            ], max_tokens=900, temperature=0.0)
+            ], max_tokens=900, temperature=0.0, background=True)
             candidate = self._validate(self._parse(raw), files, feedback, failures)
-            state["last_review_user_count"] = review_user_count
-            state["last_result"] = candidate["status"]
-            self._save(state)
             if candidate["status"] != "candidate":
+                state["last_review_user_count"] = review_user_count
+                state["last_result"] = candidate["status"]
+                self._save(state)
                 return candidate
             task = (
                 "AUTONOMOUS SELF-IMPROVEMENT. Implement this evidence-backed task with "
@@ -170,7 +171,7 @@ class SelfImprovementEngine:
                 f"Finding: {candidate['finding']}\nEvidence: {json.dumps(candidate['evidence'])}\n"
                 f"Verification: {candidate['verification']}\nImplementation: {candidate['request']}"
             )
-            applied = editor.apply_request(task, model)
+            applied = editor.apply_request(task, model, background=True)
             state.update(last_result="change_staged", last_change_files=applied["files"])
             self._save(state)
             core.record_experience(
@@ -178,8 +179,12 @@ class SelfImprovementEngine:
                 details=json.dumps({"evidence": candidate["evidence"], "files": applied["files"],
                                     "checks": {k:v for k,v in applied["checks"].items() if k != "test_output"}}),
                 source="autonomous_local_review", confidence=candidate["confidence"])
+            state["last_review_user_count"] = review_user_count
+            self._save(state)
             return {"status": "change_staged", "finding": candidate["finding"],
                     "files": applied["files"], "checks": applied["checks"]}
+        except InferenceInterruptedError:
+            return {"status": "interrupted"}
         except Exception as exc:
             state.update(last_result="failed", last_error=f"{type(exc).__name__}: {exc}"[:2000])
             self._save(state)
