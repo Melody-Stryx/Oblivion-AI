@@ -334,3 +334,63 @@ def test_consolidation_runs_only_after_enough_new_observations(tmp_path):
     assert core.learning_consolidation_due()
     core.finish_learning_consolidation()
     assert not core.learning_consolidation_due()
+
+
+def test_learning_consolidator_creates_provisional_pattern_from_supported_records(tmp_path):
+    path = tmp_path / "oblivion.db"
+    store = ConversationStore(path)
+    core = OblivionCore(path)
+    ids = []
+    for index in range(6):
+        memory_id = core.remember(
+            category="preference",
+            content=f"The user prefers concise responses in context {index}.",
+            evidence=f"Keep response {index} concise.",
+            evidence_type="explicit", confidence=0.9,
+            source_conversation_id=f"conversation-{index}",
+            source_message_id=index + 1,
+            source_created_at=f"2026-12-0{index + 1}T10:00:00+00:00",
+        )
+        ids.append(memory_id)
+    response = json.dumps({
+        "insights": [{
+            "kind": "pattern",
+            "summary": "The user repeatedly prefers concise responses.",
+            "supporting_memory_ids": ids[:2],
+            "supporting_reflection_ids": [],
+            "confidence": 0.96,
+        }]
+    })
+    model = FakeExtractor(response)
+    assert MemoryLearner().consolidate_if_due(model=model, core=core) == 1
+    insight = core.recent_learning_insights()[0]
+    assert insight["kind"] == "pattern"
+    assert insight["status"] == "provisional"
+    assert insight["confidence"] == 0.75
+    assert "provisional_learning_insights" in core.system_context()
+    assert not core.learning_consolidation_due()
+
+
+def test_learning_consolidator_rejects_unlinked_model_claims(tmp_path):
+    path = tmp_path / "oblivion.db"
+    core = OblivionCore(path)
+    for index in range(6):
+        core.remember(
+            category="fact", content=f"Independent fact {index}.",
+            evidence=f"Fact {index}.", evidence_type="explicit", confidence=0.9,
+            source_conversation_id=f"conversation-{index}",
+            source_message_id=index + 1,
+            source_created_at=f"2026-12-0{index + 1}T10:00:00+00:00",
+        )
+    model = FakeExtractor(json.dumps({
+        "insights": [{
+            "kind": "pattern",
+            "summary": "Unsupported claim.",
+            "supporting_memory_ids": ["invented-id", "also-invented"],
+            "supporting_reflection_ids": [],
+            "confidence": 0.99,
+        }]
+    }))
+    assert MemoryLearner().consolidate_if_due(model=model, core=core) == 0
+    assert core.recent_learning_insights() == []
+    assert not core.learning_consolidation_due()
