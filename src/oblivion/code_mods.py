@@ -60,6 +60,16 @@ def is_code_change_request(text: str) -> bool:
         r"\b(build|develop|code|equip)\s+(?:her|you)\b",
         text, re.IGNORECASE,
     )
+    # Inspection and evaluation verbs are read-only. They must never enter
+    # CodeModEngine or its automatic repair path unless an explicit change
+    # verb is also present in the request.
+    read_only = re.search(
+        r"\\b(inspect|review|audit|analyse|analyze|identify|assess|evaluate|"
+        r"examine|trace|explain|describe|compare|find)\\b",
+        text, re.IGNORECASE,
+    )
+    if read_only and not action:
+        return False
     return bool(action and (project_target or companion_target))
 
 
