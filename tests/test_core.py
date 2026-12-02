@@ -101,7 +101,7 @@ def test_screen_observations_require_review_before_becoming_experiences(tmp_path
     observation_id = core.add_observation(
         "A code editor shows a failing test.",
         "Visible evidence: pytest reports an assertion failure.",
-        "code.exe", "project.py", 0.82,
+        "code.exe", "project.py", 0.82, auto_accept_threshold=0.90,
     )
     assert observation_id
     pending = core.pending_observations()
@@ -119,3 +119,32 @@ def test_screen_observations_require_review_before_becoming_experiences(tmp_path
     feedback = core.recent_experiences()
     assert feedback[0]["kind"] == "screen_observation_feedback"
     assert "reason is unknown" in feedback[0]["details"]
+
+
+
+def test_screen_observations_at_threshold_are_auto_accepted(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    observation_id = core.add_observation(
+        "A verified-looking application state.", confidence=0.70,
+        auto_accept_threshold=0.70,
+    )
+    assert observation_id
+    assert core.pending_observations() == []
+    experience = core.recent_experiences()[0]
+    assert experience["kind"] == "screen_observation"
+    assert experience["summary"] == "A verified-looking application state."
+
+
+def test_bulk_observation_review_accepts_and_rejects_all_pending(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    core.add_observation("First observation", confidence=0.4)
+    core.add_observation("Second observation", confidence=0.4)
+    assert core.review_all_observations(agree=True) == 2
+    assert core.pending_observations() == []
+
+    core.add_observation("Third observation", confidence=0.4)
+    core.add_observation("Fourth observation", confidence=0.4)
+    assert core.review_all_observations(agree=False) == 2
+    assert core.pending_observations() == []
+    feedback = core.recent_experiences(limit=10)
+    assert sum(item["kind"] == "screen_observation_feedback" for item in feedback) == 2
