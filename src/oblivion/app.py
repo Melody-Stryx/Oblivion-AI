@@ -888,13 +888,12 @@ class ChatWindow(QMainWindow):
 
     def _open_learning(self) -> None:
         dialog = QDialog(self)
-        dialog.setWindowTitle("Learning review")
-        dialog.setMinimumSize(720, 480)
+        dialog.setWindowTitle("Oblivion's learning")
+        dialog.setMinimumSize(820, 700)
         layout = QVBoxLayout(dialog)
         layout.addWidget(QLabel(
-            "These are Oblivion's interpretations of recent screen observations. "
-            "Agree to retain one as a reviewed experience, or disagree to reject it. "
-            "Screenshots themselves are never saved."
+            "Review new screen interpretations at the top. Confirmed knowledge and retained "
+            "learning appear below. Rejected interpretations are excluded from learned knowledge."
         ))
         pause_box = QCheckBox("Pause screen observation")
         pause_box.setChecked(not self.observation_timer.isActive())
@@ -903,25 +902,30 @@ class ChatWindow(QMainWindow):
             if paused else self.observation_timer.start()
         )
         layout.addWidget(pause_box)
-        items = QListWidget()
-        layout.addWidget(items, 1)
-        actions = QHBoxLayout()
+
+        layout.addWidget(QLabel("AWAITING YOUR REVIEW"))
+        pending_items = QListWidget()
+        layout.addWidget(pending_items, 2)
+        review_actions = QHBoxLayout()
         agree_button = QPushButton("Agree")
         disagree_button = QPushButton("Disagree")
         agree_all_button = QPushButton("Agree All")
         disagree_all_button = QPushButton("Disagree All")
+        for button in (agree_button, disagree_button, agree_all_button, disagree_all_button):
+            review_actions.addWidget(button)
+        layout.addLayout(review_actions)
+
+        layout.addWidget(QLabel("WHAT OBLIVION HAS LEARNED"))
+        learned_items = QListWidget()
+        layout.addWidget(learned_items, 3)
         close_button = QPushButton("Close")
-        actions.addWidget(agree_button)
-        actions.addWidget(disagree_button)
-        actions.addWidget(agree_all_button)
-        actions.addWidget(disagree_all_button)
-        actions.addStretch(1)
-        actions.addWidget(close_button)
-        layout.addLayout(actions)
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button)
 
         def refresh() -> None:
-            items.clear()
-            for observation in self.core.pending_observations(limit=500):
+            pending_items.clear()
+            pending = self.core.pending_observations(limit=500)
+            for observation in pending:
                 created = self._format_timestamp(observation["created_at"])
                 source = " | ".join(
                     value for value in (
@@ -929,34 +933,62 @@ class ChatWindow(QMainWindow):
                     ) if value
                 )
                 label = (
-                    f"[{created}] {observation['summary']}\n"
-                    f"{observation['details']}\n"
-                    f"Context: {source or 'Unknown'} | "
-                    f"Model confidence: {observation['confidence']:.0%}"
+                    f"[{created}] {observation['summary']}\\n"
+                    f"{observation['details']}\\n"
+                    f"Context: {source or 'Unknown'} | Confidence: {observation['confidence']:.0%}"
                 )
                 item = QListWidgetItem(label)
                 item.setData(Qt.ItemDataRole.UserRole, observation["id"])
-                items.addItem(item)
+                pending_items.addItem(item)
+            if not pending:
+                pending_items.addItem("Nothing is waiting for approval or disagreement.")
+                pending_items.setEnabled(False)
+            else:
+                pending_items.setEnabled(True)
+
+            learned_items.clear()
+            for memory in self.core.active_memories(limit=200):
+                evidence_type = str(memory.get("evidence_type", "inferred")).title()
+                confidence = float(memory.get("confidence", 0.0))
+                label = (
+                    f"[Memory | {evidence_type} | {confidence:.0%}] "
+                    f"{memory.get('content', '')}\\nEvidence: {memory.get('evidence', '')}"
+                )
+                learned_items.addItem(label)
+            for experience in self.core.learning_experiences(limit=200):
+                if experience.get("kind") != "screen_observation":
+                    continue
+                label = (
+                    f"[Reviewed observation | {float(experience.get('confidence', 0.0)):.0%}] "
+                    f"{experience.get('summary', '')}\\n{experience.get('details', '')}"
+                )
+                learned_items.addItem(label)
+            for insight in self.core.recent_learning_insights(limit=30):
+                label = (
+                    f"[Insight | {insight.get('status', 'provisional').title()} | "
+                    f"{float(insight.get('confidence', 0.0)):.0%}] "
+                    f"{insight.get('summary', '')}\\n"
+                    f"Supported by {len(insight.get('supporting_memory_ids', []))} memories, "
+                    f"{len(insight.get('supporting_reflection_ids', []))} reflections and "
+                    f"{len(insight.get('supporting_experience_ids', []))} experiences."
+                )
+                learned_items.addItem(label)
+            if learned_items.count() == 0:
+                learned_items.addItem("No retained learning has been recorded yet.")
 
         def review(agree: bool) -> None:
-            item = items.currentItem()
-            if item is None:
-                QMessageBox.information(dialog, "Select an observation", "Choose an observation first.")
+            item = pending_items.currentItem()
+            if item is None or item.data(Qt.ItemDataRole.UserRole) is None:
+                QMessageBox.information(dialog, "Select an observation", "Choose a pending observation first.")
                 return
-            observation_id = item.data(Qt.ItemDataRole.UserRole)
-            observation = next(
-                (entry for entry in self.core.pending_observations(limit=500)
-                 if entry["id"] == observation_id), None
-            )
-            if observation is None:
-                refresh()
-                return
-            self.core.review_observation(observation_id, agree=agree)
+            self.core.review_observation(item.data(Qt.ItemDataRole.UserRole), agree=agree)
             refresh()
             self._refresh_learning_button()
             self._maybe_start_self_improvement()
 
         def review_all(agree: bool) -> None:
+            if not self.core.pending_observations(limit=1):
+                return
             if not agree:
                 answer = QMessageBox.question(
                     dialog, "Disagree with all observations",
@@ -975,7 +1007,6 @@ class ChatWindow(QMainWindow):
         disagree_button.clicked.connect(lambda: review(False))
         agree_all_button.clicked.connect(lambda: review_all(True))
         disagree_all_button.clicked.connect(lambda: review_all(False))
-        close_button.clicked.connect(dialog.accept)
         refresh()
         dialog.exec()
 
