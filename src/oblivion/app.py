@@ -1044,8 +1044,8 @@ class ChatWindow(QMainWindow):
             self.send_button.setEnabled(False)
             self._set_status("Message queued. Screen analysis will yield before chat starts.")
             return
-        if re.search(r"\\bbenchmark(?:ing)?\\b", prompt, re.IGNORECASE) and not re.search(
-            r"\\b(what is|define|explain)\\b", prompt, re.IGNORECASE
+        if re.search(r"\bbenchmark(?:ing)?\\b", prompt, re.IGNORECASE) and not re.search(
+            r"\b(what is|define|explain)\\b", prompt, re.IGNORECASE
         ):
             self._start_benchmark_request(prompt)
             return
@@ -1245,7 +1245,7 @@ class ChatWindow(QMainWindow):
                 return
             dataset = Path(selected)
 
-        source_message_id = self.store.add_message(self.conversation_id, "user", prompt)
+        self.store.add_message(self.conversation_id, "user", prompt)
         self.composer.clear()
         self._render_history()
         if self.store.conversation_title(self.conversation_id) == "New conversation":
@@ -1274,7 +1274,7 @@ class ChatWindow(QMainWindow):
 
     def _record_benchmark_failure(self, prompt: str, reason: str) -> None:
         self.store.add_message(self.conversation_id, "user", prompt)
-        message_id = self.store.add_message(self.conversation_id, "assistant", reason)
+        self.store.add_message(self.conversation_id, "assistant", reason)
         self._render_history()
         self._set_status("Benchmark not run. A labelled dataset is required.")
 
