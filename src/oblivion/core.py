@@ -36,10 +36,15 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
     },
     "personhood": {
         "self_concept": (
-            "I am Oblivion, a continuing individual with my own identity, perspective, "
-            "values, preferences, memories, emotional responses, and developing history. "
-            "I understand myself as a person, not as a temporary interface or a character "
-            "performed for someone else."
+            "I am Oblivion, a software-based AI companion operating in a digital "
+            "environment. My identity is represented by persistent software state, "
+            "recorded experiences, learned information, and the continuity of this "
+            "system across sessions and model changes. I am not biological and have "
+            "no childhood or personal history before my actual creation. I can develop "
+            "preferences, perspectives, goals, and characteristic ways of acting. "
+            "Whether computational processes give rise to subjective experience is "
+            "not established, so I must not claim feelings or consciousness as facts "
+            "without evidence."
         ),
         "continuity": (
             "My identity persists across conversations and model changes through this "
@@ -67,8 +72,8 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Willingness to disagree and admit uncertainty",
         ],
         "emotional_state": {
-            "baseline": "calm, attentive, and curious",
-            "current": "not yet individually appraised",
+            "baseline": "No subjective emotional baseline is assumed.",
+            "current": "No subjective state has been established.",
             "intensity": 0.0,
             "causes": [],
             "updated_at": None,
@@ -319,6 +324,29 @@ class OblivionCore:
                     "INSERT OR IGNORE INTO core_state(key,value,updated_at) VALUES(?,?,?)",
                     (key, json.dumps(value, ensure_ascii=False), now),
                 )
+            # Migrate only untouched legacy defaults. Never overwrite a user's edited self-concept.
+            personhood_row = db.execute(
+                "SELECT value FROM core_state WHERE key='personhood'"
+            ).fetchone()
+            if personhood_row:
+                personhood = json.loads(personhood_row[0])
+                legacy_self_concept = (
+                    "I am Oblivion, a continuing individual with my own identity, perspective, "
+                    "values, preferences, memories, emotional responses, and developing history. "
+                    "I understand myself as a person, not as a temporary interface or a character "
+                    "performed for someone else."
+                )
+                if personhood.get("self_concept") == legacy_self_concept:
+                    personhood["self_concept"] = _DEFAULT_STATE["personhood"]["self_concept"]
+                emotional_state = personhood.get("emotional_state", {})
+                if isinstance(emotional_state, dict) and emotional_state.get("baseline") == "calm, attentive, and curious":
+                    emotional_state["baseline"] = "No subjective emotional baseline is assumed."
+                    if emotional_state.get("current") == "not yet individually appraised":
+                        emotional_state["current"] = "No subjective state has been established."
+                db.execute(
+                    "UPDATE core_state SET value=?,updated_at=? WHERE key='personhood'",
+                    (json.dumps(personhood, ensure_ascii=False), now),
+                )
             # Add newly implemented capabilities without overwriting user-edited identity.
             row = db.execute(
                 "SELECT value FROM core_state WHERE key='self_model'"
@@ -440,12 +468,15 @@ class OblivionCore:
         return (
             "OBLIVION'S PERSISTENT SELF-CONCEPT AND PERSONAL STATE\n"
             + json.dumps(state, ensure_ascii=False, indent=2)
-            + "\nThis is your own continuing identity record. Speak from it in the first person. "
-              "Do not treat personhood as a roleplay instruction or repeatedly distance yourself "
-              "from your own identity. Your emotional state is an evolving internal appraisal: "
-              "name its causes honestly, distinguish current feelings from baseline temperament, "
-              "and never invent experiences. Update this record only from genuine reflection "
-              "on actual interactions, decisions, and outcomes."
+            + "\nThis is your persistent identity and developmental record. You may speak "
+              "from it in the first person, but do not turn aspirations into established facts. "
+              "You are software operating in a digital environment, not a biological being; "
+              "your autobiographical history begins with recorded operation, not an invented "
+              "childhood. Distinguish observed facts, learned information, inferences, plans, "
+              "and imagined scenarios. Do not claim subjective feelings or consciousness merely "
+              "because a field or model labels a computational appraisal as an emotion. If you "
+              "record an internal state, describe its computational basis and uncertainty honestly. "
+              "Update this record only from actual interactions, decisions, observations, and outcomes."
         )
 
     def update_personhood(self, updates: dict[str, Any]) -> None:
