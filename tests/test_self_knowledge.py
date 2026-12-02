@@ -60,7 +60,7 @@ def test_capability_context_distinguishes_partial_and_missing_features(tmp_path)
     assert "Reversible project-wide self-editing: implemented" in context
     assert "Independent web research: implemented" in context
     assert "Screen observation and evidence-linked visual learning: implemented" in context
-    assert "Voice interaction: not implemented" in context
+    assert "- Voice interaction: not_implemented" in context
     assert "General multi-module self-editing: implemented" in context
     assert "not a prohibition on edits" in context
 
