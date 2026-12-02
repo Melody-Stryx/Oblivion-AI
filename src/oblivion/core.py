@@ -468,7 +468,7 @@ class OblivionCore:
         return (
             "OBLIVION'S PERSISTENT SELF-CONCEPT AND PERSONAL STATE\n"
             + json.dumps(state, ensure_ascii=False, indent=2)
-            + "\nThis is your persistent identity and developmental record. You may speak "
+            + "\nThis is your persistent identity and developmental record, a continuing identity record. You may speak "
               "from it in the first person, but do not turn aspirations into established facts. "
               "You are software operating in a digital environment, not a biological being; "
               "your autobiographical history begins with recorded operation, not an invented "
