@@ -71,6 +71,40 @@ def test_model_must_be_installed_and_is_not_downloaded(tmp_path, monkeypatch):
         benchmark.run_benchmark(dataset, ["missing:vision"])
 
 
+
+def test_default_selection_only_includes_installed_vision_models(tmp_path, monkeypatch):
+    image = tmp_path / "image.png"
+    image.write_bytes(b"x")
+    dataset = tmp_path / "cases.jsonl"
+    dataset.write_text(json.dumps({
+        "image": "image.png", "prompt": "Read it", "expected_contains": ["OK"],
+    }), encoding="utf-8")
+    monkeypatch.setattr(benchmark, "installed_models", lambda endpoint: [
+        "qwen2.5vl:7b", "qwen3-vl:8b", "llama3.2:3b", "nomic-embed-text",
+    ])
+    seen = []
+    monkeypatch.setattr(benchmark, "run_model", lambda model, cases, **kwargs: (
+        seen.append(model) or {
+            "model": model, "accuracy": 1.0, "mean_latency_seconds": 1.0,
+            "passed": 1, "cases": 1, "samples": [],
+        }
+    ))
+    benchmark.run_benchmark(dataset)
+    assert seen == ["qwen2.5vl:7b", "qwen3-vl:8b"]
+
+
+def test_default_selection_fails_clearly_without_installed_vision_models(tmp_path, monkeypatch):
+    image = tmp_path / "image.png"
+    image.write_bytes(b"x")
+    dataset = tmp_path / "cases.jsonl"
+    dataset.write_text(json.dumps({
+        "image": "image.png", "prompt": "Read it", "expected_contains": ["OK"],
+    }), encoding="utf-8")
+    monkeypatch.setattr(benchmark, "installed_models", lambda endpoint: ["llama3.2:3b"])
+    with pytest.raises(RuntimeError, match="No installed vision-capable"):
+        benchmark.run_benchmark(dataset)
+
+
 def test_run_benchmark_writes_ranked_report(tmp_path, monkeypatch):
     image = tmp_path / "image.png"
     image.write_bytes(b"x")
