@@ -973,6 +973,9 @@ class ChatWindow(QMainWindow):
             self._set_status(f"Self-improvement failed: {result.get('error', 'Unknown error')}")
         elif status == "interrupted":
             self._set_status("Background self-improvement paused for chat; it will resume when idle.")
+        elif status == "studied":
+            study = result.get("code_study", {})
+            self._set_status(f"Studying own source: {study.get('path', 'module')}")
         elif status == "no_change":
             study = result.get("code_study", {})
             if study.get("status") == "studied":
@@ -990,9 +993,9 @@ class ChatWindow(QMainWindow):
         if self.thread is None and self.model.loaded:
             if self.status.text().startswith("Oblivion is reviewing"):
                 self._set_status("Ready")
-            # Only an interrupted cycle remains marked "reviewing". Do not
-            # immediately loop after a completed or failed review.
-            if self.self_improvement_engine._state().get("last_result") == "reviewing":
+            # Continue incremental source study while idle. Once every source
+            # file is current, the pending conversation review runs normally.
+            if self.self_improvement_engine.should_run(self.store):
                 self._maybe_start_self_improvement()
 
     def _stop(self) -> None:
