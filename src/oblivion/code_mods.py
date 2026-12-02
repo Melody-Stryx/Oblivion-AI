@@ -588,10 +588,10 @@ class CodeModEngine:
             "Do not weaken, delete, skip, or mock tests merely to obtain a pass. Preserve the intended "
             "behaviour and existing contracts. You may only return complete replacement contents for "
             "the exact files supplied. Do not add files, remove files, or change the file set. If the "
-            "failure cannot be diagnosed confidently, return {\\"understood\\":false,\\"diagnosis\\":"
-            "\\"...\\",\\"files\\":[]} and do not guess. Otherwise return JSON only in this shape: "
-            "{\\"understood\\":true,\\"diagnosis\\":\\"specific root cause\\",\\"files\\":["
-            "{\\"path\\":\\"existing/path.py\\",\\"content\\":\\"complete corrected file\\"}]}. "
+            "failure cannot be diagnosed confidently, return {\"understood\":false,\"diagnosis\":"
+            "\"...\",\"files\":[]} and do not guess. Otherwise return JSON only in this shape: "
+            "{\"understood\":true,\"diagnosis\":\"specific root cause\",\"files\":["
+            "{\"path\":\"existing/path.py\",\"content\":\"complete corrected file\"}]}. "
             "Every supplied file must be complete, syntactically valid source. Do not use placeholders."
         )
         context = {
