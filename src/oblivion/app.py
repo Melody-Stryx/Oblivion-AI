@@ -82,7 +82,7 @@ class GenerationWorker(QObject):
             import base64
             import io
 
-            image_budget = 8
+            image_budget = 4
             for item in reversed(self.messages):
                 if item.get("role") != "user" or not item.get("id") or image_budget <= 0:
                     continue
@@ -663,7 +663,7 @@ class ChatWindow(QMainWindow):
                     and Path(path).is_file()
                     and Path(path).stat().st_size <= 20 * 1024 * 1024
                 ]
-            ))[:8]
+            ))[:4]
             self._refresh_attachments_label()
 
     def _clear_images(self) -> None:
