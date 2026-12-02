@@ -88,7 +88,12 @@ function Update-Oblivion {
                     $PreserveLocal = $true
                 }
             }
-            elseif (Test-Path -LiteralPath $DestinationPath) {
+            elseif ((Test-Path -LiteralPath $DestinationPath) -and
+                $InstalledCommit -match "^[0-9a-f]{40}$") {
+                # Only installations with a recorded prior version have a
+                # trustworthy baseline for detecting user edits. On a first
+                # install (including a folder containing only launch.ps1),
+                # repository files are always replaced by the clean download.
                 $BaselinePath = $null
                 if ($PreviousRoot) {
                     $BaselinePath = Join-Path $PreviousRoot.FullName $RelativePath
@@ -100,8 +105,7 @@ function Update-Oblivion {
                         (Get-FileHash -LiteralPath $BaselinePath -Algorithm SHA256).Hash
                 }
                 else {
-                    # If the previous release did not contain this path, or no
-                    # baseline exists, preserve a differing pre-existing file.
+                    # A missing baseline file is not evidence of a local edit.
                     $HasLocalChanges = (Get-FileHash -LiteralPath $DestinationPath -Algorithm SHA256).Hash -ne
                         (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash
                 }
