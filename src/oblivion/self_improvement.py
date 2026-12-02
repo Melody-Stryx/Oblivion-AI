@@ -37,6 +37,8 @@ class SelfImprovementEngine:
             return int(db.execute("SELECT COUNT(*) FROM messages WHERE role='user'").fetchone()[0])
 
     def should_run(self, store):
+        if CodeStudyEngine(self.root).has_pending():
+            return True
         state = self._state()
         try:
             from oblivion.mod_health import ModHealth
@@ -122,6 +124,11 @@ class SelfImprovementEngine:
             raise
         except Exception as exc:
             code_study = {"status": "study_failed", "error": f"{type(exc).__name__}: {exc}"[:1000]}
+        if code_study.get("status") == "studied":
+            state["last_result"] = "studied"
+            state["last_studied_path"] = code_study.get("path", "")
+            self._save(state)
+            return {"status": "studied", "code_study": code_study}
         code_understanding = study_engine.context(limit=18)
         files = editor._project_inventory()
         feedback = core.recent_reflections(limit=8)
@@ -177,6 +184,7 @@ class SelfImprovementEngine:
                 state["last_review_user_count"] = review_user_count
                 state["last_result"] = candidate["status"]
                 self._save(state)
+                candidate["code_study"] = code_study
                 return candidate
             task = (
                 "AUTONOMOUS SELF-IMPROVEMENT. Implement this evidence-backed task with "
@@ -196,7 +204,8 @@ class SelfImprovementEngine:
             state["last_review_user_count"] = review_user_count
             self._save(state)
             return {"status": "change_staged", "finding": candidate["finding"],
-                    "files": applied["files"], "checks": applied["checks"]}
+                    "files": applied["files"], "checks": applied["checks"],
+                    "code_study": code_study}
         except InferenceInterruptedError:
             return {"status": "interrupted"}
         except Exception as exc:
