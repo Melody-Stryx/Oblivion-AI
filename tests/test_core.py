@@ -116,3 +116,6 @@ def test_screen_observations_require_review_before_becoming_experiences(tmp_path
     assert rejected_id
     assert core.review_observation(rejected_id, agree=False)
     assert core.pending_observations() == []
+    feedback = core.recent_experiences()
+    assert feedback[0]["kind"] == "screen_observation_feedback"
+    assert "reason is unknown" in feedback[0]["details"]
