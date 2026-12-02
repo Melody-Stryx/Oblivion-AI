@@ -26,6 +26,7 @@ class Settings:
     username: str = "You"
     observation_interval_seconds: int = 4
     game_observation_interval_seconds: int = 8
+    observation_auto_accept_threshold: float = 0.70
     disabled_mods: list[str] = field(default_factory=list)
 
     @classmethod
@@ -44,6 +45,7 @@ class Settings:
                 username=str(raw.get("username", "You")).strip() or "You",
                 observation_interval_seconds=_bounded_int(raw.get("observation_interval_seconds"), 4, 1, 300),
                 game_observation_interval_seconds=_bounded_int(raw.get("game_observation_interval_seconds"), 8, 1, 300),
+                observation_auto_accept_threshold=_bounded_float(raw.get("observation_auto_accept_threshold"), 0.70, 0.0, 1.0),
                 disabled_mods=_normalise_mod_paths(raw.get("disabled_mods", [])),
             )
         except (OSError, ValueError, TypeError):
