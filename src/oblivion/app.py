@@ -34,9 +34,6 @@ from oblivion.capture import ScreenCapture
 from oblivion.providers import LocalVisionAnalyzer
 from oblivion.resource_manager import ResourceManager, ResourceSnapshot
 from oblivion.mod_health import ModHealth
-from oblivion.capture import ScreenCapture
-from oblivion.providers import LocalVisionAnalyzer
-from oblivion.resource_manager import ResourceManager, ResourceSnapshot
 from oblivion.self_improvement import SelfImprovementEngine
 
 
