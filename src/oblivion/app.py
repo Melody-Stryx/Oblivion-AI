@@ -515,11 +515,22 @@ class ObservationWorker(QObject):
     def __init__(self, snapshot: ResourceSnapshot, analyzer: LocalVisionAnalyzer):
         super().__init__()
         self.snapshot, self.analyzer = snapshot, analyzer
+        self.cancel_event = Event()
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
+        self.analyzer.cancel_active()
 
     def run(self) -> None:
         try:
             image = ScreenCapture(max_width=1024).jpeg()
-            raw = self.analyzer.analyse(image, self.PROMPT).strip()
+            if self.cancel_event.is_set():
+                return
+            raw = self.analyzer.analyse(
+                image, self.PROMPT, cancel=self.cancel_event
+            ).strip()
+            if self.cancel_event.is_set():
+                return
             if not raw or raw == "[SKIP]":
                 self.completed.emit("", "", "", 0.0)
                 return
@@ -551,8 +562,12 @@ class ObservationWorker(QObject):
                 summary, details, self.snapshot.foreground_process + " | " +
                 self.snapshot.foreground_title, confidence,
             )
+        except InterruptedError:
+            if not self.cancel_event.is_set():
+                self.failed.emit("Screen observation was interrupted unexpectedly.")
         except Exception as exc:
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
+            if not self.cancel_event.is_set():
+                self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
 class BenchmarkWorker(QObject):
@@ -1646,12 +1661,10 @@ class ChatWindow(QMainWindow):
             or not self.conversation_id or self._pending_chat_prompt is not None
         ):
             return
-        if self.observation_thread is not None:
-            self._pending_chat_prompt = prompt
-            self.composer.clear()
-            self.send_button.setEnabled(False)
-            self._set_status("Message queued. Screen analysis will yield before chat starts.")
-            return
+        if self.observation_thread is not None and self.observation_worker is not None:
+            # Foreground conversation always outranks passive screen learning.
+            # Closing the active Ollama response releases the vision request.
+            self.observation_worker.cancel()
         if re.search(r"\bbenchmark(?:ing)?\b", prompt, re.IGNORECASE) and re.search(
             r"\b(are you|is it|status|progress|how long|what(?:'s| is) happening)\b",
             prompt, re.IGNORECASE,
