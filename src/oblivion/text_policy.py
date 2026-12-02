@@ -77,11 +77,29 @@ class OutputSanitizer:
                     r"^\s*(?:final answer|answer|response)\s*[:：]\s*(.*)$",
                     line, re.IGNORECASE,
                 )
-                if not answer:
-                    self._line_start = line.endswith("\n") or line.endswith("\r")
-                    return ""
-                self._discard_internal_reasoning = False
-                line = answer.group(1) + ("\n" if line.endswith("\n") else "")
+                if answer:
+                    self._discard_internal_reasoning = False
+                    line = answer.group(1) + ("\n" if line.endswith("\n") else "")
+                else:
+                    stripped = line.strip()
+                    # Local models sometimes emit an untagged checklist before
+                    # their actual answer. Discard checklist/metadata lines, but
+                    # do not require a magic "Final Answer:" delimiter: normal
+                    # answer prose resumes as soon as the model starts writing it.
+                    checklist_line = (
+                        not stripped
+                        or bool(re.match(r"^(?:[-*•]|\d+[.)])\s+", stripped))
+                        or bool(re.match(
+                            r"^(?:input|context|constraint checklist|confidence(?: score)?|"
+                            r"determine the intent|analyze the request|checklist)\s*:",
+                            stripped, re.IGNORECASE,
+                        ))
+                        or (len(stripped) <= 100 and stripped.endswith(":"))
+                    )
+                    if checklist_line:
+                        self._line_start = line.endswith("\n") or line.endswith("\r")
+                        return ""
+                    self._discard_internal_reasoning = False
             else:
                 heading_line = line.strip().lstrip("#* ").casefold()
                 if any(heading_line.startswith(heading)

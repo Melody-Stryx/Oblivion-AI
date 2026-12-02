@@ -280,8 +280,9 @@ class GenerationWorker(QObject):
                 self.chunk.emit(final_part)
             if visible_characters == 0 and not self.cancel.is_set():
                 fallback = (
-                    "I didn't produce a user-facing answer. My output contained internal "
-                    "reasoning or ended before a response was formed. Please retry the request."
+                    "I couldn't extract a user-facing answer from the model's response. "
+                    "The response may have ended before a clear answer was formed. "
+                    "Please retry, or ask me to inspect a specific part of the project."
                 )
                 self.store.append_message_content(self.assistant_message_id, fallback)
                 self.chunk.emit(fallback)
@@ -2159,7 +2160,12 @@ class ChatWindow(QMainWindow):
                         "You can inspect project code through this source-inspection facility. "
                         "Never claim categorically that you cannot inspect your own code. "
                         "Distinguish files actually supplied from files not inspected, and "
-                        "do not claim a complete audit from a limited selection."
+                        "do not claim a complete audit from a limited selection. "
+                        "For this request, return a concise user-facing report: name the "
+                        "optimization, cite the inspected file and relevant code, explain the "
+                        "expected benefit and trade-offs, and state what validation is needed. "
+                        "Do not output a thinking process, checklist, confidence score, or "
+                        "description of your internal reasoning."
                     )})
             mod_failures = ModHealth().pending_failures()
             if mod_failures:

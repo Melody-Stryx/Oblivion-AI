@@ -79,3 +79,29 @@ def test_debug_setting_can_expose_internal_reasoning():
     output = sanitizer.feed("Thinking Process:\n1. Debug detail\n")
     output += sanitizer.finish()
     assert "Debug detail" in output
+
+
+
+def test_reasoning_checklist_is_removed_but_plain_answer_is_kept():
+    sanitizer = OutputSanitizer()
+    chunks = [
+        "Thinking Process:\n",
+        "1. Analyze the request.\n",
+        "2. Context: inspect current architecture.\n",
+        "3. Confidence Score: 100%\n",
+        "I can inspect the project source directly.\n",
+        "A useful optimization is to reduce repeated parsing.\n",
+    ]
+    output = "".join(sanitizer.feed(chunk) for chunk in chunks) + sanitizer.finish()
+    assert output == (
+        "I can inspect the project source directly.\n"
+        "A useful optimization is to reduce repeated parsing.\n"
+    )
+
+
+def test_reasoning_filter_does_not_require_final_answer_label():
+    sanitizer = OutputSanitizer()
+    output = sanitizer.feed("Thinking Process:\n1. Private checklist\n")
+    output += sanitizer.feed("The actual answer starts here.\n")
+    output += sanitizer.finish()
+    assert output == "The actual answer starts here.\n"
