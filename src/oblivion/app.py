@@ -117,7 +117,11 @@ class GenerationWorker(QObject):
                  if item.get("role") == "user"),
                 latest_user,
             )
-            code_request = resolve_code_change_request(self.messages)
+            code_messages = [
+                {**item, "content": self.model._message_text(item.get("content", ""))}
+                for item in self.messages
+            ]
+            code_request = resolve_code_change_request(code_messages)
             pending_mod_failures = ModHealth().pending_failures()
             repair_followup = bool(
                 pending_mod_failures
