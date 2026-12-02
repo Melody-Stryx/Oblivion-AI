@@ -214,6 +214,7 @@ def test_editor_repairs_a_failed_implementation_before_staging(tmp_path, monkeyp
         }]}),
         json.dumps({
             "understood": True,
+            "confidence": 0.96,
             "diagnosis": "The first implementation returned the wrong value.",
             "files": [{"path": "src/oblivion/app.py", "content": corrected}],
         }),
