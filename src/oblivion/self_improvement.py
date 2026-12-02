@@ -7,7 +7,7 @@ from pathlib import Path
 from oblivion.config import data_directory
 from oblivion.inference import InferenceInterruptedError
 from oblivion.code_mods import CodeModEngine
-from oblivion.self_knowledge import ArchitectureMap
+from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
 
 
 class SelfImprovementEngine:
@@ -115,6 +115,14 @@ class SelfImprovementEngine:
         architecture = ArchitectureMap(self.root)
         architecture.refresh()
         editor = CodeModEngine(self.root)
+        study_engine = CodeStudyEngine(self.root)
+        try:
+            code_study = study_engine.study_next(model)
+        except InferenceInterruptedError:
+            raise
+        except Exception as exc:
+            code_study = {"status": "study_failed", "error": f"{type(exc).__name__}: {exc}"[:1000]}
+        code_understanding = study_engine.context(limit=18)
         files = editor._project_inventory()
         feedback = core.recent_reflections(limit=8)
         experiences = core.recent_experiences(limit=20)
@@ -137,14 +145,20 @@ class SelfImprovementEngine:
             history = []
         context = {
             "architecture": architecture.context(),
+            "code_understanding": code_understanding,
+            "latest_code_study": code_study,
             "files": [{"path": x["path"], "summary": x.get("summary", ""),
                        "symbols": x.get("symbols", "")} for x in files[:100]],
             "explicit_feedback": feedback, "experiences": experiences,
             "failed_mods": failures, "recent_changes": history,
         }
         prompt = (
-            "Review this local codebase for at most one concrete improvement. Use source "
-            "structure, explicit feedback, failed checks and recorded outcomes. Never invent "
+            "Review this local codebase for at most one concrete improvement. You have both "
+            "a structural architecture map and incrementally studied, source-hash-bound code "
+            "understanding. Use that understanding to trace behaviour across modules, but "
+            "inspect current source and tests before proposing edits because study notes can "
+            "become stale. Continue learning from the actual source on each idle review cycle. "
+            "Use explicit feedback, failed checks and recorded outcomes. Never invent "
             "runtime failures or treat silence as success. If evidence is weak, return no_change. "
             "Do not alter privacy, safety, identity, memory, or this review policy. Changes must "
             "be reversible through mods/ and have a concrete test. Return JSON only: "
