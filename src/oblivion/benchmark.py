@@ -163,6 +163,8 @@ def run_model(
     cancel_event: Event | None = None,
 ) -> dict[str, Any]:
     endpoint = _local_endpoint(endpoint)
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("Benchmark cancelled by the user.")
     before = _resource_snapshot()
     samples: list[SampleResult] = []
     # Warm-up is deliberately excluded from measured sample accuracy and latency.
