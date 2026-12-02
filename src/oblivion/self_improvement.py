@@ -135,8 +135,16 @@ class SelfImprovementEngine:
         """Compare implemented components with their real runtime connections."""
         learning_count = core.learning_observation_count()
         state = self._state()
-        if not self._interval_due(
-            state, "last_self_evaluation_attempt_at", self.SELF_EVALUATION_INTERVAL
+        study_pending = bool(study_engine.has_pending())
+        provisional_recheck_due = (
+            bool(state.get("last_self_evaluation_provisional"))
+            and not study_pending
+        )
+        if (
+            not provisional_recheck_due
+            and not self._interval_due(
+                state, "last_self_evaluation_attempt_at", self.SELF_EVALUATION_INTERVAL
+            )
         ):
             return None
         previous_attempt = int(state.get("last_self_evaluation_attempt_learning_count", -1))
@@ -151,7 +159,10 @@ class SelfImprovementEngine:
             "studying": sum(1 for item in modules.values() if isinstance(item, dict) and item.get("status") == "studying"),
             "failed": sum(1 for item in modules.values() if isinstance(item, dict) and item.get("status") in {"study_failed", "parse_error"}),
             "indexed_modules": len(modules),
+            "pending_or_stale": study_pending,
+            "freshness": "incomplete" if study_pending else "current",
         }
+        assessment_scope = "provisional" if study_pending else "current"
         material = core.learning_material(memory_limit=100, reflection_limit=40)
         recent = core.recent_experiences(limit=100)
         recent_failures = [
@@ -200,7 +211,12 @@ class SelfImprovementEngine:
             "\n\nARCHITECTURE:\n" + architecture.context()[:4500] +
             "\n\nSOURCE-HASH-BOUND CODE UNDERSTANDING:\n" + study_engine.context(limit=16)[:6500] +
             "\n\nLATEST CODE STUDY:\n" + json.dumps(code_study, ensure_ascii=False) +
-            "\n\nSOURCE INVENTORY:\n" + json.dumps(inventory, ensure_ascii=False)[:9000]
+            "\n\nSOURCE-STUDY FRESHNESS: " + study_status["freshness"] +
+            ". Evaluate the architecture NOW using the current source inventory and structural map. "
+            "Do not wait for source study to finish. If study is incomplete, mark conclusions "
+            "that depend on unstudied modules as provisional and identify the coverage limitation. "
+            "A completed source-study pass will trigger a targeted re-evaluation.\n\n"
+            "SOURCE INVENTORY:\n" + json.dumps(inventory, ensure_ascii=False)[:9000]
         )
         try:
             raw = model.complete([
@@ -289,6 +305,8 @@ class SelfImprovementEngine:
         result = {
             "overall_assessment": str(report.get("overall_assessment", ""))[:1200],
             "confidence": confidence, "metrics": metrics,
+            "assessment_scope": assessment_scope,
+            "source_study_freshness": study_status["freshness"],
             "connections": connections, "gaps": gaps,
         }
         experience_id = core.record_experience(
@@ -301,6 +319,8 @@ class SelfImprovementEngine:
         state["last_self_evaluation_experience_id"] = experience_id
         state["last_self_evaluation_at"] = core._now()
         state["last_self_evaluation_status"] = "completed"
+        state["last_self_evaluation_provisional"] = study_pending
+        state["last_self_evaluation_source_study_freshness"] = study_status["freshness"]
         self._save(state)
         return result
 
@@ -494,10 +514,7 @@ class SelfImprovementEngine:
         except Exception as exc:
             code_study = {"status": "study_failed", "error": f"{type(exc).__name__}: {exc}"[:1000]}
         if code_study.get("status") == "studied":
-            state["last_result"] = "studied"
             state["last_studied_path"] = code_study.get("path", "")
-            self._save(state)
-            return {"status": "studied", "code_study": code_study}
         from oblivion.learning import MemoryLearner
         try:
             consolidation_updates = MemoryLearner().consolidate_if_due(
@@ -566,6 +583,10 @@ class SelfImprovementEngine:
             "architecture": architecture.context(),
             "code_understanding": code_understanding,
             "latest_code_study": code_study,
+            "self_evaluation_scope": (
+                "provisional" if study_engine.has_pending() else "current"
+            ),
+            "source_study_pending": study_engine.has_pending(),
             "files": [{"path": x["path"], "summary": x.get("summary", ""),
                        "symbols": x.get("symbols", "")} for x in files[:100]],
             "explicit_feedback": feedback, "experiences": experiences,
@@ -577,9 +598,11 @@ class SelfImprovementEngine:
         prompt = (
             "Review this local codebase for at most one concrete improvement. You have both "
             "a structural architecture map and incrementally studied, source-hash-bound code "
-            "understanding. Use that understanding to trace behaviour across modules, but "
-            "inspect current source and tests before proposing edits because study notes can "
-            "become stale. Continue learning from the actual source on each idle review cycle. "
+            "understanding. Self-evaluation has already run independently of source-study "
+            "completion. If its scope is provisional, do not treat unstudied areas as proven "
+            "gaps or proven successes. Use current source and tests before proposing edits "
+            "because study notes can become stale. Continue learning from the actual source "
+            "on each idle review cycle. "
             "Use explicit feedback, failed checks and recorded outcomes. Never invent "
             "runtime failures or treat silence as success. If evidence is weak, return no_change. "
             "Do not alter privacy, safety, identity, memory, or this review policy. Changes must "
