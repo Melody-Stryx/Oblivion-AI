@@ -137,14 +137,14 @@ class GenerationWorker(QObject):
             if research_query and not code_request:
                 try:
                     result = ResearchEngine().run(research_query, self.model)
-                    source_lines = "\\n".join(
-                        f"[{item['id']}] {item['title']}\\n{item['url']}"
+                    source_lines = "\n".join(
+                        f"[{item['id']}] {item['title']}\n{item['url']}"
                         for item in result["sources"]
                     )
                     reply = (
                         result["answer"].rstrip()
-                        + "\\n\\nSources consulted:\\n" + source_lines
-                        + "\\n\\nSaved to my local research library."
+                        + "\n\nSources consulted:\n" + source_lines
+                        + "\n\nSaved to my local research library."
                     )
                     self.store.append_message_content(self.assistant_message_id, reply)
                     self.chunk.emit(reply)
