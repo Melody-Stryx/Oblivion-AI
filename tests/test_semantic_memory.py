@@ -28,6 +28,7 @@ def test_semantic_index_retrieves_related_concepts_and_persists(tmp_path):
     )
 
     index = SemanticIndex(store.path, embedder=FakeEmbedder())
+    index.index_missing_batch()
     results = index.search("Who is my partner?", minimum_similarity=0.3)
 
     assert results[0]["conversation_id"] == relationship
@@ -58,12 +59,14 @@ def test_semantic_index_updates_incrementally_and_cascades_deletes(tmp_path):
         "My girlfriend is Cassandra and we share a call and response."
     )
     index = SemanticIndex(store.path, embedder=FakeEmbedder())
+    index.index_missing_batch()
     assert index.search("Who is my partner?")
 
     store.add_message(
         conversation_id, "user",
         "The application uses a local graphics card for inference."
     )
+    index.index_missing_batch()
     assert len(index.search("How does local GPU inference work?")) == 1
 
     store.delete_conversation(conversation_id)
