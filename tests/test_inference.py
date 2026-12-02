@@ -228,4 +228,31 @@ def test_fast_path_caps_output_tokens_and_disables_reasoning():
     runtime._model = fake
     assert "".join(runtime.stream([{"role": "user", "content": "Hi"}], max_tokens=1024)) == "Quick answer"
     assert fake.kwargs["reasoning_budget"] == 0
-    assert fake.kwargs["max_tokens"] == 512
+    assert fake.kwargs["max_tokens"] == 384
+
+
+def test_fast_path_uses_smaller_context_budget():
+    class FakeModel:
+        def n_ctx(self):
+            return 8192
+
+        def tokenize(self, content, add_bos=False):
+            return content.decode("utf-8").split()
+
+        def detokenize(self, tokens):
+            return " ".join(tokens).encode("utf-8")
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+    messages = [
+        {"role": "system", "content": "instructions " * 200},
+        {"role": "user", "content": "older context " * 400},
+        {"role": "assistant", "content": "older response " * 400},
+        {"role": "user", "content": "latest question"},
+    ]
+
+    fitted = runtime._fit_messages_to_context(
+        messages, 384, context_limit_override=4096,
+    )
+    assert fitted[-1]["content"] == "latest question"
+    assert sum(runtime._message_token_count(item) for item in fitted) <= 4096 - 384 - 128
