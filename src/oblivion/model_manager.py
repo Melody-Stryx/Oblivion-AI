@@ -34,7 +34,24 @@ class ModelManager:
 
     def installed_models(self) -> list[Path]:
         return sorted(
-            (path for path in self.models_dir.glob("*.gguf") if path.is_file()),
+            (
+                path for path in self.models_dir.glob("*.gguf")
+                if path.is_file() and not self._is_projector(path)
+            ),
+            key=lambda path: path.name.casefold(),
+        )
+
+    @staticmethod
+    def _is_projector(path: Path) -> bool:
+        name = path.name.casefold()
+        return name.startswith("mmproj") or ".mmproj." in name
+
+    def installed_projectors(self) -> list[Path]:
+        return sorted(
+            (
+                path for path in self.models_dir.glob("*.gguf")
+                if path.is_file() and self._is_projector(path)
+            ),
             key=lambda path: path.name.casefold(),
         )
 
