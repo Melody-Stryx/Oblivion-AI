@@ -1452,7 +1452,7 @@ class ChatWindow(QMainWindow):
             "\n\nI couldn't complete that request. It failed before I could verify "
             "a successful result.\n\n"
             f"Reason: {reason[:1800]}\n\n"
-            "Would you like me to retry using a different approach?"
+            "A different approach may still work; no successful result has been verified."
         )
         message_id = self._active_assistant_message_id
         if message_id is not None:
