@@ -131,38 +131,3 @@ def recommended_model_targets(profile: HardwareProfile) -> list[ModelTarget]:
         "small compatibility fallback",
     ))
     return targets
-
-
-@dataclass(frozen=True, slots=True)
-class ModelTarget:
-    repo_id: str
-    filename: str
-    context_size: int
-    minimum_free_vram_gb: float
-    reason: str
-
-
-def recommended_model_targets(profile: HardwareProfile) -> list[ModelTarget]:
-    """Rank current GGUF choices by quality-per-memory for this machine."""
-    available = profile.vram_free_gb or profile.vram_gb
-    targets: list[ModelTarget] = []
-    if available >= 20.0:
-        targets.append(ModelTarget(
-            "unsloth/Qwen3.8-27B-GGUF", "Qwen3.8-27B-Q4_K_M.gguf",
-            8192, 20.0, "27B Q4 model with runtime headroom",
-        ))
-    if available >= 14.0 and profile.ram_gb >= 24.0:
-        targets.append(ModelTarget(
-            "ggml-org/gpt-oss-20b-GGUF", "gpt-oss-20b-MXFP4.gguf",
-            8192, 14.0, "21B mixture-of-experts model with 12.1 GB MXFP4 weights",
-        ))
-    if available >= 7.0 or profile.ram_gb >= 16.0:
-        targets.append(ModelTarget(
-            "SoAIHQ/Qwen3.5-9B-GGUF", "Qwen3.5-9B-Q4_K_M.gguf",
-            8192, 5.8, "9B Q4 model with a strong quality-to-memory ratio",
-        ))
-    targets.append(ModelTarget(
-        "Qwen/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf",
-        4096, 0.0, "small compatibility fallback",
-    ))
-    return targets
