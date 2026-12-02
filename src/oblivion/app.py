@@ -1242,7 +1242,7 @@ class ChatWindow(QMainWindow):
             parent, "Display settings", "Your chat name:", text=self.settings.username
         )
         if accepted:
-            self.settings.username = username.strip() or "You"
+            self.settings.username = username.strip() or "Melody"
             self.settings.save()
             self._render_history()
 

@@ -62,6 +62,16 @@ class OutputSanitizer:
                 and len(probe) <= 64
                 and any(heading.startswith(probe) for heading in self._INTERNAL_REASONING_HEADINGS)
             )
+            possible_narration_prefix = (
+                not self._allow_internal_reasoning
+                and self._line_start
+                and len(probe) <= 80
+                and any(prefix.startswith(probe) for prefix in (
+                    "the user is asking", "the human is asking", "the person is asking",
+                    "first, i need to", "i need to", "i should", "the challenge is",
+                    "let me think", "let me analyze", "let me consider",
+                ))
+            )
             possible_answer_prefix = (
                 not self._allow_internal_reasoning
                 and self._discard_internal_reasoning
@@ -69,7 +79,7 @@ class OutputSanitizer:
                 and len(probe) <= 32
                 and any(marker.startswith(probe) for marker in ("final answer:", "answer:", "response:"))
             )
-            if not possible_ticks and not possible_closer and not possible_reasoning_prefix and not possible_answer_prefix:
+            if not possible_ticks and not possible_closer and not possible_reasoning_prefix and not possible_narration_prefix and not possible_answer_prefix:
                 output.append(self._process_line(self._pending, complete=False))
                 self._pending = ""
         return "".join(output)
