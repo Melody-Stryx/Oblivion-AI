@@ -103,7 +103,7 @@ def recommended_model_targets(profile: HardwareProfile) -> list[ModelTarget]:
     """
     available = profile.vram_free_gb or profile.vram_gb
     targets: list[ModelTarget] = []
-    if available >= 20.0:
+    if available >= 20.0 and profile.ram_gb >= 32.0:
         targets.append(ModelTarget(
             "unsloth/Qwen3.8-27B-GGUF",
             "Qwen3.8-27B-Q4_K_M.gguf",
