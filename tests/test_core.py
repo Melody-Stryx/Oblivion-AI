@@ -93,3 +93,26 @@ def test_reflection_requires_the_linked_immediately_preceding_exchange(tmp_path)
 
 
 
+
+
+
+def test_screen_observations_require_review_before_becoming_experiences(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    observation_id = core.add_observation(
+        "A code editor shows a failing test.",
+        "Visible evidence: pytest reports an assertion failure.",
+        "code.exe", "project.py", 0.82,
+    )
+    assert observation_id
+    pending = core.pending_observations()
+    assert len(pending) == 1
+    assert pending[0]["summary"] == "A code editor shows a failing test."
+    assert core.review_observation(observation_id, agree=True)
+    assert core.pending_observations() == []
+    assert not core.review_observation(observation_id, agree=False)
+    assert core.recent_experiences() == []
+
+    rejected_id = core.add_observation("A second uncertain interpretation.")
+    assert rejected_id
+    assert core.review_observation(rejected_id, agree=False)
+    assert core.pending_observations() == []
