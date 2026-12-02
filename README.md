@@ -114,3 +114,28 @@ is not proof that runtime behaviour or tests passed.
 When the desktop app is open, screen observation runs automatically when system headroom allows. It checks foreground-app metadata and CPU, RAM, GPU utilisation, and VRAM pressure. Screens are captured transiently, resized, and sent only to the local Ollama vision endpoint at `127.0.0.1:11434`; raw screenshots are never saved. The default vision model is `qwen2.5vl:7b`, overridable with `OBLIVION_OLLAMA_MODEL`.
 
 Observation slows down during games or heavy workloads and pauses under critical resource pressure. Chat and memory-learning work take priority. If a vision request is already running when a chat message is sent, the message is queued until that request finishes or times out. The **Learning** button opens a review queue. Observations at or above the configurable confidence threshold (default 0.70) are accepted automatically; lower-confidence observations remain pending for explicit agreement or disagreement. The **Agree All** and **Disagree All** actions apply to the current pending queue. Acceptance provenance is retained, and acceptance never increases the model's original confidence. Accepted evidence can be retrieved into relevant future prompts and considered during knowledge consolidation. Disagreement is retained as feedback, but Oblivion does not infer why the interpretation was rejected. Observation can be paused or resumed from the review window. Screen observation requires Ollama to be running locally with a vision model installed; if it is unavailable, the chat application remains usable and observation retries with backoff.
+
+## Local vision-model benchmark
+
+Oblivion includes a reproducible benchmark runner for models already installed in local Ollama. It sends images only to the loopback Ollama API, runs each labelled case against each selected model, and records exact-label accuracy, per-image latency, CPU/RAM snapshots, and NVIDIA GPU/VRAM snapshots when NVML is available. It does not download models, send images to a cloud service, change the active screen-observation model, or select a winner automatically.
+
+Create a JSONL dataset with one object per line. Each image path is relative to the JSONL file:
+
+```json
+{"id":"desktop-settings","image":"images/settings.png","prompt":"Describe the visible settings page.","expected_contains":["Settings","Appearance"]}
+{"id":"desktop-toolbar","image":"images/toolbar.png","prompt":"Which controls are visible?","expected_contains":["Search","Save"]}
+```
+
+Run from the project environment:
+
+```powershell
+python -m oblivion.benchmark --dataset path\\to\\benchmark.jsonl
+```
+
+By default, every model currently installed in Ollama is tested. To compare a chosen set, pass exact installed model tags:
+
+```powershell
+python -m oblivion.benchmark --dataset path\\to\\benchmark.jsonl --models qwen2.5vl:7b qwen3-vl:4b
+```
+
+The report is written to `benchmark-results/vision-benchmark.json` unless `--output` specifies another path. A model must already be installed; the runner never pulls one automatically. The dataset needs labelled screenshots to calculate accuracy. Matching is case-insensitive exact substring matching, so labels should be chosen to reflect objectively checkable content. This score is not a human quality rating. GPU metrics require the NVIDIA management library and a supported NVIDIA driver; otherwise those fields are reported as unavailable. This first version measures inference latency and system resource snapshots, but does not yet isolate chat-interference or measure task-level OCR quality beyond the supplied labels.
