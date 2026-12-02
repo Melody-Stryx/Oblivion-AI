@@ -272,6 +272,25 @@ class LocalModel:
 
         return [selected[index] for index in sorted(selected)]
 
+    @staticmethod
+    def _normalize_chat_messages(messages: Sequence[dict[str, Any]]) -> list[dict[str, str]]:
+        """Place all system instructions in one leading message for chat-template compatibility."""
+        system_parts = []
+        conversation = []
+        for item in messages:
+            role = str(item.get("role", "user"))
+            content = LocalModel._message_text(item.get("content", ""))
+            if role == "system":
+                if content.strip():
+                    system_parts.append(content)
+            else:
+                conversation.append({"role": role, "content": content})
+        normalized = []
+        if system_parts:
+            normalized.append({"role": "system", "content": "\\n\\n".join(system_parts)})
+        normalized.extend(conversation)
+        return normalized
+
 
     _TOKEN_CACHE_MAX_ENTRIES = 512
     _TOKEN_CACHE_MAX_BYTES = 8 * 1024 * 1024
@@ -368,10 +387,7 @@ class LocalModel:
                 messages, bounded_max_tokens,
                 context_limit_override=prompt_context_limit,
             )
-            request_messages = [
-                {"role": item["role"], "content": item.get("content", "")}
-                for item in request_messages
-            ]
+            request_messages = self._normalize_chat_messages(request_messages)
             # Fast-path reasoning is disabled, but the configured answer budget
             # still applies. The former 384-token cap caused unexplained cut-offs.
             response_limit = bounded_max_tokens
@@ -487,10 +503,7 @@ class LocalModel:
                 raise InferenceInterruptedError("Background inference yielded to foreground chat.")
             bounded_max_tokens = max(64, min(2048, int(max_tokens)))
             request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
-            request_messages = [
-                {"role": item["role"], "content": item.get("content", "")}
-                for item in request_messages
-            ]
+            request_messages = self._normalize_chat_messages(request_messages)
             stream = self._model.create_chat_completion(
                 messages=request_messages,
                 max_tokens=bounded_max_tokens,
