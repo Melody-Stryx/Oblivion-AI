@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import json
 import os
 import urllib.error
@@ -39,8 +40,13 @@ class ModelManager:
 
     def discover(self, repo_id: str) -> list[RemoteGGUF]:
         repo_id = repo_id.strip().strip("/")
-        if not repo_id or len(repo_id.split("/")) != 2:
-            raise ValueError("Enter a Hugging Face repository ID in owner/repository format.")
+        parts = repo_id.split("/")
+        if (
+            len(parts) != 2
+            or any(not part or part in {".", ".."} or part.strip() != part for part in parts)
+            or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", part) for part in parts)
+        ):
+            raise ValueError("Enter a valid Hugging Face repository ID in owner/repository format.")
         url = f"https://huggingface.co/api/models/{repo_id}"
         request = urllib.request.Request(
             url, headers={"User-Agent": "Oblivion-AI/0.1", "Accept": "application/json"}
