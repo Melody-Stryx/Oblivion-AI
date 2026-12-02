@@ -126,6 +126,28 @@ class SelfMaintenanceEngine:
             ],
         }
 
+    def record_automatic_recovery(
+        self, *, category: str, summary: str, details: str,
+        repaired_settings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Persist a deterministic repair performed without language-model inference."""
+        incident = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "request": "Automatic runtime self-repair",
+            "category": str(category)[:120],
+            "error": str(details)[:12000],
+            "status": "recovered",
+            "summary": str(summary)[:1000],
+            "repair": {
+                "kind": "deterministic_configuration_recovery",
+                "repaired_settings": repaired_settings or {},
+            },
+        }
+        history = self._history()
+        history.append(incident)
+        self._save(history)
+        return incident
+
     def recover(
         self, *, request: str, error: BaseException, model: Any
     ) -> dict[str, Any]:
