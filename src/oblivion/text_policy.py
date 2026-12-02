@@ -18,7 +18,7 @@ class OutputSanitizer:
         "constraint checklist:", "private reasoning:",
     )
     _INTERNAL_NARRATION = re.compile(
-        r"^(?:the user|the human|the person) is asking\b|"
+        r"^(?:okay,?\s+)?(?:the user|the human|the person) is asking\b|"
         r"^(?:first,? )?i need to (?:remember|be careful|consider)\b|"
         r"^i should(?::|\s+)|^the challenge is\b|"
         r"^let me (?:think|analyze|consider)\b",
@@ -100,7 +100,17 @@ class OutputSanitizer:
                 ):
                     self._line_start = line.endswith("\n") or line.endswith("\r")
                     return ""
+                # Do not expose speculative paragraphs after a model begins
+                # narrating its prompt interpretation. Resume only at a finding.
+                finding = re.match(
+                    r"^\s*(?:optimization|optimisation|finding|recommendation)\s*[:：]\s*(.*)$",
+                    line, re.IGNORECASE,
+                )
+                if not finding:
+                    self._line_start = line.endswith("\n") or line.endswith("\r")
+                    return ""
                 self._discard_internal_narration = False
+                line = finding.group(1) + ("\n" if line.endswith("\n") else "")
             if self._discard_internal_reasoning:
                 answer = re.match(
                     r"^\s*(?:final answer|answer|response)\s*[:：]\s*(.*)$",
