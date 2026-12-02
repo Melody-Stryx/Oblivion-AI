@@ -246,3 +246,27 @@ def test_pending_learning_jobs_survive_restart_and_complete_once(tmp_path):
     assert not reopened.queue_learning_job(
         "conversation-1", 42, "A durable user message."
     )
+
+
+def test_personhood_opinions_are_structured_persistent_and_validated(tmp_path):
+    core = OblivionCore(tmp_path / "core.db")
+    opinion = {
+        "topic": "Music adaptations",
+        "position": "A strong cover should bring a distinct interpretation.",
+        "reasoning": "A cover should justify its existence through arrangement or performance.",
+        "evidence": ["Compared two recordings"],
+        "confidence": 0.8,
+        "status": "tentative",
+    }
+    core.update_personhood({"opinions": [opinion]})
+    reopened = OblivionCore(tmp_path / "core.db")
+    saved = reopened.get_state("personhood")["opinions"][0]
+    assert saved["topic"] == opinion["topic"]
+    assert saved["position"] == opinion["position"]
+    assert saved["evidence"] == opinion["evidence"]
+    assert "Music adaptations" in reopened.personhood_context()
+
+    with pytest.raises(ValueError):
+        reopened.update_personhood({"opinions": [{**opinion, "confidence": 1.5}]})
+    with pytest.raises(ValueError):
+        reopened.update_personhood({"opinions": [{**opinion, "status": "approved"}]})
