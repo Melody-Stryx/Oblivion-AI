@@ -20,7 +20,10 @@ class HardwareProfile:
 
     @property
     def summary(self) -> str:
-        gpu = f"{self.gpu} ({self.vram_gb:.1f} GB VRAM)" if self.gpu else "No NVIDIA GPU detected"
+        gpu = (
+            f"{self.gpu} ({self.vram_gb:.1f} GB VRAM, {self.vram_free_gb:.1f} GB free)"
+            if self.gpu else "No NVIDIA GPU detected"
+        )
         return (
             f"{self.cpu}; {self.physical_cores} physical/{self.logical_cores} logical cores; "
             f"{self.ram_gb:.1f} GB RAM; {gpu}"
