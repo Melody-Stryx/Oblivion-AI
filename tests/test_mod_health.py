@@ -44,3 +44,12 @@ def test_failure_identification_uses_traceback_source_path(tmp_path):
     assert health._identify_failure(
         output, [("src/oblivion/app.py", mod)]
     ) == "src/oblivion/app.py"
+
+def test_failure_identification_maps_pytest_module_to_matching_source_mod(tmp_path):
+    health = ModHealth(tmp_path)
+    mod = tmp_path / "mods" / "src" / "oblivion" / "self_knowledge.py"
+    output = "FAILED tests/test_self_knowledge.py::test_code_study_reads_source"
+    assert health._identify_failure(
+        output, [("src/oblivion/self_knowledge.py", mod)]
+    ) == "src/oblivion/self_knowledge.py"
+
