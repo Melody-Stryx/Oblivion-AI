@@ -70,7 +70,7 @@ def resolve_code_change_request(messages: list[dict[str, str]]) -> str | None:
     if is_code_change_request(latest_user):
         return latest_user
     acceptance = re.fullmatch(
-        r"\s*(yeah|yes|yep|sure|let'?s do (?:it|that)|do it|go ahead|proceed|"
+        r"\s*(yeah(?:,?\s+let'?s)?|yes|yep|sure|let'?s do (?:it|that)|do it|go ahead|proceed|"
         r"please do|sounds good)\s*[.!]*\s*",
         latest_user, re.IGNORECASE,
     )
