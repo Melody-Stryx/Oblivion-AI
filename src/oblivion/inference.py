@@ -391,7 +391,7 @@ class LocalModel:
             answer_header_emitted = False
 
             def text_chunks() -> Iterator[str]:
-                nonlocal first_token_at, finish_reason
+                nonlocal first_token_at, finish_reason, reasoning_header_emitted, answer_header_emitted
                 try:
                     for chunk in stream:
                         if cancel and cancel.is_set():
@@ -427,7 +427,7 @@ class LocalModel:
                                 )
                             if not reasoning_header_emitted:
                                 reasoning_header_emitted = True
-                                yield "Thinking:\\n"
+                                yield "Thinking:\n"
                             generated_parts.append(reasoning)
                             yield reasoning
                         if content:
@@ -439,7 +439,7 @@ class LocalModel:
                                 )
                             if reasoning_header_emitted and not answer_header_emitted:
                                 answer_header_emitted = True
-                                yield "\\n\\n"
+                                yield "\n\n"
                             generated_parts.append(str(content))
                             yield str(content)
                 finally:
