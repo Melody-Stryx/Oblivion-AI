@@ -52,8 +52,12 @@ def _parse_payload(raw: str) -> list[dict[str, Any]]:
         payload = json.loads(text[start:end + 1])
     except (json.JSONDecodeError, TypeError) as exc:
         raise ValueError("Memory extraction returned invalid JSON.") from exc
-    memories = payload.get("memories", []) if isinstance(payload, dict) else []
-    return [item for item in memories if isinstance(item, dict)] if isinstance(memories, list) else []
+    if not isinstance(payload, dict):
+        raise ValueError("Memory extraction returned a non-object JSON value.")
+    memories = payload.get("memories")
+    if not isinstance(memories, list):
+        raise ValueError("Memory extraction returned an invalid memories array.")
+    return [item for item in memories if isinstance(item, dict)]
 
 
 def _parse_reflection(raw: str) -> dict[str, Any] | None:
@@ -68,8 +72,12 @@ def _parse_reflection(raw: str) -> dict[str, Any] | None:
         payload = json.loads(text[start:end + 1])
     except (json.JSONDecodeError, TypeError) as exc:
         raise ValueError("Response reflection returned invalid JSON.") from exc
-    reflection = payload.get("reflection") if isinstance(payload, dict) else None
-    return reflection if isinstance(reflection, dict) else None
+    if not isinstance(payload, dict) or "reflection" not in payload:
+        raise ValueError("Response reflection returned an invalid object.")
+    reflection = payload["reflection"]
+    if reflection is not None and not isinstance(reflection, dict):
+        raise ValueError("Response reflection has an invalid reflection value.")
+    return reflection
 
 
 class MemoryLearner:
@@ -162,15 +170,11 @@ class MemoryLearner:
             raise ValueError("Knowledge reconciliation returned invalid JSON.") from exc
         if not isinstance(payload, dict):
             raise ValueError("Knowledge reconciliation returned a non-object JSON value.")
-        items = payload.get("insights", [])
-        updates = payload.get("memory_updates", [])
-        insight_updates = payload.get("insight_updates", [])
-        if not isinstance(items, list):
-            items = []
-        if not isinstance(updates, list):
-            updates = []
-        if not isinstance(insight_updates, list):
-            insight_updates = []
+        items = payload.get("insights")
+        updates = payload.get("memory_updates")
+        insight_updates = payload.get("insight_updates")
+        if not isinstance(items, list) or not isinstance(updates, list) or not isinstance(insight_updates, list):
+            raise ValueError("Knowledge reconciliation returned an invalid array schema.")
         valid_memory_ids = {item["id"] for item in memories}
         valid_reflection_ids = {item["id"] for item in reflections}
         valid_experience_ids = {
