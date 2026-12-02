@@ -99,9 +99,7 @@ class MemoryLearner:
             "practical lessons. Each insight needs at least two independent supporting "
             "records. Contradictions must cite at least two genuinely conflicting active "
             "memory IDs. Existing insight IDs may be confirmed or dismissed only when "
-            "confidence is at least 0.70 and the evidence supports that decision.
-
-"
+            "confidence is at least 0.70 and the evidence supports that decision.\n\n"
             "MEMORY UPDATES: Return a memory_updates item only when an existing memory is "
             "materially outdated, incomplete, or contradicted. For a revision, preserve its "
             "core meaning while making the smallest evidence-supported correction. Include "
