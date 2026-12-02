@@ -9,6 +9,7 @@ class FakeEmbedder:
             "The application uses a local graphics card for inference.": [0.0, 1.0, 0.0],
             "Represent this sentence for searching relevant passages: Who is my partner?": [0.9, 0.1, 0.0],
             "Represent this sentence for searching relevant passages: How does local GPU inference work?": [0.0, 0.9, 0.1],
+            "Initialize semantic memory retrieval.": [0.0, 0.0, 1.0],
         }
         for text in texts:
             yield vectors[text]
@@ -36,6 +37,15 @@ def test_semantic_index_retrieves_related_concepts_and_persists(tmp_path):
 
     reopened = SemanticIndex(store.path, embedder=FakeEmbedder())
     assert reopened.search("How does local GPU inference work?")[0]["conversation_id"] == hardware
+
+
+def test_semantic_index_warmup_initializes_embedder(tmp_path):
+    store = ConversationStore(tmp_path / "warmup.sqlite3")
+    index = SemanticIndex(store.path, embedder=FakeEmbedder())
+
+    index.warm_up()
+
+    assert index._embedder is not None
 
 
 def test_semantic_index_excludes_current_conversation(tmp_path):
