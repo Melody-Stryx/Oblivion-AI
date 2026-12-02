@@ -566,7 +566,9 @@ class OblivionCore:
         for _, item in ranked[:max(1, min(limit, 20))]:
             lines.append(
                 f"- [{item['category']} | {item['evidence_type']} | "
-                f"confidence {item['confidence']:.2f} | source "
+                f"confidence {item['confidence']:.2f} | occurrences "
+                f"{item.get('occurrence_count', 1)} across "
+                f"{item.get('conversation_count', 1)} conversations | source "
                 f"{item['source_conversation_title'] or item['source_conversation_id']} "
                 f"at {item['source_created_at']} | message {item['source_message_id']} | "
                 f"{item['status']}] {item['content']} "
