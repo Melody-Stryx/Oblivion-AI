@@ -25,7 +25,7 @@ class Settings:
     temperature: float = 0.7
     show_thinking: bool = False
     threads: int = max(2, min(8, (os.cpu_count() or 4) - 2))
-    username: str = "You"
+    username: str = "Melody"
     observation_interval_seconds: int = 4
     game_observation_interval_seconds: int = 8
     observation_auto_accept_threshold: float = 0.70
@@ -46,7 +46,7 @@ class Settings:
                 temperature=_bounded_float(raw.get("temperature"), 0.7, 0.0, 2.0),
                 show_thinking=bool(raw.get("show_thinking", False)),
                 threads=_bounded_int(raw.get("threads"), cls().threads, 1, 64),
-                username=str(raw.get("username", "You")).strip() or "You",
+                username=str(raw.get("username", "Melody")).strip() or "Melody",
                 observation_interval_seconds=_bounded_int(raw.get("observation_interval_seconds"), 4, 1, 300),
                 game_observation_interval_seconds=_bounded_int(raw.get("game_observation_interval_seconds"), 8, 1, 300),
                 observation_auto_accept_threshold=_bounded_float(raw.get("observation_auto_accept_threshold"), 0.70, 0.0, 1.0),
