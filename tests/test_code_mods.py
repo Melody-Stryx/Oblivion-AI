@@ -182,3 +182,73 @@ def test_editor_creates_reversible_delete_marker(tmp_path, monkeypatch):
     assert marker.is_file()
     assert source.is_file()
     assert result["mod_paths"] == [str(marker)]
+
+
+
+def test_editor_repairs_a_failed_implementation_before_staging(tmp_path, monkeypatch):
+    _project(tmp_path)
+    engine = CodeModEngine(tmp_path)
+    settings = SimpleNamespace(disabled_mods=[], save=lambda: None)
+    monkeypatch.setattr(code_mods.Settings, "load", lambda: settings)
+    monkeypatch.setattr(code_mods, "data_directory", lambda: engine.project_root / "local-data")
+    validation_results = iter([
+        {"syntax": "passed", "tests": "failed", "test_output": "AssertionError: expected updated"},
+        {"syntax": "passed", "tests": "passed", "test_output": "3 passed"},
+    ])
+    monkeypatch.setattr(engine, "_validate_and_test", lambda changes: next(validation_results))
+    corrected = (
+        '"""Desktop UI."""\\n'
+        "class ChatWindow:\\n"
+        "    def send(self):\\n"
+        "        return 'corrected'\\n"
+    )
+    model = FakeModel([
+        json.dumps({"files": [{
+            "path": "src/oblivion/app.py", "action": "update",
+            "focus": ["ChatWindow.send"], "reason": "implement request",
+        }]}),
+        json.dumps({"edits": [{
+            "old": "    def send(self):\\n        return 'original'\\n",
+            "new": "    def send(self):\\n        return 'incorrect'\\n",
+        }]}),
+        json.dumps({
+            "understood": True,
+            "diagnosis": "The first implementation returned the wrong value.",
+            "files": [{"path": "src/oblivion/app.py", "content": corrected}],
+        }),
+    ])
+
+    result = engine.apply_request("Change Oblivion's app", model)
+
+    staged = (tmp_path / "mods/src/oblivion/app.py").read_text(encoding="utf-8")
+    assert "corrected" in staged
+    assert result["checks"]["tests"] == "passed"
+    history = json.loads((tmp_path / "local-data/code_mod_history.json").read_text(encoding="utf-8"))
+    assert history[-1]["repair_attempts"][0]["result"] == "passed"
+
+
+def test_editor_does_not_guess_when_failed_change_is_not_understood(tmp_path, monkeypatch):
+    _project(tmp_path)
+    engine = CodeModEngine(tmp_path)
+    settings = SimpleNamespace(disabled_mods=[], save=lambda: None)
+    monkeypatch.setattr(code_mods.Settings, "load", lambda: settings)
+    monkeypatch.setattr(code_mods, "data_directory", lambda: engine.project_root / "local-data")
+    monkeypatch.setattr(engine, "_validate_and_test", lambda changes: {
+        "syntax": "passed", "tests": "failed", "test_output": "Unexplained failure",
+    })
+    model = FakeModel([
+        json.dumps({"files": [{
+            "path": "src/oblivion/app.py", "action": "update",
+            "focus": ["ChatWindow.send"], "reason": "implement request",
+        }]}),
+        json.dumps({"edits": [{
+            "old": "    def send(self):\\n        return 'original'\\n",
+            "new": "    def send(self):\\n        return 'changed'\\n",
+        }]}),
+        json.dumps({"understood": False, "diagnosis": "The failure cause is unclear.", "files": []}),
+    ])
+
+    with pytest.raises(RuntimeError, match="could not establish a sufficiently clear diagnosis"):
+        engine.apply_request("Change Oblivion's app", model)
+
+    assert not (tmp_path / "mods/src/oblivion/app.py").exists()
