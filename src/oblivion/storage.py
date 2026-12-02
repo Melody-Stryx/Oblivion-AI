@@ -438,4 +438,19 @@ class ConversationStore:
 
     def delete_conversation(self, conversation_id: str) -> None:
         with self._connect() as db:
+            paths = [
+                row[0] for row in db.execute(
+                    """
+                    SELECT a.path FROM message_attachments AS a
+                    JOIN messages AS m ON m.id=a.message_id
+                    WHERE m.conversation_id=?
+                    """,
+                    (conversation_id,),
+                ).fetchall()
+            ]
             db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
+        for value in paths:
+            try:
+                Path(value).unlink(missing_ok=True)
+            except OSError:
+                pass
