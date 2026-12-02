@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Iterator, Sequence
+import logging
+import time
 from pathlib import Path
 from threading import Event, RLock
 from typing import Any
@@ -57,7 +60,29 @@ def _filter_reasoning_chunks(chunks: Iterator[str]) -> Iterator[str]:
 
 
 class LocalModel:
-    """Loads one GGUF model and exposes cancellable streamed completion."""
+    """Loads one GGUF model and exposes adaptive, latency-instrumented inference."""
+
+    _DEEP_REASONING_PATTERNS = (
+        r"\b(debug|debugging|diagnos|root cause|traceback|exception|stack trace)\b",
+        r"\b(implement|refactor|architect|design|optimi[sz]e|review|audit)\b",
+        r"\b(compare|evaluate|trade.?off|reason through|step by step|derive|prove)\b",
+        r"\b(multiple files|codebase|repository|project-wide|regression test)\b",
+    )
+
+    def _reasoning_budget(self, messages: Sequence[dict[str, str]]) -> int:
+        """Use minimal deliberation for conversation; reserve it for demanding work."""
+        import re
+        latest = next(
+            (str(item.get("content", "")) for item in reversed(messages)
+             if item.get("role") == "user"),
+            "",
+        )
+        if len(latest) > 1200 or any(
+            re.search(pattern, latest, re.IGNORECASE)
+            for pattern in self._DEEP_REASONING_PATTERNS
+        ):
+            return 256
+        return 0
 
     def _context_limit(self) -> int:
         try:
@@ -67,14 +92,22 @@ class LocalModel:
 
     def _message_token_count(self, message: dict[str, str]) -> int:
         content = str(message.get("content", ""))
+        cached = self._token_count_cache.get(content)
+        if cached is not None:
+            self._token_count_cache.move_to_end(content)
+            return cached
         tokenizer = getattr(self._model, "tokenize", None)
         if callable(tokenizer):
             try:
-                return len(tokenizer(content.encode("utf-8"), add_bos=False)) + 8
+                count = len(tokenizer(content.encode("utf-8"), add_bos=False)) + 8
             except TypeError:
-                return len(tokenizer(content.encode("utf-8"))) + 8
-        # Conservative fallback for test doubles and compatible model wrappers.
-        return max(1, (len(content.encode("utf-8")) + 2) // 3) + 8
+                count = len(tokenizer(content.encode("utf-8"))) + 8
+        else:
+            count = max(1, (len(content.encode("utf-8")) + 2) // 3) + 8
+        self._token_count_cache[content] = count
+        if len(self._token_count_cache) > 2048:
+            self._token_count_cache.popitem(last=False)
+        return count
 
     def _truncate_message(self, message: dict[str, str], token_budget: int) -> dict[str, str]:
         result = dict(message)
@@ -142,6 +175,7 @@ class LocalModel:
         self._loaded_path: str | None = None
         self._lock = RLock()
         self._background_cancel = Event()
+        self._token_count_cache: OrderedDict[str, int] = OrderedDict()
 
     def prioritize_foreground(self) -> None:
         self._background_cancel.set()
@@ -176,6 +210,7 @@ class LocalModel:
                 verbose=True,
             )
             self._loaded_path = str(path.resolve())
+            self._token_count_cache.clear()
 
     def stream(
         self,
@@ -192,25 +227,42 @@ class LocalModel:
             request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
             # Do not append Qwen3's /no_think directive: it disables the
             # model's reasoning mode. Private <think> content is filtered below.
+            reasoning_budget = self._reasoning_budget(messages)
+            response_limit = bounded_max_tokens if reasoning_budget else min(bounded_max_tokens, 512)
+            started = time.perf_counter()
             stream = self._model.create_chat_completion(
                 messages=request_messages,
-                max_tokens=bounded_max_tokens,
+                max_tokens=response_limit,
                 temperature=max(0.0, min(2.0, float(temperature))),
-                # Bound hidden Qwen-style reasoning so it cannot consume the
-                # entire response budget before the first visible answer token.
-                reasoning_budget=256,
+                reasoning_budget=reasoning_budget,
                 stream=True,
             )
+            first_token_at: float | None = None
+
             def text_chunks() -> Iterator[str]:
+                nonlocal first_token_at
                 for chunk in stream:
                     if cancel and cancel.is_set():
                         break
                     choice = chunk.get("choices", [{}])[0]
                     delta = choice.get("delta", {}).get("content", "")
                     if delta:
+                        if first_token_at is None:
+                            first_token_at = time.perf_counter()
+                            logging.getLogger(__name__).info(
+                                "Inference first token: %.2fs (reasoning budget=%d, prompt messages=%d)",
+                                first_token_at - started, reasoning_budget, len(request_messages),
+                            )
                         yield delta
 
-            yield from _filter_reasoning_chunks(text_chunks())
+            first_visible = False
+            for visible in _filter_reasoning_chunks(text_chunks()):
+                if not first_visible:
+                    first_visible = True
+                    logging.getLogger(__name__).info(
+                        "Inference first visible text: %.2fs", time.perf_counter() - started,
+                    )
+                yield visible
 
     def complete(
         self,
@@ -250,6 +302,7 @@ class LocalModel:
         with self._lock:
             model, self._model = self._model, None
             self._loaded_path = None
+            self._token_count_cache.clear()
             if model is not None:
                 close = getattr(model, "close", None)
                 if callable(close):
