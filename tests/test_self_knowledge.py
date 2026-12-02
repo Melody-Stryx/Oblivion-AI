@@ -58,7 +58,7 @@ def test_capability_context_distinguishes_partial_and_missing_features(tmp_path)
 
     assert "OBLIVION SELF-KNOWLEDGE" in context
     assert "Reversible project-wide self-editing: implemented" in context
-    assert "Independent web research: not_implemented" in context
+    assert "Independent web research: implemented" in context
     assert "General multi-module self-editing: implemented" in context
     assert "not a prohibition on edits" in context
 
