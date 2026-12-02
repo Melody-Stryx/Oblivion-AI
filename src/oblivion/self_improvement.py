@@ -11,7 +11,7 @@ from oblivion.self_knowledge import ArchitectureMap
 
 class SelfImprovementEngine:
     MIN_NEW_MESSAGES = 1
-    MIN_CONFIDENCE = 0.90
+    MIN_CONFIDENCE = 0.70
 
     def __init__(self, project_root=None, state_path=None):
         self.root = Path(project_root or Path(__file__).resolve().parents[2]).resolve()
