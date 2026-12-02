@@ -58,10 +58,15 @@ class GenerationWorker(QObject):
     def __init__(
         self, model: LocalModel, messages: list[dict[str, str]], settings: Settings,
         cancel: Event, store: ConversationStore, assistant_message_id: int,
+        image_paths: list[str] | None = None, vision_analyzer: LocalVisionAnalyzer | None = None,
+        user_message_id: int | None = None,
     ):
         super().__init__()
         self.model, self.messages, self.settings, self.cancel = model, messages, settings, cancel
         self.store, self.assistant_message_id = store, assistant_message_id
+        self.image_paths = list(image_paths or [])
+        self.vision_analyzer = vision_analyzer
+        self.user_message_id = user_message_id
 
     def run(self) -> None:
         try:
@@ -70,6 +75,38 @@ class GenerationWorker(QObject):
                  if item.get("role") == "user"),
                 "",
             )
+            if self.image_paths:
+                if self.vision_analyzer is None:
+                    raise RuntimeError("Image analysis is unavailable.")
+                from PIL import Image, ImageOps
+                import io
+                visual_notes = []
+                for image_path in self.image_paths:
+                    if self.cancel.is_set():
+                        raise InferenceInterruptedError("Image analysis was cancelled.")
+                    path = Path(image_path)
+                    if not path.is_file() or path.stat().st_size > 20 * 1024 * 1024:
+                        raise ValueError(f"Image is missing or exceeds the 20 MB limit: {path.name}")
+                    with Image.open(path) as source:
+                        image = ImageOps.exif_transpose(source).convert("RGB")
+                        image.thumbnail((2048, 2048))
+                        buffer = io.BytesIO()
+                        image.save(buffer, format="JPEG", quality=88, optimize=True)
+                    description = self.vision_analyzer.analyse(
+                        buffer.getvalue(),
+                        "Inspect this user-provided image. Describe visible objects, text, layout, "
+                        "actions, relationships, and relevant details. Separate direct evidence from "
+                        "uncertainty. Do not guess identities or hidden context. User's message: " + latest_user,
+                    )
+                    visual_notes.append(f"Image '{path.name}': {description}")
+                enriched = latest_user + "\n\nVISUAL CONTENT FROM USER-ATTACHED IMAGE(S):\n" + "\n\n".join(visual_notes)
+                for item in reversed(self.messages):
+                    if item.get("role") == "user":
+                        item["content"] = enriched
+                        break
+                if self.user_message_id is not None:
+                    self.store.replace_message_content(self.user_message_id, enriched)
+                latest_user = enriched
             code_request = resolve_code_change_request(self.messages)
             pending_mod_failures = ModHealth().pending_failures()
             repair_followup = bool(
