@@ -42,7 +42,11 @@ class SelfImprovementEngine:
         state = self._state()
         if core is not None:
             try:
-                if int(state.get("last_self_evaluation_learning_count", -1)) != core.learning_observation_count():
+                attempted = int(state.get(
+                    "last_self_evaluation_attempt_learning_count",
+                    state.get("last_self_evaluation_learning_count", -1),
+                ))
+                if attempted != core.learning_observation_count():
                     return True
             except Exception:
                 return True
@@ -121,6 +125,9 @@ class SelfImprovementEngine:
         state = self._state()
         if int(state.get("last_self_evaluation_learning_count", -1)) == learning_count:
             return None
+        state["last_self_evaluation_attempt_learning_count"] = learning_count
+        state["last_self_evaluation_status"] = "running"
+        self._save(state)
         study_state = study_engine._load()
         modules = study_state.get("modules", {}) if isinstance(study_state, dict) else {}
         study_status = {
@@ -258,9 +265,19 @@ class SelfImprovementEngine:
             self._save(state)
             return {"status": "studied", "code_study": code_study}
         from oblivion.learning import MemoryLearner
-        consolidation_updates = MemoryLearner().consolidate_if_due(
-            model=model, core=core, minimum_new_observations=1,
-        )
+        try:
+            consolidation_updates = MemoryLearner().consolidate_if_due(
+                model=model, core=core, minimum_new_observations=1,
+            )
+        except Exception as exc:
+            consolidation_updates = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"[:1000]}
+            core.record_experience(
+                kind="learning_failure",
+                summary="Knowledge reconciliation failed during idle learning.",
+                details=consolidation_updates["error"],
+                source="autonomous_learning_reconciliation",
+                confidence=1.0,
+            )
         code_understanding = study_engine.context(limit=18)
         files = editor._project_inventory()
         try:
