@@ -69,7 +69,7 @@ The test workspace is temporary, but it is not an operating-system security sand
 Oblivion extracts source-grounded observations from user messages and records
 explicit feedback about its immediately preceding responses. Repeated observations
 reinforce existing memories and retain their conversation-level evidence trail.
-After a configurable evidence threshold (currently six new observations), a
+After an evidence threshold (currently six new observations), a
 background consolidation pass reviews active memories and response reflections for
 recurring patterns, relationships, contradictions, and practical lessons.
 
