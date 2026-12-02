@@ -490,7 +490,8 @@ class OblivionCore:
             )
             if cursor.rowcount != 1:
                 return False
-            experience_id = str(uuid.uuid4())
+            # Keep the observation and its resulting experience under one stable ID.
+            experience_id = observation_id
             source = " | ".join(value for value in (row[2], row[3]) if value)
             source = " | ".join(value for value in (source, f"review method: {review_method}") if value)
             if agree:
