@@ -268,7 +268,7 @@ class GenerationWorker(QObject):
 
 
 class ModelLoadWorker(QObject):
-    completed = Signal(str, str)
+    completed = Signal(str, str, str)
     failed = Signal(str)
 
     def __init__(
@@ -284,13 +284,40 @@ class ModelLoadWorker(QObject):
 
     def run(self) -> None:
         try:
-            self.model.load(
-                self.path,
-                context_size=self.context_size,
-                threads=self.threads,
-                mmproj_path=self.mmproj_path or None,
-            )
-            self.completed.emit(self.path, self.mmproj_path)
+            warning = ""
+            try:
+                self.model.load(
+                    self.path,
+                    context_size=self.context_size,
+                    threads=self.threads,
+                    mmproj_path=self.mmproj_path or None,
+                )
+            except Exception as exc:
+                detail = f"{type(exc).__name__}: {exc}"
+                projector_mismatch = bool(
+                    self.mmproj_path
+                    and re.search(
+                        r"(?:mmproj|projector|n_embd|embedding|dimension|mismatch)",
+                        detail, re.IGNORECASE,
+                    )
+                )
+                if not projector_mismatch:
+                    raise
+                # Preserve usable text inference when a configured vision
+                # projector belongs to a different base model.
+                self.model.load(
+                    self.path,
+                    context_size=self.context_size,
+                    threads=self.threads,
+                    mmproj_path=None,
+                )
+                warning = (
+                    "The configured vision projector was incompatible with this model. "
+                    "I loaded the text model without it and will clear the invalid "
+                    "projector setting. Image input is temporarily unavailable until "
+                    "a matching projector is selected. Original error: " + detail
+                )
+            self.completed.emit(self.path, "" if warning else self.mmproj_path, warning)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -1394,12 +1421,29 @@ class ChatWindow(QMainWindow):
         self._set_status("Background work finished. Switching models.")
         self._load_model_async(path, projector)
 
-    def _model_load_completed(self, path: str, mmproj_path: str = "") -> None:
+    def _model_load_completed(
+        self, path: str, mmproj_path: str = "", warning: str = ""
+    ) -> None:
         self.settings.model_path = path
         self.settings.mmproj_path = mmproj_path
         self.settings.save()
         suffix = " (native image input enabled)" if mmproj_path else ""
-        self._set_status(f"Loaded: {Path(path).name}{suffix}")
+        if warning:
+            try:
+                from oblivion.self_maintenance import SelfMaintenanceEngine
+                SelfMaintenanceEngine().record_automatic_recovery(
+                    category="model_projector_mismatch",
+                    summary="Loaded the selected text model after detecting an incompatible vision projector.",
+                    details=warning,
+                    repaired_settings={"model_path": path, "mmproj_path": ""},
+                )
+            except Exception:
+                pass
+            self._set_status(
+                f"Recovered: {Path(path).name} loaded text-only; incompatible projector cleared."
+            )
+        else:
+            self._set_status(f"Loaded: {Path(path).name}{suffix}")
 
     def _model_load_failed(self, error: str) -> None:
         QMessageBox.critical(self, "Model loading failed", error)
