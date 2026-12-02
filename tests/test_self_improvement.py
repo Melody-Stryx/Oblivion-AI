@@ -121,8 +121,8 @@ def test_idle_review_studies_unseen_source_without_new_chat(tmp_path, monkeypatc
 
     assert result["status"] == "no_change"
     assert result["code_study"]["path"] == "src/oblivion/sample.py"
-    assert result["self_evaluation"]["assessment_scope"] == "provisional"
-    assert result["self_evaluation"]["source_study_freshness"] == "incomplete"
+    assert result["self_evaluation"]["assessment_scope"] == "current"
+    assert result["self_evaluation"]["source_study_freshness"] == "current"
     assert not CodeStudyEngine(tmp_path).has_pending()
 
 
