@@ -898,7 +898,7 @@ class OblivionCore:
                      json.dumps(sorted(valid_memories)), json.dumps(sorted(valid_reflections)), now),
                 )
                 support_evidence = db.execute(
-                    """SELECT evidence FROM core_memories
+                    """SELECT evidence,evidence_type FROM core_memories
                     WHERE status='active' AND id IN ({}) AND id<>?
                     ORDER BY confidence DESC,updated_at DESC LIMIT 1""".format(
                         ",".join("?" for _ in valid_memories) or "NULL"
@@ -906,11 +906,12 @@ class OblivionCore:
                     (*sorted(valid_memories), target),
                 ).fetchone()
                 revised_evidence = support_evidence[0] if support_evidence else str(row[0])
+                revised_evidence_type = support_evidence[1] if support_evidence else "explicit"
                 db.execute(
                     """UPDATE core_memories
-                    SET content=?,evidence=?,evidence_type='explicit',
+                    SET content=?,evidence=?,evidence_type=?,
                         confidence=MAX(confidence,?),updated_at=? WHERE id=?""",
-                    (content, revised_evidence, confidence, now, target),
+                    (content, revised_evidence, revised_evidence_type, confidence, now, target),
                 )
                 revised += 1
             for item in insight_updates[:30]:
