@@ -201,6 +201,25 @@ class ConversationStore:
                 (now, row[0]),
             )
 
+    def replace_message_content(self, message_id: int, content: str) -> None:
+        """Persist processed attachment context on its original user message."""
+        now = self._now()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT conversation_id FROM messages WHERE id=? AND role='user'",
+                (int(message_id),),
+            ).fetchone()
+            if row is None:
+                return
+            db.execute(
+                "UPDATE messages SET content=? WHERE id=?",
+                (str(content), int(message_id)),
+            )
+            db.execute(
+                "UPDATE conversations SET updated_at=? WHERE id=?",
+                (now, row[0]),
+            )
+
     def delete_empty_message(self, message_id: int) -> None:
         """Remove an unused empty streaming placeholder."""
         with self._connect() as db:
