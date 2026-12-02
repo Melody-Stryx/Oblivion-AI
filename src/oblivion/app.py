@@ -123,7 +123,7 @@ class GenerationWorker(QObject):
                             checks = repair.get("checks", {})
                             reply = (
                                 "The original change failed, so I diagnosed the failure and staged a repair. "
-                                "The repair passed the available validation and is pending restart.\\n\\n"
+                                "The repair passed syntax validation and is pending restart.\\n\\n"
                                 f"Repair files:\\n{files}\\n"
                                 f"Syntax validation: {checks.get('syntax', 'not reported')}.\\n"
                                 f"Project tests: {checks.get('tests', 'not reported')}.\\n"
