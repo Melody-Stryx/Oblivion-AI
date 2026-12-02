@@ -569,6 +569,73 @@ class CodeModEngine:
                 "test_output": (result.stdout + result.stderr)[-10000:],
             }
 
+    def _repair_failed_changes(
+        self, request: str, plan: list[dict[str, Any]],
+        changes: dict[Path, str | None], checks: dict[str, Any],
+        model: Any, *, background: bool = False,
+    ) -> dict[Path, str | None]:
+        """Ask Oblivion to diagnose failing validation and repair the same planned files."""
+        editable = {
+            path.as_posix(): content
+            for path, content in changes.items() if content is not None
+        }
+        if not editable:
+            raise RuntimeError("Validation failed and there are no editable source files to repair.")
+        prompt = (
+            "You are repairing your own proposed implementation after its project validation failed. "
+            "Understand the failure before changing code. Read the exact test output, identify the "
+            "underlying cause, and make the smallest correction that fulfils the original request. "
+            "Do not weaken, delete, skip, or mock tests merely to obtain a pass. Preserve the intended "
+            "behaviour and existing contracts. You may only return complete replacement contents for "
+            "the exact files supplied. Do not add files, remove files, or change the file set. If the "
+            "failure cannot be diagnosed confidently, return {\\"understood\\":false,\\"diagnosis\\":"
+            "\\"...\\",\\"files\\":[]} and do not guess. Otherwise return JSON only in this shape: "
+            "{\\"understood\\":true,\\"diagnosis\\":\\"specific root cause\\",\\"files\\":["
+            "{\\"path\\":\\"existing/path.py\\",\\"content\\":\\"complete corrected file\\"}]}. "
+            "Every supplied file must be complete, syntactically valid source. Do not use placeholders."
+        )
+        context = {
+            "original_request": request,
+            "planned_files": plan,
+            "failed_validation": {
+                "syntax": checks.get("syntax"),
+                "tests": checks.get("tests"),
+                "test_output": str(checks.get("test_output", ""))[-12000:],
+            },
+            "proposed_source": editable,
+        }
+        raw = model.complete(
+            [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
+            ],
+            max_tokens=5000, temperature=0.0, background=background,
+        )
+        result = _parse_json(raw)
+        if result.get("understood") is not True:
+            raise RuntimeError(
+                "Oblivion could not establish a sufficiently clear diagnosis: "
+                + str(result.get("diagnosis", "unknown cause"))[:1000]
+            )
+        returned = result.get("files")
+        if not isinstance(returned, list):
+            raise ValueError("The repair response did not contain a valid file list.")
+        expected = set(editable)
+        repaired: dict[Path, str | None] = {}
+        for item in returned:
+            if not isinstance(item, dict):
+                raise ValueError("The repair response contains a malformed file.")
+            path = self._safe_relative_path(item.get("path")).as_posix()
+            content = item.get("content")
+            if path not in expected or path in {key.as_posix() for key in repaired}:
+                raise ValueError(f"The repair attempted an unplanned or duplicate file: {path}")
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError(f"The repair returned no complete source for {path}.")
+            repaired[Path(path)] = content
+        if set(path.as_posix() for path in repaired) != expected:
+            raise ValueError("The repair did not account for every changed source file.")
+        return repaired
+
     def apply_request(self, request: str, model: Any, *, background: bool = False) -> dict[str, Any]:
         inventory = self._project_inventory()
         architecture_context, _ = self._architecture_context([])
@@ -606,11 +673,39 @@ class CodeModEngine:
 
         changes = {Path(path): content for path, content in generated.items()}
         checks = self._validate_and_test(changes)
-        if checks["tests"] in {"failed", "timed_out"}:
+        repair_history: list[dict[str, Any]] = []
+        # A failed check is actionable feedback, not an automatic dead end.
+        # Allow two evidence-led correction attempts, validating each complete
+        # candidate before anything is written to the live mods overlay.
+        for attempt in range(1, 3):
+            if checks.get("tests") not in {"failed", "timed_out"}:
+                break
+            failure = {
+                "attempt": attempt,
+                "tests": checks.get("tests"),
+                "diagnosis": "",
+            }
+            try:
+                changes = self._repair_failed_changes(
+                    request, plan, changes, checks, model, background=background,
+                )
+                checks = self._validate_and_test(changes)
+                failure["diagnosis"] = "Repair generated and revalidated."
+                failure["result"] = checks.get("tests")
+            except Exception as repair_error:
+                failure["diagnosis"] = f"{type(repair_error).__name__}: {repair_error}"[:1200]
+                repair_history.append(failure)
+                break
+            repair_history.append(failure)
+        if checks.get("tests") in {"failed", "timed_out"}:
             reason = "timed out" if checks["tests"] == "timed_out" else "failed"
+            attempts = len(repair_history)
             raise RuntimeError(
-                f"The proposed changes were not applied because the project test suite {reason}. "
-                "No mods were written. " + checks["test_output"]
+                f"The proposed changes were not applied because the project test suite {reason} "
+                f"after {attempts} evidence-led repair attempt(s). No mods were written. "
+                + str(checks.get("test_output", ""))
+                + (("\\nRepair diagnosis: " + repair_history[-1]["diagnosis"])
+                   if repair_history else "")
             )
 
         backups: dict[Path, bytes | None] = {}
@@ -690,6 +785,7 @@ class CodeModEngine:
             "impact": impact,
             "checks": {key: value for key, value in checks.items() if key != "test_output"},
             "test_output": checks.get("test_output", ""),
+            "repair_attempts": repair_history,
             "result": "created",
         }
         history.append(record)
