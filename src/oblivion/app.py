@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import sys
 import time
@@ -396,6 +397,26 @@ class ObservationWorker(QObject):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+class BenchmarkWorker(QObject):
+    completed = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, dataset: Path, output: Path):
+        super().__init__()
+        self.dataset = dataset
+        self.output = output
+
+    def run(self) -> None:
+        try:
+            from oblivion.benchmark import run_benchmark
+            report = run_benchmark(
+                self.dataset, output=self.output,
+            )
+            self.completed.emit(report)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class ChatWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -413,6 +434,9 @@ class ChatWindow(QMainWindow):
         self.cancel_event: Event | None = None
         self.thread: QThread | None = None
         self.worker: GenerationWorker | None = None
+        self.benchmark_thread: QThread | None = None
+        self.benchmark_worker: BenchmarkWorker | None = None
+        self._benchmark_message_id: int | None = None
         self.learning_thread: QThread | None = None
         self.learning_worker: MemoryWorker | None = None
         self._pending_memory_jobs: list[tuple[str, int, str]] = [
@@ -1010,8 +1034,8 @@ class ChatWindow(QMainWindow):
     def _send(self) -> None:
         prompt = self.composer.toPlainText().strip()
         if (
-            not prompt or self.thread is not None or not self.conversation_id
-            or self._pending_chat_prompt is not None
+            not prompt or self.thread is not None or self.benchmark_thread is not None
+            or not self.conversation_id or self._pending_chat_prompt is not None
         ):
             return
         if self.observation_thread is not None:
@@ -1019,6 +1043,11 @@ class ChatWindow(QMainWindow):
             self.composer.clear()
             self.send_button.setEnabled(False)
             self._set_status("Message queued. Screen analysis will yield before chat starts.")
+            return
+        if re.search(r"\\bbenchmark(?:ing)?\\b", prompt, re.IGNORECASE) and not re.search(
+            r"\\b(what is|define|explain)\\b", prompt, re.IGNORECASE
+        ):
+            self._start_benchmark_request(prompt)
             return
         try:
             if not self.model.loaded:
@@ -1181,6 +1210,124 @@ class ChatWindow(QMainWindow):
             self.thread.start()
         except (ModelNotConfiguredError, RuntimeError) as exc:
             QMessageBox.warning(self, "Cannot send message", str(exc))
+
+    def _start_benchmark_request(self, prompt: str) -> None:
+        project_root = Path(__file__).resolve().parents[2]
+        dataset: Path | None = None
+
+        explicit_path = re.search(
+            r"""(?:"([^"]+\\.jsonl)"|'([^']+\\.jsonl)'|([A-Za-z]:\\\\[^\s"]+\\.jsonl))""",
+            prompt, re.IGNORECASE,
+        )
+        if explicit_path:
+            dataset = Path(next(group for group in explicit_path.groups() if group))
+        else:
+            configured = os.getenv("OBLIVION_BENCHMARK_DATASET", "").strip()
+            candidates = [
+                Path(configured).expanduser() if configured else None,
+                project_root / "benchmark-data" / "vision-benchmark.jsonl",
+                project_root / "data" / "vision_benchmark" / "benchmark.jsonl",
+            ]
+            dataset = next((item for item in candidates if item is not None and item.is_file()), None)
+
+        if dataset is None or not dataset.is_file():
+            selected, _ = QFileDialog.getOpenFileName(
+                self, "Select labelled vision benchmark dataset",
+                str(project_root), "Benchmark datasets (*.jsonl);;All files (*)",
+            )
+            if not selected:
+                self._record_benchmark_failure(
+                    prompt,
+                    "No benchmark was run because no labelled screenshot dataset was selected. "
+                    "Select a JSONL dataset with image, prompt, and expected_contains fields "
+                    "when you ask me to run the benchmark.",
+                )
+                return
+            dataset = Path(selected)
+
+        source_message_id = self.store.add_message(self.conversation_id, "user", prompt)
+        self.composer.clear()
+        self._render_history()
+        if self.store.conversation_title(self.conversation_id) == "New conversation":
+            self.store.rename_conversation(self.conversation_id, prompt[:60] or "Vision benchmark")
+        self._benchmark_message_id = self.store.add_message(
+            self.conversation_id, "assistant", ""
+        )
+        self._render_history()
+        output = project_root / "benchmark-results" / "vision-benchmark.json"
+        self.benchmark_thread = QThread()
+        self.benchmark_worker = BenchmarkWorker(dataset, output)
+        self.benchmark_worker.moveToThread(self.benchmark_thread)
+        self.benchmark_thread.started.connect(self.benchmark_worker.run)
+        self.benchmark_worker.completed.connect(self._benchmark_completed)
+        self.benchmark_worker.failed.connect(self._benchmark_failed)
+        self.benchmark_worker.completed.connect(self.benchmark_thread.quit)
+        self.benchmark_worker.failed.connect(self.benchmark_thread.quit)
+        self.benchmark_worker.completed.connect(self.benchmark_worker.deleteLater)
+        self.benchmark_worker.failed.connect(self.benchmark_worker.deleteLater)
+        self.benchmark_thread.finished.connect(self.benchmark_thread.deleteLater)
+        self.benchmark_thread.finished.connect(self._benchmark_thread_finished)
+        self.send_button.setEnabled(False)
+        self.stop_button.setEnabled(False)
+        self._set_status(f"Benchmark running against local Ollama models using {dataset.name}…")
+        self.benchmark_thread.start()
+
+    def _record_benchmark_failure(self, prompt: str, reason: str) -> None:
+        self.store.add_message(self.conversation_id, "user", prompt)
+        message_id = self.store.add_message(self.conversation_id, "assistant", reason)
+        self._render_history()
+        self._set_status("Benchmark not run. A labelled dataset is required.")
+
+    def _benchmark_completed(self, report: dict) -> None:
+        models = report.get("models", [])
+        lines = [
+            "Benchmark completed and the report was written successfully.",
+            f"Dataset cases: {report.get('dataset_cases', 0)}",
+            "",
+            "Results (ranked by labelled accuracy, then mean latency):",
+        ]
+        for item in models:
+            mean_latency = item.get("mean_latency_seconds")
+            latency_text = f"{mean_latency:.2f}s" if isinstance(mean_latency, (int, float)) else "unavailable"
+            lines.append(
+                f"- {item.get('model', 'Unknown')}: {item.get('passed', 0)}/{item.get('cases', 0)} "
+                f"({item.get('accuracy', 0.0):.1%}), mean latency {latency_text}"
+            )
+        output = Path(report.get("dataset", "")).resolve()
+        result_path = Path(__file__).resolve().parents[2] / "benchmark-results" / "vision-benchmark.json"
+        lines.extend([
+            "",
+            f"Dataset: {output}",
+            f"Report: {result_path}",
+            "No model was switched automatically. Accuracy uses exact substring matching against the dataset labels.",
+        ])
+        message = "\\n".join(lines)
+        if self._benchmark_message_id is not None:
+            self.store.append_message_content(self._benchmark_message_id, message)
+        self._render_history()
+        self._set_status("Vision benchmark completed.")
+
+    def _benchmark_failed(self, error: str) -> None:
+        message = (
+            "The vision benchmark failed and no successful result was recorded.\\n\\n"
+            f"Reason: {error}\\n\\n"
+            "Check that Ollama is running, at least one vision model is installed, and the dataset is valid. "
+            "I can retry with a different dataset or model selection."
+        )
+        if self._benchmark_message_id is not None:
+            self.store.append_message_content(self._benchmark_message_id, message)
+        self._render_history()
+        self._set_status("Vision benchmark failed.")
+
+    def _benchmark_thread_finished(self) -> None:
+        self.benchmark_thread = None
+        self.benchmark_worker = None
+        self._benchmark_message_id = None
+        if not self._closing:
+            self.send_button.setEnabled(True)
+            self.stop_button.setEnabled(False)
+            self._start_next_memory_job()
+            self._maybe_start_self_improvement()
 
     def _append_chunk(self, text: str) -> None:
         self._current_reply += text
