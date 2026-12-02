@@ -62,3 +62,19 @@ The dependency map supports transitive impact analysis: if a module changes, Obl
 The conversational code editor recognises explicit requests to change Oblivion and can create, update, or remove project files across application modules, tests, configuration, documentation, and launcher code. The autonomous self-improvement worker also invokes this same editor during idle periods when its evidence gate is satisfied. A failed mod is not discarded: its original source is available to the editor, and a successful repair clears its failure status and re-enables it. It first asks the local model to plan the complete set of affected files, then generates each file using the architecture inventory, dependency impact, existing source, and the rest of the change plan. There is no UI-only or core-module allowlist. Changes are written as mirrored overrides under `mods/`, leaving upstream files untouched. The editor validates Python syntax and stages the proposed project in a temporary workspace. When pytest is installed, it runs the project test suite there before applying the mods. A failing test suite prevents the changes from being written. The result and checks are recorded in the local code-mod history. Settings → Manage mods can disable each resulting file override, and changes take effect on the next launch.
 
 The test workspace is temporary, but it is not an operating-system security sandbox. A test timeout is reported as inconclusive, and syntax or test success cannot guarantee that every runtime interaction is correct. File deletion uses reversible tombstone mods under `mods/.delete/`; the launcher applies them after normal file mods, and disabling a tombstone restores the upstream file on the next launch.
+
+
+### Continuous learning and knowledge consolidation
+
+Oblivion extracts source-grounded observations from user messages and records
+explicit feedback about its immediately preceding responses. Repeated observations
+reinforce existing memories and retain their conversation-level evidence trail.
+After a configurable evidence threshold (currently six new observations), a
+background consolidation pass reviews active memories and response reflections for
+recurring patterns, relationships, contradictions, and practical lessons.
+
+Consolidated insights remain **provisional** and retain links to the memory and
+reflection records that support them. They are added to the model's persistent
+context as hypotheses, not facts. Consolidation does not silently rewrite or
+supersede source memories. Malformed model output or unsupported evidence is
+rejected; chat generation is not blocked by learning failures.
