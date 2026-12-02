@@ -230,6 +230,13 @@ function Apply-OblivionMods {
         if ($RelativeKey.StartsWith(".delete/", [System.StringComparison]::OrdinalIgnoreCase)) {
             continue
         }
+        # The bootstrap and package manifest must remain upstream-controlled.
+        # Applying stale local copies here can break installation before the
+        # application has a chance to inspect or repair mods.
+        if ($RelativeKey -in @("launch.ps1", "Launch Oblivion.bat", "pyproject.toml")) {
+            Write-Host "Skipping protected installer file in mods: $RelativeKey" -ForegroundColor Yellow
+            continue
+        }
         $DestinationPath = Join-Path $PSScriptRoot $RelativePath
         $DestinationDirectory = Split-Path -Parent $DestinationPath
         New-Item -ItemType Directory -Force -Path $DestinationDirectory | Out-Null
