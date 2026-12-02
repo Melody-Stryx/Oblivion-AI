@@ -148,3 +148,38 @@ def test_bulk_observation_review_accepts_and_rejects_all_pending(tmp_path):
     assert core.pending_observations() == []
     feedback = core.recent_experiences(limit=10)
     assert sum(item["kind"] == "screen_observation_feedback" for item in feedback) == 2
+
+
+def test_accepted_screen_observations_are_retrievable_and_reconcilable(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    first = core.add_observation(
+        "Python editor shows an active test failure.",
+        "Visible evidence: pytest reports a failed assertion.",
+        "code.exe", "project.py", 0.80,
+    )
+    second = core.add_observation(
+        "Python terminal shows the same failing test.",
+        "Visible evidence: pytest reports the same assertion failure.",
+        "terminal.exe", "project.py", 0.85,
+    )
+    assert first and second
+    assert core.pending_observations() == []
+    evidence = core.learning_experiences()
+    assert len(evidence) == 2
+    assert core.learning_observation_count() == 2
+
+    context = core.screen_observation_context("Why is my Python test failing?")
+    assert "RELEVANT REVIEWED SCREEN OBSERVATIONS" in context
+    assert "active test failure" in context
+
+    insight_id = core.save_learning_insight(
+        kind="pattern",
+        summary="The same Python test failure appeared in two reviewed observations.",
+        memory_ids=[],
+        reflection_ids=[],
+        experience_ids=[first, second],
+        confidence=0.80,
+    )
+    assert insight_id
+    insight = core.recent_learning_insights()[0]
+    assert set(insight["supporting_experience_ids"]) == {first, second}
