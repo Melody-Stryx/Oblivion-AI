@@ -386,13 +386,16 @@ class OblivionCore:
     def add_observation(
         self, summary: str, details: str = "", foreground_process: str = "",
         foreground_title: str = "", confidence: float = 0.5,
+        auto_accept_threshold: float = 0.70,
     ) -> str | None:
-        """Queue a screen-derived interpretation for explicit user review."""
+        """Queue a screen interpretation, automatically accepting sufficient confidence."""
         summary = " ".join(str(summary).split())[:600]
         if not summary:
             return None
         confidence = float(confidence)
         confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
+        threshold = float(auto_accept_threshold)
+        threshold = max(0.0, min(1.0, threshold)) if math.isfinite(threshold) else 0.70
         observation_id = str(uuid.uuid4())
         with self._connect() as db:
             db.execute(
@@ -404,7 +407,14 @@ class OblivionCore:
                  str(foreground_process).strip()[:160],
                  str(foreground_title).strip()[:300], confidence, self._now()),
             )
+        if confidence >= threshold:
+            self.review_observation(observation_id, agree=True)
         return observation_id
+
+    def review_all_observations(self, *, agree: bool) -> int:
+        """Apply the user's decision to every observation currently awaiting review."""
+        ids = [item["id"] for item in self.pending_observations(limit=500)]
+        return sum(1 for observation_id in ids if self.review_observation(observation_id, agree=agree))
 
     def pending_observations(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._connect() as db:
