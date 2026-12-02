@@ -136,3 +136,23 @@ def test_code_study_revisits_a_module_when_source_changes(tmp_path):
     assert second["status"] == "studied"
     assert model.calls == 2
     assert engine.study_next(model)["status"] == "up_to_date"
+
+
+
+def test_failed_study_does_not_spin_and_retries_after_source_change(tmp_path):
+    package = tmp_path / "src" / "oblivion"
+    package.mkdir(parents=True)
+    source = package / "service.py"
+    source.write_text("def start():\n    return True\n", encoding="utf-8")
+
+    class BadModel:
+        def complete(self, messages, **kwargs):
+            return "not json"
+
+    engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
+    assert engine.has_pending()
+    assert engine.study_next(BadModel())["status"] == "study_failed"
+    assert not engine.has_pending()
+
+    source.write_text("def start():\n    return False\n", encoding="utf-8")
+    assert engine.has_pending()
