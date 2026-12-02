@@ -67,22 +67,46 @@ The test workspace is temporary, but it is not an operating-system security sand
 
 ### Continuous learning and knowledge consolidation
 
-Oblivion extracts source-grounded observations from user messages and records
-explicit feedback about its immediately preceding responses. Repeated observations
-reinforce existing memories and retain their conversation-level evidence trail.
-After an evidence threshold (currently six new observations), a
-background consolidation pass reviews active memories and response reflections for
-recurring patterns, relationships, contradictions, and practical lessons.
+Oblivion extracts source-grounded memories from user messages and records
+explicit feedback about the immediately preceding assistant response. Repeated
+observations reinforce existing memories while preserving their message-level
+evidence trail. The local model periodically reconciles active memories,
+response reflections, accepted screen observations, and prior insights.
 
-Consolidated insights remain **provisional** and retain links to the memory and
-reflection records that support them. They are added to the model's persistent
-context as hypotheses, not facts. Consolidation does not silently rewrite or
-supersede source memories. Malformed model output or unsupported evidence is
-rejected; chat generation is not blocked by learning failures.
+Accepted screen observations participate in consolidation as time-bound
+experiences. They can support insights when independent evidence exists, but
+they are never converted directly into durable user memories. Rejected
+interpretations remain negative feedback, with the reason explicitly unknown,
+and cannot support positive insights. Every insight retains references to the
+memory, reflection, and/or accepted experience records that support it.
+Insights enter the persistent model context as hypotheses, not facts.
+Memory revisions retain an audit trail and require evidence and at least 0.70
+confidence. The normal conversation prompt retrieves relevant memories and
+relevant accepted screen evidence instead of dumping the entire experience log.
 
+The learning worker records failures instead of silently swallowing them.
+Failures are retained in the core experience history and surfaced in the
+application status. Malformed model output is reported as a learning failure;
+it does not block chat. Semantic retrieval can fall back to lexical retrieval,
+and failures during semantic warm-up or indexing are recorded.
 
-## Live observation and reviewed learning
+### Autonomous self-evaluation
+
+After the source-study pass is current, Oblivion evaluates whether her cognitive
+loop is actually connected: observation, experience capture, evidence
+validation, extraction, reconciliation, retrieval, application, outcome
+reflection, and feedback. She compares the architecture map and source-hash-bound
+code study with runtime counts and failure records. Each accepted finding must
+cite a real project path, a symbol in that file, and an exact source excerpt.
+The report distinguishes connected, partially connected, missing, failing,
+and unverified capabilities. The first evaluation runs during the first idle
+review; subsequent evaluations are batched after six additional learning
+evidence records. Findings are saved as experiences and supplied to the
+autonomous code-review process. The **Self-evaluation** button opens the latest
+report. An evaluation is not proof that runtime behaviour or tests passed.
+
+## Live observation and confidence-gated learning
 
 When the desktop app is open, screen observation runs automatically when system headroom allows. It checks foreground-app metadata and CPU, RAM, GPU utilisation, and VRAM pressure. Screens are captured transiently, resized, and sent only to the local Ollama vision endpoint at `127.0.0.1:11434`; raw screenshots are never saved. The default vision model is `qwen2.5vl:7b`, overridable with `OBLIVION_OLLAMA_MODEL`.
 
-Observation slows down during games or heavy workloads and pauses under critical resource pressure. Chat and memory-learning work take priority. If a vision request is already running when a chat message is sent, the message is queued until that request finishes or times out. The **Learning** button opens a review queue. Agreeing promotes an observation into Oblivion's durable experience history; disagreeing rejects it. Observation can be paused or resumed from that window. Unreviewed interpretations remain provisional and are not treated as established facts. Screen observation requires Ollama to be running locally with a vision model installed; if it is unavailable, the chat application remains usable and observation retries with backoff.
+Observation slows down during games or heavy workloads and pauses under critical resource pressure. Chat and memory-learning work take priority. If a vision request is already running when a chat message is sent, the message is queued until that request finishes or times out. The **Learning** button opens a review queue. Observations at or above the configurable confidence threshold (default 0.70) are accepted automatically; lower-confidence observations remain pending for explicit agreement or disagreement. The **Agree All** and **Disagree All** actions apply to the current pending queue. Acceptance provenance is retained, and acceptance never increases the model's original confidence. Accepted evidence can be retrieved into relevant future prompts and considered during knowledge consolidation. Disagreement is retained as feedback, but Oblivion does not infer why the interpretation was rejected. Observation can be paused or resumed from the review window. Screen observation requires Ollama to be running locally with a vision model installed; if it is unavailable, the chat application remains usable and observation retries with backoff.
