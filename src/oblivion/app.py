@@ -246,6 +246,19 @@ class GenerationWorker(QObject):
                 "Chat preparation: %.2fs in generation worker before model inference; messages=%d",
                 time.perf_counter() - worker_started, len(self.messages),
             )
+            # Reuse prior research when relevant; stale findings are explicitly
+            # marked as leads so the model does not present them as current facts.
+            try:
+                from oblivion.research import ResearchEngine
+                research_context = ResearchEngine().context_for(latest_user)
+                if research_context:
+                    insert_at = 1 if self.messages and self.messages[0].get("role") == "system" else 0
+                    self.messages.insert(insert_at, {
+                        "role": "system", "content": research_context,
+                    })
+            except Exception:
+                logging.getLogger(__name__).exception("Could not retrieve prior research context")
+
             sanitizer = OutputSanitizer()
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
