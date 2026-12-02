@@ -51,6 +51,11 @@ def test_candidate_requires_traceable_evidence_and_high_confidence(tmp_path):
     }
     assert engine._validate(candidate, files, [], [])["status"] == "candidate"
 
+    candidate["confidence"] = 0.70
+    assert engine._validate(candidate, files, [], [])["status"] == "candidate"
+    candidate["confidence"] = 0.69
+    assert engine._validate(candidate, files, [], [])["status"] == "rejected"
+    candidate["confidence"] = 0.95
     candidate["evidence"][0]["source"] = "invented.py"
     assert engine._validate(candidate, files, [], [])["status"] == "rejected"
 
