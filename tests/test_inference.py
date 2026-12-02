@@ -242,7 +242,7 @@ def test_token_count_cache_reuses_unchanged_prompt_tokens():
     assert fake.calls == 1
 
 
-def test_fast_path_caps_output_tokens_and_disables_reasoning():
+def test_fast_path_uses_configured_output_budget_and_disables_reasoning():
     class FakeModel:
         def __init__(self):
             self.kwargs = None
@@ -255,7 +255,7 @@ def test_fast_path_caps_output_tokens_and_disables_reasoning():
     runtime._model = fake
     assert "".join(runtime.stream([{"role": "user", "content": "Hi"}], max_tokens=1024)) == "Quick answer"
     assert fake.kwargs["reasoning_budget"] == 0
-    assert fake.kwargs["max_tokens"] == 384
+    assert fake.kwargs["max_tokens"] == 1024
 
 
 def test_fast_path_uses_smaller_context_budget():
