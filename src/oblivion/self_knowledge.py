@@ -455,7 +455,8 @@ class CodeStudyEngine:
                 continue
             current_path = self.project_root / path
             try:
-                current_hash = hashlib.sha256(current_path.read_bytes()).hexdigest()
+                current_source = current_path.read_text(encoding="utf-8")
+            current_hash = hashlib.sha256(current_source.encode("utf-8")).hexdigest()
             except OSError:
                 continue
             if current_hash != item.get("source_sha256"):
