@@ -36,7 +36,7 @@ def is_code_change_request(text: str) -> bool:
         r"\b(change|modify|update|redesign|add|remove|delete|drop|move|resize|make|"
         r"put|place|replace|rework|simplify|implement|build|create|fix|repair|restore|"
         r"rewrite|refactor|extend|improve|integrate|support|enable|expand|"
-        r"enhance|upgrade|teach|equip|give|allow)\b",
+        r"enhance|upgrade|teach|equip|give|allow|develop|code)\b",
         text, re.IGNORECASE,
     )
     # These are concrete project anchors. Broad concepts such as identity,
@@ -54,8 +54,9 @@ def is_code_change_request(text: str) -> bool:
     # to improve her own conversational capabilities.
     companion_target = re.search(
         r"\b(her|you|your)\b.{0,80}\b(remember|recall|learn|reason|research|"
-        r"browse|speak|listen|see)\b|\b(remember|recall|learn|reason)\b.{0,80}"
-        r"\b(conversations|context|better|more accurately)\b",
+        r"browse|speak|listen|see|code|build|develop|equip|improve|extend)\b|"
+        r"\b(remember|recall|learn|reason|code|build|develop|equip|improve|extend)\b.{0,80}"
+        r"\b(conversations|context|better|more accurately|herself|yourself)\b",
         text, re.IGNORECASE,
     )
     return bool(action and (project_target or companion_target))
