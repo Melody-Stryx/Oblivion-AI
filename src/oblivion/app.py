@@ -527,6 +527,7 @@ class ChatWindow(QMainWindow):
         self.model_manager = ModelManager()
         self.model_load_thread: QThread | None = None
         self.model_load_worker: ModelLoadWorker | None = None
+        self._pending_model_switch: tuple[str, str] | None = None
         self.cancel_event: Event | None = None
         self.thread: QThread | None = None
         self.worker: GenerationWorker | None = None
@@ -577,7 +578,10 @@ class ChatWindow(QMainWindow):
         self._maybe_start_self_improvement()
 
     def _start_semantic_warmup(self) -> None:
-        if self.memory.semantic is None or self.semantic_warmup_thread is not None:
+        if (
+            self._pending_model_switch is not None
+            or self.memory.semantic is None or self.semantic_warmup_thread is not None
+        ):
             return
         self.semantic_warmup_thread = QThread()
         self.semantic_warmup_worker = SemanticWarmupWorker(self.memory.semantic, self.core)
@@ -828,7 +832,8 @@ class ChatWindow(QMainWindow):
 
     def _observe_screen(self) -> None:
         if (
-            self._closing or self.observation_thread is not None
+            self._closing or self._pending_model_switch is not None
+            or self.observation_thread is not None
             or self.thread is not None or self.learning_thread is not None
             or self.self_improvement_thread is not None
             or time.monotonic() < self._observation_retry_after
@@ -1264,12 +1269,6 @@ class ChatWindow(QMainWindow):
     def _load_model_async(self, path: str, mmproj_path: str | None = None) -> None:
         if self.model_load_thread is not None:
             return
-        if self._model_workers_active():
-            QMessageBox.information(
-                self, "Background task active",
-                "Wait for Oblivion's current background task to finish before switching models.",
-            )
-            return
         model_path = Path(path).expanduser()
         if not model_path.is_file() or model_path.suffix.lower() != ".gguf":
             QMessageBox.warning(self, "Model not found", f"Choose an existing GGUF model file:\n{model_path}")
@@ -1284,6 +1283,14 @@ class ChatWindow(QMainWindow):
                 self, "Image projector not found",
                 f"The configured multimodal projector does not exist:\n{selected_projector}",
             )
+            return
+        if self._model_workers_active():
+            self._pending_model_switch = (str(model_path), selected_projector)
+            self.send_button.setEnabled(False)
+            self._set_status(
+                "Model switch queued. Waiting for current inference and background work to finish."
+            )
+            QTimer.singleShot(250, self._drain_pending_model_switch)
             return
         self.model_load_thread = QThread(self)
         self.model_load_worker = ModelLoadWorker(
@@ -1310,6 +1317,17 @@ class ChatWindow(QMainWindow):
         self.send_button.setEnabled(False)
         self.model_load_thread.start()
 
+    def _drain_pending_model_switch(self) -> None:
+        if self._closing or self._pending_model_switch is None:
+            return
+        if self.model_load_thread is not None or self._model_workers_active():
+            QTimer.singleShot(250, self._drain_pending_model_switch)
+            return
+        path, projector = self._pending_model_switch
+        self._pending_model_switch = None
+        self._set_status("Background work finished. Switching models.")
+        self._load_model_async(path, projector)
+
     def _model_load_completed(self, path: str, mmproj_path: str = "") -> None:
         self.settings.model_path = path
         self.settings.mmproj_path = mmproj_path
@@ -1332,10 +1350,10 @@ class ChatWindow(QMainWindow):
                 QTimer.singleShot(0, self._send)
 
     def _manage_models(self) -> None:
-        if self.model_load_thread is not None or self._model_workers_active():
+        if self.model_load_thread is not None:
             QMessageBox.information(
-                self, "Background task active",
-                "Wait for current inference or background work to finish before switching models.",
+                self, "Model loading",
+                "Wait for the current model load to finish before selecting another model.",
             )
             return
         dialog = ModelLibraryDialog(self.model_manager, self.settings.model_path, self)
@@ -1401,7 +1419,8 @@ class ChatWindow(QMainWindow):
         if not prompt and image_paths:
             prompt = "Please examine the attached image(s) and describe what you can determine."
         if (
-            (not prompt and not image_paths) or self.thread is not None or self.model_load_thread is not None
+            (not prompt and not image_paths) or self._pending_model_switch is not None
+            or self.thread is not None or self.model_load_thread is not None
             or not self.conversation_id or self._pending_chat_prompt is not None
         ):
             return
@@ -1743,6 +1762,9 @@ class ChatWindow(QMainWindow):
         self._set_status("Benchmark not started. Dataset selection was cancelled.")
 
     def _launch_benchmark(self, dataset: Path) -> None:
+        if self._pending_model_switch is not None:
+            self._set_status("Benchmark deferred until the queued model switch is complete.")
+            return
         if not dataset.is_file():
             self._benchmark_failed(f"Dataset file does not exist: {dataset}")
             return
@@ -1950,7 +1972,8 @@ class ChatWindow(QMainWindow):
 
     def _start_next_memory_job(self) -> None:
         if (
-            self._closing or not self.model.loaded or self.thread is not None
+            self._closing or self._pending_model_switch is not None
+            or not self.model.loaded or self.thread is not None
             or self.benchmark_thread is not None or self._benchmark_waiting_for_dataset
             or self.learning_thread is not None or self.self_improvement_thread is not None
             or self.observation_thread is not None
@@ -2014,6 +2037,7 @@ class ChatWindow(QMainWindow):
     def _maybe_start_self_improvement(self) -> None:
         if (
             self._closing
+            or self._pending_model_switch is not None
             or not self.model.loaded
             or self.thread is not None
             or self.learning_thread is not None
