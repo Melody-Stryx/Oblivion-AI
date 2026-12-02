@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import hashlib
 import json
+import logging
 import os
 import re
 import sys
@@ -60,14 +61,22 @@ class GenerationWorker(QObject):
         self, model: LocalModel, messages: list[dict[str, str]], settings: Settings,
         cancel: Event, store: ConversationStore, assistant_message_id: int,
         image_paths: list[str] | None = None, user_message_id: int | None = None,
+        request_started_at: float | None = None,
     ):
         super().__init__()
         self.model, self.messages, self.settings, self.cancel = model, messages, settings, cancel
         self.store, self.assistant_message_id = store, assistant_message_id
         self.image_paths = list(image_paths or [])
         self.user_message_id = user_message_id
+        self.request_started_at = request_started_at
 
     def run(self) -> None:
+        worker_started = time.perf_counter()
+        logging.getLogger(__name__).info(
+            "Chat dispatch: %.2fs from send action to generation worker",
+            worker_started - self.request_started_at
+            if self.request_started_at is not None else 0.0,
+        )
         try:
             latest_user = next(
                 (str(item.get("content", "")) for item in reversed(self.messages)
@@ -209,6 +218,10 @@ class GenerationWorker(QObject):
                     self.store.append_message_content(self.assistant_message_id, reply)
                     self.chunk.emit(reply)
                 return
+            logging.getLogger(__name__).info(
+                "Chat preparation: %.2fs in generation worker before model inference; messages=%d",
+                time.perf_counter() - worker_started, len(self.messages),
+            )
             sanitizer = OutputSanitizer()
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
@@ -265,6 +278,10 @@ class GenerationWorker(QObject):
             else:
                 self.failed.emit(f"{type(exc).__name__}: {exc}")
         finally:
+            logging.getLogger(__name__).info(
+                "Chat worker complete: %.2fs total worker time",
+                time.perf_counter() - worker_started,
+            )
             self.finished.emit()
 
 
@@ -1651,6 +1668,7 @@ class ChatWindow(QMainWindow):
             self._load_model_async(path)
 
     def _send(self) -> None:
+        send_started_at = time.perf_counter()
         prompt = self.composer.toPlainText().strip()
         image_paths = list(self._pending_images)
         if not prompt and image_paths:
@@ -1916,6 +1934,7 @@ class ChatWindow(QMainWindow):
                 self.model, messages, self.settings, self.cancel_event,
                 self.store, assistant_message_id, image_paths,
                 source_message_id if image_paths else None,
+                request_started_at=send_started_at,
             )
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
