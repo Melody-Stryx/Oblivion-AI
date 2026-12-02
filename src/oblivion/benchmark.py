@@ -9,6 +9,7 @@ import argparse
 import base64
 import json
 import math
+import os
 import statistics
 import time
 import urllib.parse
@@ -213,14 +214,24 @@ def run_benchmark(
     cases = load_dataset(dataset)
     available = installed_models(endpoint)
     configured_model = os.getenv("OBLIVION_OLLAMA_MODEL", "").strip()
-    selected = models or ([configured_model] if configured_model else [])
+    if models is not None:
+        selected = list(models)
+    else:
+        vision_markers = (
+            "vl", "vision", "llava", "minicpm-v", "moondream", "bakllava",
+            "gemma3", "granite3.2-vision", "internvl", "llama3.2-vision",
+        )
+        selected = [
+            name for name in available
+            if any(marker in name.casefold() for marker in vision_markers)
+        ]
+        if configured_model and configured_model in available and configured_model not in selected:
+            selected.insert(0, configured_model)
     if not selected:
         raise RuntimeError(
-            "Specify vision model tags with --models, or set OBLIVION_OLLAMA_MODEL. "
-            "The runner will not assume every installed Ollama model accepts images."
+            "No installed vision-capable Ollama model was detected. "
+            "Install a vision model or pass its exact tag with --models."
         )
-    if not selected:
-        raise RuntimeError("No Ollama models are installed. Install a vision model, then run the benchmark again.")
     missing = [name for name in selected if name not in available]
     if missing:
         raise RuntimeError(
