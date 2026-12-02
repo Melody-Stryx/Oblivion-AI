@@ -54,3 +54,28 @@ def test_streaming_removes_emoji_split_across_chunks():
     output += sanitizer.finish()
     assert "😊" not in output
     assert "Hello" in output and "there." in output
+
+
+
+def test_suppresses_leaked_thinking_process_until_explicit_answer():
+    sanitizer = OutputSanitizer()
+    chunks = [
+        "Thinking ", "Process:\n1. Analyze the request.\n",
+        "2. Confidence Score: 100%\nFinal ", "Answer: The answer is 42.\n",
+    ]
+    output = "".join(sanitizer.feed(chunk) for chunk in chunks) + sanitizer.finish()
+    assert output == "The answer is 42.\n"
+
+
+def test_suppresses_unfinished_thinking_process_at_end_of_stream():
+    sanitizer = OutputSanitizer()
+    output = sanitizer.feed("Thinking Process:\n1. Private checklist\n")
+    output += sanitizer.finish()
+    assert output == ""
+
+
+def test_debug_setting_can_expose_internal_reasoning():
+    sanitizer = OutputSanitizer(allow_internal_reasoning=True)
+    output = sanitizer.feed("Thinking Process:\n1. Debug detail\n")
+    output += sanitizer.finish()
+    assert "Debug detail" in output

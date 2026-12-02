@@ -160,3 +160,19 @@ def test_failed_study_does_not_spin_and_retries_after_source_change(tmp_path):
 
     source.write_text("def start():\n    return False\n", encoding="utf-8")
     assert engine.has_pending()
+
+
+
+def test_on_demand_source_inspection_reads_current_architecture_files(tmp_path):
+    root = _project(tmp_path)
+    engine = CodeStudyEngine(root, tmp_path / "study.json")
+
+    inspected = engine.inspect_sources(
+        "Inspect your current architecture and identify one optimization."
+    )
+
+    assert "CURRENT SOURCE INSPECTION" in inspected
+    assert "src/oblivion/app.py" in inspected
+    assert "src/oblivion/inference.py" in inspected
+    assert "class LocalModel" in inspected
+    assert "No project code was executed" in inspected

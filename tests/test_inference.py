@@ -386,3 +386,41 @@ def test_reasoning_is_visible_only_when_debug_setting_is_enabled():
 
     hidden = iter(["Answer ", "<think>private reasoning", "</think>", " done"])
     assert "".join(_filter_reasoning_chunks(hidden)) == "Answer  done"
+
+
+
+def test_fast_path_uses_configured_output_token_budget():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return iter([
+                {"choices": [{"delta": {"content": "Answer"}}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            ])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    assert "".join(runtime.stream(
+        [{"role": "user", "content": "Hi"}], max_tokens=1024
+    )) == "Answer"
+    assert fake.kwargs["max_tokens"] == 1024
+
+
+def test_stream_reports_output_token_limit_truncation():
+    class FakeModel:
+        def create_chat_completion(self, *, messages, **kwargs):
+            return iter([
+                {"choices": [{"delta": {"content": "Partial answer"}}]},
+                {"choices": [{"delta": {}, "finish_reason": "length"}]},
+            ])
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+    result = "".join(runtime.stream(
+        [{"role": "user", "content": "Explain"}], max_tokens=64
+    ))
+    assert "Partial answer" in result
+    assert "output token limit was reached" in result

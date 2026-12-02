@@ -368,7 +368,9 @@ class LocalModel:
                 {"role": item["role"], "content": item.get("content", "")}
                 for item in request_messages
             ]
-            response_limit = bounded_max_tokens if not fast_path else min(bounded_max_tokens, 384)
+            # Fast-path reasoning is disabled, but the configured answer budget
+            # still applies. The former 384-token cap caused unexplained cut-offs.
+            response_limit = bounded_max_tokens
             started = time.perf_counter()
             prompt_tokens = sum(self._message_token_count(item) for item in request_messages)
             stream = self._model.create_chat_completion(
@@ -379,15 +381,18 @@ class LocalModel:
                 stream=True,
             )
             first_token_at: float | None = None
+            finish_reason: str | None = None
             generated_parts: list[str] = []
 
             def text_chunks() -> Iterator[str]:
-                nonlocal first_token_at
+                nonlocal first_token_at, finish_reason
                 try:
                     for chunk in stream:
                         if cancel and cancel.is_set():
                             break
                         choice = chunk.get("choices", [{}])[0]
+                        if choice.get("finish_reason") is not None:
+                            finish_reason = str(choice["finish_reason"])
                         delta = choice.get("delta", {}).get("content", "")
                         if delta:
                             if first_token_at is None:
@@ -409,10 +414,10 @@ class LocalModel:
                     generation_seconds = max(0.001, finished - (first_token_at or started))
                     total_seconds = finished - started
                     logging.getLogger(__name__).info(
-                        "Inference complete: total=%.2fs, time_to_first_token=%.2fs, prompt_tokens~%d, output_tokens~%d, generation_speed=%.2f tok/s, cancelled=%s",
+                        "Inference complete: total=%.2fs, time_to_first_token=%.2fs, prompt_tokens~%d, output_tokens~%d, generation_speed=%.2f tok/s, finish_reason=%s, cancelled=%s",
                         total_seconds, (first_token_at - started) if first_token_at else total_seconds,
                         prompt_tokens, output_tokens, output_tokens / generation_seconds,
-                        bool(cancel and cancel.is_set()),
+                        finish_reason or "unknown", bool(cancel and cancel.is_set()),
                     )
 
             first_visible = False
@@ -423,6 +428,8 @@ class LocalModel:
                         "Inference first visible text: %.2fs", time.perf_counter() - started,
                     )
                 yield visible
+            if finish_reason == "length" and not (cancel and cancel.is_set()):
+                yield "\n\n[Response truncated: the configured output token limit was reached.]"
 
     def complete(
         self,

@@ -13,12 +13,19 @@ _EMOTICON = re.compile(r"(?i)(?<!\w)(?:[:;=8xX][-^']?[)(/DPp]|<3)(?!\w)")
 class OutputSanitizer:
     """Enforce prose rules while preserving literal code."""
 
-    def __init__(self) -> None:
+    _INTERNAL_REASONING_HEADINGS = (
+        "thinking process:", "internal reasoning:", "chain of thought:",
+        "constraint checklist:", "private reasoning:",
+    )
+
+    def __init__(self, *, allow_internal_reasoning: bool = False) -> None:
         self._pending = ""
         self._fence_char = ""
         self._fence_length = 0
         self._inline_ticks = 0
         self._line_start = True
+        self._allow_internal_reasoning = allow_internal_reasoning
+        self._discard_internal_reasoning = False
 
     def feed(self, chunk: str) -> str:
         self._pending += chunk
@@ -40,7 +47,14 @@ class OutputSanitizer:
                 and len(match.group(1)) >= self._fence_length
                 and not match.group(2).strip()
             )
-            if not possible_ticks and not possible_closer:
+            probe = self._pending.lstrip().casefold()
+            possible_reasoning_prefix = (
+                not self._allow_internal_reasoning
+                and self._line_start
+                and len(probe) <= 64
+                and any(heading.startswith(probe) for heading in self._INTERNAL_REASONING_HEADINGS)
+            )
+            if not possible_ticks and not possible_closer and not possible_reasoning_prefix:
                 output.append(self._process_line(self._pending, complete=False))
                 self._pending = ""
         return "".join(output)
@@ -50,6 +64,25 @@ class OutputSanitizer:
         return self._process_line(tail, complete=False) if tail else ""
 
     def _process_line(self, line: str, *, complete: bool) -> str:
+        if not self._allow_internal_reasoning and not self._fence_char:
+            if self._discard_internal_reasoning:
+                answer = re.match(
+                    r"^\s*(?:final answer|answer|response)\s*[:：]\s*(.*)$",
+                    line, re.IGNORECASE,
+                )
+                if not answer:
+                    self._line_start = line.endswith("\n") or line.endswith("\r")
+                    return ""
+                self._discard_internal_reasoning = False
+                line = answer.group(1) + ("\n" if line.endswith("\n") else "")
+            else:
+                heading_line = line.strip().lstrip("#* ").casefold()
+                if any(heading_line.startswith(heading)
+                       for heading in self._INTERNAL_REASONING_HEADINGS):
+                    self._discard_internal_reasoning = True
+                    self._line_start = line.endswith("\n") or line.endswith("\r")
+                    return ""
+
         if self._line_start:
             match = _FENCE.match(line)
             if match:

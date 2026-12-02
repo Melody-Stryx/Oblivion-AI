@@ -260,7 +260,8 @@ class GenerationWorker(QObject):
             except Exception:
                 logging.getLogger(__name__).exception("Could not retrieve prior research context")
 
-            sanitizer = OutputSanitizer()
+            sanitizer = OutputSanitizer(allow_internal_reasoning=self.settings.show_thinking)
+            visible_characters = 0
             for part in self.model.stream(
                 self.messages, max_tokens=self.settings.max_tokens,
                 temperature=self.settings.temperature, cancel=self.cancel,
@@ -269,12 +270,21 @@ class GenerationWorker(QObject):
                 safe_part = sanitizer.feed(part)
                 if safe_part:
                     # Enforce the prose rule before display and durable logging.
+                    visible_characters += len(safe_part)
                     self.store.append_message_content(self.assistant_message_id, safe_part)
                     self.chunk.emit(safe_part)
             final_part = sanitizer.finish()
             if final_part:
+                visible_characters += len(final_part)
                 self.store.append_message_content(self.assistant_message_id, final_part)
                 self.chunk.emit(final_part)
+            if visible_characters == 0 and not self.cancel.is_set():
+                fallback = (
+                    "I didn't produce a user-facing answer. My output contained internal "
+                    "reasoning or ended before a response was formed. Please retry the request."
+                )
+                self.store.append_message_content(self.assistant_message_id, fallback)
+                self.chunk.emit(fallback)
         except Exception as exc:
             if (
                 isinstance(exc, ValueError)
@@ -1092,6 +1102,11 @@ class ChatWindow(QMainWindow):
         dialog.setMinimumWidth(380)
         layout = QVBoxLayout(dialog)
 
+        show_thinking = QCheckBox("Expose internal reasoning (debug only)")
+        show_thinking.setChecked(self.settings.show_thinking)
+        layout.addWidget(show_thinking)
+        layout.addWidget(QLabel("Leave this off for normal conversations."))
+
         layout.addWidget(QLabel("Screen monitoring frequency"))
         layout.addWidget(QLabel("Normal activity (seconds between observations)"))
         normal_interval = QSpinBox()
@@ -1115,10 +1130,6 @@ class ChatWindow(QMainWindow):
         confidence_threshold.setSuffix(" confidence")
         confidence_threshold.setValue(self.settings.observation_auto_accept_threshold)
         layout.addWidget(confidence_threshold)
-
-        show_thinking = QCheckBox("Show thinking (development/debugging)")
-        show_thinking.setChecked(self.settings.show_thinking)
-        layout.addWidget(show_thinking)
 
         memories_button = QPushButton("Correct memories")
         memories_button.clicked.connect(self._manage_memories)
@@ -2103,18 +2114,23 @@ class ChatWindow(QMainWindow):
             # Project architecture and source-study notes are expensive context.
             # Retrieve them only when the current request actually concerns code,
             # implementation, runtime performance, or the project itself.
+            source_inspection_requested = bool(re.search(
+                r"\b(inspect|review|audit|architecture|optimise|optimize|improvement|"
+                r"your code|source code|codebase)\b",
+                prompt, re.IGNORECASE,
+            ))
             project_context_needed = bool(resolve_code_change_request([
                 {"role": "user", "content": prompt}
-            ])) or bool(re.search(
-                r"\\b(code|codebase|repository|source|implement|refactor|architecture|"
+            ])) or source_inspection_requested or bool(re.search(
+                r"\b(code|codebase|repository|source|implement|refactor|architecture|"
                 r"module|project|bug|traceback|stack trace|performance|efficient|efficiency|"
-                r"latency|response time|inference|GPU|CUDA|model|token)\\b",
+                r"latency|response time|inference|GPU|CUDA|model|token)\b",
                 prompt, re.IGNORECASE,
             ))
             self_context_needed = bool(re.search(
-                r"\\b(Oblivion|your identity|your memory|your memories|your capabilities|"
+                r"\b(Oblivion|your identity|your architecture|your code|your memory|your memories|your capabilities|"
                 r"your learning|your goals|what do you remember|how do you work|"
-                r"self-evaluation)\\b",
+                r"self-evaluation)\b",
                 prompt, re.IGNORECASE,
             ))
             # Personal identity is foundational context, not an optional topic.
@@ -2133,6 +2149,17 @@ class ChatWindow(QMainWindow):
                         "Use these notes as accumulated understanding, not as a substitute "
                         "for inspecting current source. A source hash identifies the version "
                         "studied; changed files must be re-examined.\n" + studied_code
+                    )})
+                if source_inspection_requested:
+                    current_source = self.code_study.inspect_sources(
+                        prompt, max_files=5, max_chars=24000,
+                    )
+                    messages.append({"role": "system", "content": (
+                        current_source + "\nUse supplied current source as direct evidence. "
+                        "You can inspect project code through this source-inspection facility. "
+                        "Never claim categorically that you cannot inspect your own code. "
+                        "Distinguish files actually supplied from files not inspected, and "
+                        "do not claim a complete audit from a limited selection."
                     )})
             mod_failures = ModHealth().pending_failures()
             if mod_failures:
