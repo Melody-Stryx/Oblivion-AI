@@ -494,3 +494,49 @@ def test_reconciliation_confirms_prior_insight_at_70_percent(tmp_path):
     )
     assert result["confirmed_insights"] == 1
     assert core.recent_learning_insights()[0]["status"] == "confirmed"
+
+
+
+def test_learning_consolidator_revises_memory_at_exactly_70_percent(tmp_path):
+    path = tmp_path / "oblivion.db"
+    core = OblivionCore(path)
+    target = core.remember(
+        category="preference", content="The user prefers long answers.",
+        evidence="I prefer long answers.", evidence_type="explicit", confidence=0.8,
+        source_conversation_id="c1", source_message_id=1,
+        source_created_at="2026-12-01T10:00:00+00:00",
+    )
+    support = core.remember(
+        category="correction", content="The user prefers concise answers.",
+        evidence="I prefer concise answers, not long ones.", evidence_type="explicit",
+        confidence=0.95, source_conversation_id="c2", source_message_id=2,
+        source_created_at="2026-12-02T10:00:00+00:00",
+    )
+    for index in range(4):
+        core.remember(
+            category="fact", content=f"Independent learning fact {index}.",
+            evidence=f"Fact {index}.", evidence_type="explicit", confidence=0.9,
+            source_conversation_id=f"c{index + 3}", source_message_id=index + 3,
+            source_created_at=f"2026-12-0{index + 3}T10:00:00+00:00",
+        )
+    response = json.dumps({
+        "insights": [],
+        "memory_updates": [{
+            "action": "revise",
+            "target_memory_id": target,
+            "new_content": "The user prefers concise answers.",
+            "rationale": "A later explicit correction directly replaces the earlier preference.",
+            "supporting_memory_ids": [target, support],
+            "supporting_reflection_ids": [],
+            "confidence": 0.70,
+        }],
+        "insight_updates": [],
+    })
+    changed = MemoryLearner().consolidate_if_due(
+        model=FakeExtractor(response), core=core
+    )
+
+    assert changed == 1
+    revised = next(item for item in core.active_memories() if item["id"] == target)
+    assert revised["content"] == "The user prefers concise answers."
+    assert core.memory_revision_history(target)[0]["confidence"] == 0.70
