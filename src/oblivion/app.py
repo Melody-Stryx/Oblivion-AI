@@ -1194,9 +1194,9 @@ class ChatWindow(QMainWindow):
 
     def _append_generation_failure(self, reason: str) -> None:
         message = (
-            "\\n\\nI couldn't complete that request. It failed before I could verify "
-            "a successful result.\\n\\n"
-            f"Reason: {reason[:1800]}\\n\\n"
+            "\n\nI couldn't complete that request. It failed before I could verify "
+            "a successful result.\n\n"
+            f"Reason: {reason[:1800]}\n\n"
             "Would you like me to retry using a different approach?"
         )
         message_id = self._active_assistant_message_id
