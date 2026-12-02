@@ -56,8 +56,11 @@ def test_candidate_requires_traceable_evidence_and_high_confidence(tmp_path):
         "request": "Fix the issue and add a regression test.",
         "verification": "The regression test fails before and passes after.",
         "evidence": [{"source": "src/oblivion/app.py", "observation": "GenerationWorker"}],
+        "research_query": "Qt worker thread cancellation semantics",
     }
-    assert engine._validate(candidate, files, [], [])["status"] == "candidate"
+    validated = engine._validate(candidate, files, [], [])
+    assert validated["status"] == "candidate"
+    assert validated["research_query"] == "Qt worker thread cancellation semantics"
 
     candidate["confidence"] = 0.70
     assert engine._validate(candidate, files, [], [])["status"] == "candidate"
