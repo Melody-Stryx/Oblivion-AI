@@ -448,7 +448,7 @@ def test_debug_visible_thinking_requests_reasoning_and_displays_reasoning_channe
     ))
 
     assert fake.kwargs["reasoning_budget"] == 128
-    assert result == "Thinking:\\nLet me compare the options.\\n\\nThe answer is 42."
+    assert result == "Thinking:\nLet me compare the options.\n\nThe answer is 42."
 
 
 def test_debug_visible_thinking_does_not_change_adaptive_budget_when_already_deep():
