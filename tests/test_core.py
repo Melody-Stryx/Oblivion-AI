@@ -173,7 +173,7 @@ def test_accepted_screen_observations_are_retrievable_and_reconcilable(tmp_path)
     assert core.learning_observation_count() == 2
 
     context = core.screen_observation_context("Why is my Python test failing?")
-    assert "RELEVANT REVIEWED SCREEN OBSERVATIONS" in context
+    assert "RELEVANT ACCEPTED SCREEN EVIDENCE" in context
     assert "active test failure" in context
 
     insight_id = core.save_learning_insight(
