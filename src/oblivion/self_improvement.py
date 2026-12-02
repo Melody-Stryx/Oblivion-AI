@@ -142,6 +142,14 @@ class SelfImprovementEngine:
         }
         material = core.learning_material(memory_limit=100, reflection_limit=40)
         recent = core.recent_experiences(limit=100)
+        recent_failures = [
+            {"kind": item.get("kind"), "summary": item.get("summary"),
+             "details": str(item.get("details", ""))[:700], "source": item.get("source")}
+            for item in recent
+            if item.get("kind") in {
+                "learning_failure", "self_evaluation_failure", "self_improvement_failed"
+            }
+        ][:12]
         metrics = {
             "active_memories": len(material["memories"]),
             "reflections": len(material["reflections"]),
@@ -149,6 +157,9 @@ class SelfImprovementEngine:
             "accepted_screen_observations": sum(1 for item in material.get("experiences", []) if item.get("kind") == "screen_observation"),
             "rejected_screen_observations": sum(1 for item in material.get("experiences", []) if item.get("kind") == "screen_observation_feedback"),
             "learning_failures": sum(1 for item in recent if item.get("kind") == "learning_failure"),
+            "self_evaluation_failures": sum(1 for item in recent if item.get("kind") == "self_evaluation_failure"),
+            "self_improvement_failures": sum(1 for item in recent if item.get("kind") == "self_improvement_failed"),
+            "recent_failure_details": recent_failures,
             "code_study": study_status,
         }
         inventory = [
