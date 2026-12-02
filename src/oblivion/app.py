@@ -583,7 +583,7 @@ class ChatWindow(QMainWindow):
 
     def _send(self) -> None:
         prompt = self.composer.toPlainText().strip()
-        if not prompt or self.thread is not None or self.self_improvement_thread is not None or not self.conversation_id:
+        if not prompt or self.thread is not None or not self.conversation_id:
             return
         try:
             if not self.model.loaded:
@@ -802,8 +802,8 @@ class ChatWindow(QMainWindow):
         self.self_improvement_worker.completed.connect(self.self_improvement_worker.deleteLater)
         self.self_improvement_thread.finished.connect(self.self_improvement_thread.deleteLater)
         self.self_improvement_thread.finished.connect(self._self_improvement_thread_finished)
-        self.send_button.setEnabled(False)
-        self._set_status("Oblivion is reviewing her own code during idle time.")
+        # Self-improvement runs in a worker and must never disable the chat UI.
+        self._set_status("Oblivion is reviewing her own code in the background.")
         self.self_improvement_thread.start()
 
     def _self_improvement_completed(self, result: dict) -> None:
@@ -825,7 +825,6 @@ class ChatWindow(QMainWindow):
     def _self_improvement_thread_finished(self) -> None:
         self.self_improvement_thread = None
         self.self_improvement_worker = None
-        self.send_button.setEnabled(self.thread is None)
         if self.thread is None and self.model.loaded:
             if self.status.text().startswith("Oblivion is reviewing"):
                 self._set_status("Ready")
