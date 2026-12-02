@@ -184,38 +184,62 @@ class SelfImprovementEngine:
             {"role": "user", "content": prompt},
         ], max_tokens=1500, temperature=0.0, background=True)
         report = self._parse(raw)
-        allowed = {row["path"]: set(row["symbols"]) for row in inventory}
+        allowed = {row["path"]: row for row in inventory}
         connections, gaps = [], []
+        valid_statuses = {
+            "implemented", "connected", "partially_connected",
+            "missing", "failing", "unverified",
+        }
         for item in report.get("connections", [])[:20]:
             if not isinstance(item, dict):
                 continue
             path, symbol = str(item.get("source_path", "")), str(item.get("symbol", ""))
-            if path not in allowed or symbol not in allowed[path]:
+            if path not in allowed or symbol not in set(allowed[path]["symbols"]):
                 continue
+            evidence = str(item.get("evidence", "")).strip()
+            grounded = " ".join([
+                str(allowed[path].get("summary", "")),
+                " ".join(allowed[path].get("symbols", [])),
+            ]).casefold()
+            if not evidence or evidence.casefold() not in grounded:
+                continue
+            status = str(item.get("status", "unverified")).strip().lower()
+            if status not in valid_statuses:
+                status = "unverified"
             connections.append({
                 "name": str(item.get("name", ""))[:160],
-                "status": str(item.get("status", "unverified"))[:40],
+                "status": status,
                 "source_path": path, "symbol": symbol,
-                "evidence": str(item.get("evidence", ""))[:400],
+                "evidence": evidence[:400],
                 "missing_link": str(item.get("missing_link", ""))[:600],
             })
         for item in report.get("gaps", [])[:20]:
             if not isinstance(item, dict):
                 continue
             path, symbol = str(item.get("source_path", "")), str(item.get("symbol", ""))
-            if path not in allowed or symbol not in allowed[path]:
+            if path not in allowed or symbol not in set(allowed[path]["symbols"]):
+                continue
+            evidence = str(item.get("evidence", "")).strip()
+            grounded = " ".join([
+                str(allowed[path].get("summary", "")),
+                " ".join(allowed[path].get("symbols", [])),
+            ]).casefold()
+            if not evidence or evidence.casefold() not in grounded:
                 continue
             try:
                 confidence = float(item.get("confidence", 0.0))
             except (TypeError, ValueError):
                 confidence = 0.0
             confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
+            priority = str(item.get("priority", "medium")).strip().lower()
+            if priority not in {"critical", "high", "medium", "low"}:
+                priority = "medium"
             gaps.append({
                 "title": str(item.get("title", ""))[:240],
                 "impact": str(item.get("impact", ""))[:500],
-                "priority": str(item.get("priority", "medium"))[:20],
+                "priority": priority,
                 "source_path": path, "symbol": symbol,
-                "evidence": str(item.get("evidence", ""))[:400],
+                "evidence": evidence[:400],
                 "proposed_action": str(item.get("proposed_action", ""))[:800],
                 "confidence": confidence,
             })
