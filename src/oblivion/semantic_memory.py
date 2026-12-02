@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import sqlite3
 from array import array
+from threading import RLock
 from pathlib import Path
 from typing import Iterable, Protocol
 
@@ -25,6 +26,7 @@ class SemanticIndex:
     def __init__(self, database_path: Path, embedder: Embedder | None = None) -> None:
         self.database_path = Path(database_path)
         self._embedder = embedder
+        self._embed_lock = RLock()
         with self._connect() as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS memory_embeddings (
@@ -58,6 +60,16 @@ class SemanticIndex:
             )
         return self._embedder
 
+    def _embed(self, texts: list[str]) -> list:
+        # FastEmbed's ONNX session is shared by chat retrieval and background
+        # indexing. Serialize access and ensure only one thread initializes it.
+        with self._embed_lock:
+            return list(self._model().embed(texts))
+
+    def warm_up(self) -> None:
+        """Load the local embedding model and initialize its inference session."""
+        self._embed(["Initialize semantic memory retrieval."])
+
     @staticmethod
     def _pack(vector: Iterable[float]) -> bytes:
         values = array("f", (float(value) for value in vector))
@@ -82,9 +94,7 @@ class SemanticIndex:
             """, (max(1, min(int(limit), BATCH_SIZE)),)).fetchall()
             if not rows:
                 return 0
-            vectors = list(self._model().embed(
-                [content[:4000] for _, content in rows]
-            ))
+            vectors = self._embed([content[:4000] for _, content in rows])
             if len(vectors) != len(rows):
                 raise RuntimeError("Embedding model returned an incomplete batch.")
             db.executemany(
@@ -122,9 +132,8 @@ class SemanticIndex:
             ).fetchone()
             if rows_available is None:
                 return []
-            model = self._model()
             query_vector = self._unpack(
-                next(iter(model.embed([QUERY_PREFIX + query[:3900]])))
+                self._embed([QUERY_PREFIX + query[:3900]])[0]
             )
             query_norm = math.sqrt(sum(value * value for value in query_vector)) or 1.0
             sql = """
