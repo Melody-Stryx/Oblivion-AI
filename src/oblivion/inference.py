@@ -316,6 +316,7 @@ class LocalModel:
             ]
             response_limit = bounded_max_tokens if not fast_path else min(bounded_max_tokens, 384)
             started = time.perf_counter()
+            prompt_tokens = sum(self._message_token_count(item) for item in request_messages)
             stream = self._model.create_chat_completion(
                 messages=request_messages,
                 max_tokens=response_limit,
@@ -324,22 +325,41 @@ class LocalModel:
                 stream=True,
             )
             first_token_at: float | None = None
+            generated_parts: list[str] = []
 
             def text_chunks() -> Iterator[str]:
                 nonlocal first_token_at
-                for chunk in stream:
-                    if cancel and cancel.is_set():
-                        break
-                    choice = chunk.get("choices", [{}])[0]
-                    delta = choice.get("delta", {}).get("content", "")
-                    if delta:
-                        if first_token_at is None:
-                            first_token_at = time.perf_counter()
-                            logging.getLogger(__name__).info(
-                                "Inference first token: %.2fs (reasoning budget=%d, prompt messages=%d, context budget=%d)",
-                                first_token_at - started, reasoning_budget, len(request_messages), prompt_context_limit,
-                            )
-                        yield delta
+                try:
+                    for chunk in stream:
+                        if cancel and cancel.is_set():
+                            break
+                        choice = chunk.get("choices", [{}])[0]
+                        delta = choice.get("delta", {}).get("content", "")
+                        if delta:
+                            if first_token_at is None:
+                                first_token_at = time.perf_counter()
+                                logging.getLogger(__name__).info(
+                                    "Inference first token: %.2fs (reasoning budget=%d, prompt messages=%d, prompt tokens~%d, context budget=%d)",
+                                    first_token_at - started, reasoning_budget, len(request_messages), prompt_tokens, prompt_context_limit,
+                                )
+                            generated_parts.append(str(delta))
+                            yield delta
+                finally:
+                    finished = time.perf_counter()
+                    generated_text = "".join(generated_parts)
+                    tokenizer = getattr(self._model, "tokenize", None)
+                    try:
+                        output_tokens = len(tokenizer(generated_text.encode("utf-8"), add_bos=False)) if callable(tokenizer) else max(1, len(generated_text) // 4)
+                    except (TypeError, ValueError):
+                        output_tokens = max(1, len(generated_text) // 4)
+                    generation_seconds = max(0.001, finished - (first_token_at or started))
+                    total_seconds = finished - started
+                    logging.getLogger(__name__).info(
+                        "Inference complete: total=%.2fs, time_to_first_token=%.2fs, prompt_tokens~%d, output_tokens~%d, generation_speed=%.2f tok/s, cancelled=%s",
+                        total_seconds, (first_token_at - started) if first_token_at else total_seconds,
+                        prompt_tokens, output_tokens, output_tokens / generation_seconds,
+                        bool(cancel and cancel.is_set()),
+                    )
 
             first_visible = False
             for visible in _filter_reasoning_chunks(text_chunks()):
