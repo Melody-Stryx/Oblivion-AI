@@ -1357,9 +1357,15 @@ class OblivionCore:
                     source_ids = [value for value in merge_ids if value != target]
                     source_placeholders = ",".join("?" for _ in source_ids)
                     db.execute(
-                        f"UPDATE core_memory_observations SET memory_id=? "
-                        f"WHERE memory_id IN ({source_placeholders})",
+                        f"INSERT OR IGNORE INTO core_memory_observations("
+                        f"memory_id,source_conversation_id,source_message_id,evidence,observed_at) "
+                        f"SELECT ?,source_conversation_id,source_message_id,evidence,observed_at "
+                        f"FROM core_memory_observations WHERE memory_id IN ({source_placeholders})",
                         (target, *source_ids),
+                    )
+                    db.execute(
+                        f"DELETE FROM core_memory_observations WHERE memory_id IN ({source_placeholders})",
+                        tuple(source_ids),
                     )
                     db.execute(
                         f"UPDATE core_memories SET status='superseded',updated_at=? "
