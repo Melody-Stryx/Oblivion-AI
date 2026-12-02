@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import QObject, QThread, Signal, Qt, QTimer
+from PySide6.QtCore import QObject, QThread, Signal, Qt
 from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
@@ -189,10 +189,6 @@ class ChatWindow(QMainWindow):
         self.self_improvement_engine = SelfImprovementEngine()
         self.self_improvement_thread: QThread | None = None
         self.self_improvement_worker: SelfImprovementWorker | None = None
-        self.self_improvement_timer = QTimer(self)
-        self.self_improvement_timer.setInterval(15 * 60 * 1000)
-        self.self_improvement_timer.timeout.connect(self._maybe_start_self_improvement)
-        self.self_improvement_timer.start()
         self._active_assistant_message_id: int | None = None
         self._active_generation_conversation_id: str | None = None
         self._build_ui()
@@ -209,6 +205,7 @@ class ChatWindow(QMainWindow):
             self._set_status(f"Model ready: {Path(self.settings.model_path).name}")
         else:
             self._set_status("Open Models to install or select a local GGUF model.")
+        self._maybe_start_self_improvement()
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -840,7 +837,6 @@ class ChatWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._closing = True
-        self.self_improvement_timer.stop()
         self._stop()
         if self.self_improvement_thread is not None:
             self.self_improvement_thread.quit()
