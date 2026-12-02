@@ -76,6 +76,7 @@ def test_idle_review_studies_unseen_source_without_new_chat(tmp_path, monkeypatc
     from oblivion.mod_health import ModHealth
 
     monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     source_dir = tmp_path / "src" / "oblivion"
     source_dir.mkdir(parents=True)
     (source_dir / "sample.py").write_text(
@@ -104,4 +105,4 @@ def test_idle_review_studies_unseen_source_without_new_chat(tmp_path, monkeypatc
 
     assert result["status"] == "studied"
     assert result["code_study"]["path"] == "src/oblivion/sample.py"
-    assert not CodeStudyEngine(tmp_path, tmp_path / "code_study.json").has_pending()
+    assert not CodeStudyEngine(tmp_path).has_pending()
