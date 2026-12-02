@@ -791,6 +791,7 @@ class ChatWindow(QMainWindow):
         self._last_observation_summary = ""
         self._pending_images: list[str] = []
         self._edited_message_id: int | None = None
+        self._pending_edit_message_id: int | None = None
         self.observation_timer = QTimer(self)
         self.observation_timer.setInterval(1000)
         self.observation_timer.timeout.connect(self._observe_screen)
@@ -1103,10 +1104,15 @@ class ChatWindow(QMainWindow):
         dialog.setMinimumWidth(380)
         layout = QVBoxLayout(dialog)
 
-        show_thinking = QCheckBox("Expose internal reasoning (debug only)")
+        show_thinking = QCheckBox("Show model reasoning (debug)")
         show_thinking.setChecked(self.settings.show_thinking)
         layout.addWidget(show_thinking)
-        layout.addWidget(QLabel("Leave this off for normal conversations."))
+        reasoning_help = QLabel(
+            "When enabled, request a reasoning pass even for routine prompts and display "
+            "model-provided reasoning before the answer. Availability depends on the model."
+        )
+        reasoning_help.setWordWrap(True)
+        layout.addWidget(reasoning_help)
 
         layout.addWidget(QLabel("Screen monitoring frequency"))
         layout.addWidget(QLabel("Normal activity (seconds between observations)"))
@@ -1640,8 +1646,17 @@ class ChatWindow(QMainWindow):
             self._edit_user_message(int(match.group(1)))
 
     def _edit_user_message(self, message_id: int) -> None:
-        if self._model_workers_active() or self.model_load_thread is not None or self._pending_model_switch is not None:
-            QMessageBox.information(self, "Message editing", "Wait for the current response or model switch to finish.")
+        if self.model_load_thread is not None or self._pending_model_switch is not None or self.bootstrap_thread is not None:
+            QMessageBox.information(self, "Message editing", "Wait for the model to finish loading or switching.")
+            return
+        if self.thread is not None:
+            # Stop the active response first. Its worker owns the current
+            # generation state and must finish before the transcript is edited.
+            self._pending_edit_message_id = message_id
+            if self.cancel_event is not None:
+                self.cancel_event.set()
+            self.stop_button.setEnabled(False)
+            self._set_status("Stopping the current response before editing…")
             return
         message = self.store.message_by_id(message_id)
         if message is None or message.get("conversation_id") != self.conversation_id or message.get("role") != "user":
@@ -2498,6 +2513,10 @@ class ChatWindow(QMainWindow):
         self.cancel_event = None
         self.model.resume_background()
         self.send_button.setEnabled(True)
+        pending_edit = self._pending_edit_message_id
+        self._pending_edit_message_id = None
+        if pending_edit is not None:
+            QTimer.singleShot(0, lambda message_id=pending_edit: self._edit_user_message(message_id))
         self.stop_button.setEnabled(self.benchmark_worker is not None)
         if self._benchmark_waiting_for_dataset:
             self._set_status("Waiting for a labelled benchmark dataset. Chat remains available.")
