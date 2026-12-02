@@ -1222,12 +1222,12 @@ class ChatWindow(QMainWindow):
             return datetime.now().astimezone().strftime("%Y-%m-%d %I:%M:%S %p")
 
     def _transcript_link_clicked(self, url) -> None:
-        match = re.fullmatch(r"oblivion://edit/(\\d+)", url.toString())
+        match = re.fullmatch(r"oblivion://edit/(\d+)", url.toString())
         if match:
             self._edit_user_message(int(match.group(1)))
 
     def _edit_user_message(self, message_id: int) -> None:
-        if self.thread is not None or self.model_load_thread is not None or self._pending_model_switch is not None:
+        if self._model_workers_active() or self.model_load_thread is not None or self._pending_model_switch is not None:
             QMessageBox.information(self, "Message editing", "Wait for the current response or model switch to finish.")
             return
         message = self.store.message_by_id(message_id)
@@ -1235,7 +1235,7 @@ class ChatWindow(QMainWindow):
             return
         attachments = self.store.attachments_for_message(message_id)
         original = str(message.get("content", ""))
-        editable = re.sub(r"\\n\\n\\[Attached image\\(s\\): .*?\\]$", "", original, flags=re.DOTALL)
+        editable = re.sub(r"\n\n\[Attached image\(s\): .*?\]$", "", original, flags=re.DOTALL)
         dialog = QDialog(self)
         dialog.setWindowTitle("Edit your message")
         dialog.resize(620, 300)
@@ -1262,7 +1262,7 @@ class ChatWindow(QMainWindow):
             return
         revised = revised_text
         if attachments:
-            revised += "\\n\\n[Attached image(s): " + ", ".join(item["filename"] for item in attachments) + "]"
+            revised += "\n\n[Attached image(s): " + ", ".join(item["filename"] for item in attachments) + "]"
         try:
             removed_paths = self.store.edit_user_message_and_truncate(message_id, revised)
         except Exception as exc:
@@ -1537,7 +1537,7 @@ class ChatWindow(QMainWindow):
                 return
             visible_prompt = prompt
             if image_paths and "[Attached image(s):" not in visible_prompt:
-                visible_prompt += "\\n\\n[Attached image(s): " + ", ".join(Path(p).name for p in image_paths) + "]"
+                visible_prompt += "\n\n[Attached image(s): " + ", ".join(Path(p).name for p in image_paths) + "]"
             if self._edited_message_id is not None:
                 source_message_id = self._edited_message_id
                 self.store.replace_message_content(source_message_id, visible_prompt)
