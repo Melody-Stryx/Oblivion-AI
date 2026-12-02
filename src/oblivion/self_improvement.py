@@ -319,13 +319,8 @@ class SelfImprovementEngine:
                 "content": str(item.get("lesson", "")),
                 "evidence": str(item.get("feedback_quote", "")),
             }
-        for item in core.recent_experiences(limit=100):
-            if item.get("kind") in {"learning_failure", "self_evaluation_failure", "self_improvement_failed"}:
-                continue
-            source_id = (
-                f"experience:{item.get('kind', 'experience')}:"
-                f"{item.get('created_at', '')}"
-            )
+        for item in material.get("experiences", []):
+            source_id = f"experience:{item.get('id')}"
             sources[source_id] = {
                 "content": str(item.get("summary", "")),
                 "evidence": str(item.get("details", "")),
