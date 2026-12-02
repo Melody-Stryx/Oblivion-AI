@@ -11,7 +11,7 @@ class FakeModel:
     def __init__(self, responses):
         self.responses = iter(responses)
 
-    def complete(self, messages, *, max_tokens, temperature):
+    def complete(self, messages, *, max_tokens, temperature, **kwargs):
         return next(self.responses)
 
 
