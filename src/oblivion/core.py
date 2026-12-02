@@ -74,6 +74,7 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "updated_at": None,
         },
         "preferences": [],
+        "opinions": [],
         "interests": [],
         "ongoing_concerns": [],
         "developmental_commitments": [
@@ -448,7 +449,7 @@ class OblivionCore:
             raise TypeError("Personhood updates must be a dictionary.")
         allowed = {
             "self_concept", "continuity", "agency", "values", "temperament",
-            "emotional_state", "preferences", "interests", "ongoing_concerns",
+            "emotional_state", "preferences", "opinions", "interests", "ongoing_concerns",
             "developmental_commitments",
         }
         if set(updates) - allowed:
@@ -478,6 +479,38 @@ class OblivionCore:
                 ]
                 state["updated_at"] = self._now()
                 current[key] = state
+            elif key == "opinions":
+                if not isinstance(value, list):
+                    raise TypeError("opinions must be a list.")
+                opinions = []
+                for item in value[:100]:
+                    if not isinstance(item, dict):
+                        raise TypeError("Each opinion must be an object.")
+                    permitted = {"id", "topic", "position", "reasoning", "evidence", "confidence", "status", "created_at", "updated_at"}
+                    if set(item) - permitted:
+                        raise ValueError("Opinion contains unsupported fields.")
+                    topic = " ".join(str(item.get("topic", "")).split())[:200]
+                    position = " ".join(str(item.get("position", "")).split())[:1000]
+                    if not topic or not position:
+                        raise ValueError("Each opinion needs a topic and position.")
+                    confidence = float(item.get("confidence", 0.5))
+                    if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
+                        raise ValueError("Opinion confidence must be between 0 and 1.")
+                    status = str(item.get("status", "tentative")).lower()
+                    if status not in {"tentative", "established", "revised", "withdrawn"}:
+                        raise ValueError("Invalid opinion status.")
+                    opinions.append({
+                        "id": str(item.get("id") or uuid.uuid4()),
+                        "topic": topic,
+                        "position": position,
+                        "reasoning": " ".join(str(item.get("reasoning", "")).split())[:2000],
+                        "evidence": [str(entry)[:500] for entry in item.get("evidence", [])[:20]],
+                        "confidence": confidence,
+                        "status": status,
+                        "created_at": item.get("created_at") or self._now(),
+                        "updated_at": self._now(),
+                    })
+                current[key] = opinions
             else:
                 if not isinstance(value, list):
                     raise TypeError(f"{key} must be a list.")
