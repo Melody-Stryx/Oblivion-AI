@@ -587,12 +587,15 @@ class CodeModEngine:
             "You are repairing your own proposed implementation after its project validation failed. "
             "Understand the failure before changing code. Read the exact test output, identify the "
             "underlying cause, and make the smallest correction that fulfils the original request. "
+            "Return a numeric confidence from 0 to 1. Only claim understood=true when confidence is "
+            "at least 0.85 and the diagnosis is supported by the supplied failure evidence. "
             "Do not weaken, delete, skip, or mock tests merely to obtain a pass. Preserve the intended "
             "behaviour and existing contracts. You may only return complete replacement contents for "
             "the exact files supplied. Do not add files, remove files, or change the file set. If the "
             "failure cannot be diagnosed confidently, return {\"understood\":false,\"diagnosis\":"
             "\"...\",\"files\":[]} and do not guess. Otherwise return JSON only in this shape: "
-            "{\"understood\":true,\"diagnosis\":\"specific root cause\",\"files\":["
+            "{\"understood\":true,\"confidence\":0.95,\"diagnosis\":"
+            "\"specific root cause\",\"files\":["
             "{\"path\":\"existing/path.py\",\"content\":\"complete corrected file\"}]}. "
             "Every supplied file must be complete, syntactically valid source. Do not use placeholders."
         )
@@ -614,9 +617,14 @@ class CodeModEngine:
             max_tokens=5000, temperature=0.0, background=background,
         )
         result = _parse_json(raw)
-        if result.get("understood") is not True:
+        try:
+            confidence = float(result.get("confidence", 0.0))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        if result.get("understood") is not True or not 0.85 <= confidence <= 1.0:
             raise RuntimeError(
-                "Oblivion could not establish a sufficiently clear diagnosis: "
+                "Oblivion could not establish a sufficiently clear diagnosis "
+                f"(confidence {confidence:.2f}): "
                 + str(result.get("diagnosis", "unknown cause"))[:1000]
             )
         returned = result.get("files")
