@@ -161,7 +161,7 @@ def test_self_evaluation_is_source_grounded_and_persisted(tmp_path):
                 '"impact":"A connected method does not prove runtime quality.",'
                 '"priority":"medium","source_path":"src/oblivion/core.py",'
                 '"symbol":"screen_observation_context",'
-                '"evidence":"Retrieve relevant accepted screen observations",'
+                '"evidence":"Retrieves relevant accepted screen observations.",'
                 '"proposed_action":"Add an integration test.", "confidence":0.82}]}'
             )
 
