@@ -415,7 +415,10 @@ class ChatWindow(QMainWindow):
         self.worker: GenerationWorker | None = None
         self.learning_thread: QThread | None = None
         self.learning_worker: MemoryWorker | None = None
-        self._pending_memory_jobs: list[tuple[str, int, str]] = []
+        self._pending_memory_jobs: list[tuple[str, int, str]] = [
+            (item["conversation_id"], int(item["message_id"]), item["user_text"])
+            for item in self.core.pending_learning_jobs()
+        ]
         self._active_memory_job: tuple[str, int, str] | None = None
         self._memory_worker_interrupted = False
         self.semantic_warmup_thread: QThread | None = None
@@ -1216,11 +1219,12 @@ class ChatWindow(QMainWindow):
                         int(previous_user["id"]),
                         str(previous_user["content"]),
                     )
-                    if (
-                        self._active_memory_job != job
-                        and not any(item[1] == job[1] for item in self._pending_memory_jobs)
-                    ):
-                        self._pending_memory_jobs.append(job)
+                    if self.core.queue_learning_job(*job):
+                        if (
+                            self._active_memory_job != job
+                            and not any(item[1] == job[1] for item in self._pending_memory_jobs)
+                        ):
+                            self._pending_memory_jobs.append(job)
         self._start_next_memory_job()
 
     def _start_next_memory_job(self) -> None:
@@ -1265,6 +1269,11 @@ class ChatWindow(QMainWindow):
         self.learning_worker = None
         self._active_memory_job = None
         self._memory_worker_interrupted = False
+        if not interrupted and job is not None:
+            try:
+                self.core.complete_learning_job(job[1])
+            except Exception as exc:
+                self._learning_status(f"Could not mark learning job complete: {type(exc).__name__}: {exc}")
         if interrupted and job is not None and not self._closing:
             if not any(item[1] == job[1] for item in self._pending_memory_jobs):
                 self._pending_memory_jobs.insert(0, job)
