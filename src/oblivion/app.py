@@ -1177,8 +1177,14 @@ class ChatWindow(QMainWindow):
         self.model_load_thread.started.connect(self.model_load_worker.run)
         self.model_load_worker.completed.connect(self._model_load_completed)
         self.model_load_worker.failed.connect(self._model_load_failed)
-        self.model_load_worker.completed.connect(self.model_load_thread.quit)
-        self.model_load_worker.failed.connect(self.model_load_thread.quit)
+        # QThread.quit is thread-safe. Invoke it directly so closeEvent can
+        # wait for model loading without depending on the blocked GUI event loop.
+        self.model_load_worker.completed.connect(
+            self.model_load_thread.quit, Qt.ConnectionType.DirectConnection
+        )
+        self.model_load_worker.failed.connect(
+            self.model_load_thread.quit, Qt.ConnectionType.DirectConnection
+        )
         self.model_load_worker.completed.connect(self.model_load_worker.deleteLater)
         self.model_load_worker.failed.connect(self.model_load_worker.deleteLater)
         self.model_load_thread.finished.connect(self.model_load_thread.deleteLater)
