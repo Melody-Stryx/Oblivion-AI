@@ -1246,10 +1246,13 @@ class ChatWindow(QMainWindow):
         evaluation = result.get("self_evaluation")
         evaluation_note = ""
         if isinstance(evaluation, dict):
-            evaluation_note = (
-                f" Self-evaluation: {len(evaluation.get('gaps', []))} gaps, "
-                f"{len(evaluation.get('connections', []))} connections assessed."
-            )
+            if evaluation.get("status") == "failed":
+                evaluation_note = " Self-evaluation failed: " + str(evaluation.get("error", "unknown error"))[:300]
+            else:
+                evaluation_note = (
+                    f" Self-evaluation: {len(evaluation.get('gaps', []))} gaps, "
+                    f"{len(evaluation.get('connections', []))} connections assessed."
+                )
         if status == "change_staged":
             files = ", ".join(result.get("files", []))
             self._set_status(f"Self-improvement staged. Restart to apply: {files}.{evaluation_note}")
