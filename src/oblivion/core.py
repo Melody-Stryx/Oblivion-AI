@@ -361,7 +361,7 @@ class OblivionCore:
         source_conversation_title: str = "",
         supersedes: list[str] | None = None,
     ) -> str | None:
-        """Store a source-grounded memory and preserve any explicitly corrected record."""
+        """Store or reinforce source-grounded knowledge across independent observations."""
         allowed_categories = {
             "fact", "preference", "relationship", "project", "decision",
             "correction", "goal", "boundary", "other",
@@ -425,7 +425,7 @@ class OblivionCore:
                     """,
                     (
                         int(counts[0]), int(counts[1]), reinforced_confidence,
-                        evidence, str(duplicate[2]), evidence_type,
+                        evidence, evidence_type,
                         source_created_at or now, now, existing_id,
                     ),
                 )
