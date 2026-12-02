@@ -575,7 +575,7 @@ class CodeModEngine:
         self, request: str, plan: list[dict[str, Any]],
         changes: dict[Path, str | None], checks: dict[str, Any],
         model: Any, *, background: bool = False,
-    ) -> dict[Path, str | None]:
+    ) -> tuple[dict[Path, str | None], str]:
         """Ask Oblivion to diagnose failing validation and repair the same planned files."""
         editable = {
             path.as_posix(): content
@@ -623,7 +623,9 @@ class CodeModEngine:
         if not isinstance(returned, list):
             raise ValueError("The repair response did not contain a valid file list.")
         expected = set(editable)
-        repaired: dict[Path, str | None] = {}
+        repaired: dict[Path, str | None] = {
+            path: None for path, content in changes.items() if content is None
+        }
         for item in returned:
             if not isinstance(item, dict):
                 raise ValueError("The repair response contains a malformed file.")
@@ -636,7 +638,7 @@ class CodeModEngine:
             repaired[Path(path)] = content
         if set(path.as_posix() for path in repaired) != expected:
             raise ValueError("The repair did not account for every changed source file.")
-        return repaired
+        return repaired, str(result.get("diagnosis", "")).strip()[:1200]
 
     def apply_request(self, request: str, model: Any, *, background: bool = False) -> dict[str, Any]:
         inventory = self._project_inventory()
@@ -697,11 +699,11 @@ class CodeModEngine:
                 "diagnosis": "",
             }
             try:
-                changes = self._repair_failed_changes(
+                changes, diagnosis = self._repair_failed_changes(
                     request, plan, changes, checks, model, background=background,
                 )
+                failure["diagnosis"] = diagnosis or "No diagnosis supplied."
                 checks = validate_candidate(changes)
-                failure["diagnosis"] = "Repair generated and revalidated."
                 failure["result"] = checks.get("tests")
             except Exception as repair_error:
                 failure["diagnosis"] = f"{type(repair_error).__name__}: {repair_error}"[:1200]
