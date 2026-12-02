@@ -16,7 +16,7 @@ from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QCheckBox, QDialog, QInputDialog, QMainWindow, QMessageBox, QPushButton, QTextBrowser,
-    QTextEdit, QVBoxLayout, QWidget,
+    QTextEdit, QVBoxLayout, QWidget, QSpinBox,
 )
 
 from oblivion.config import Settings
@@ -455,17 +455,48 @@ class ChatWindow(QMainWindow):
     def _edit_settings(self) -> None:
         dialog = QDialog(self)
         dialog.setWindowTitle("Settings")
-        dialog.setMinimumWidth(340)
+        dialog.setMinimumWidth(380)
         layout = QVBoxLayout(dialog)
+
+        layout.addWidget(QLabel("Screen monitoring frequency"))
+        layout.addWidget(QLabel("Normal activity (seconds between observations)"))
+        normal_interval = QSpinBox()
+        normal_interval.setRange(1, 300)
+        normal_interval.setSuffix(" sec")
+        normal_interval.setValue(self.settings.observation_interval_seconds)
+        layout.addWidget(normal_interval)
+
+        layout.addWidget(QLabel("Gaming / high GPU activity"))
+        game_interval = QSpinBox()
+        game_interval.setRange(1, 300)
+        game_interval.setSuffix(" sec")
+        game_interval.setValue(self.settings.game_observation_interval_seconds)
+        layout.addWidget(game_interval)
+
         memories_button = QPushButton("Correct memories")
         memories_button.clicked.connect(self._manage_memories)
         layout.addWidget(memories_button)
         mods_button = QPushButton("Manage mods")
         mods_button.clicked.connect(self._manage_mods)
         layout.addWidget(mods_button)
-        close_button = QPushButton("Close")
-        close_button.clicked.connect(dialog.accept)
-        layout.addWidget(close_button)
+
+        actions = QHBoxLayout()
+        save_button = QPushButton("Save")
+        close_button = QPushButton("Cancel")
+        actions.addStretch(1)
+        actions.addWidget(close_button)
+        actions.addWidget(save_button)
+        layout.addLayout(actions)
+
+        def save_settings() -> None:
+            self.settings.observation_interval_seconds = normal_interval.value()
+            self.settings.game_observation_interval_seconds = game_interval.value()
+            self.settings.save()
+            self._next_observation_at = 0.0
+            dialog.accept()
+
+        save_button.clicked.connect(save_settings)
+        close_button.clicked.connect(dialog.reject)
         dialog.exec()
 
     def _manage_mods(self) -> None:
@@ -558,7 +589,12 @@ class ChatWindow(QMainWindow):
                 "keepass.exe", "keepassxc.exe", "1password.exe", "bitwarden.exe",
             }:
                 return
-            decision = ResourceManager.decide(snapshot)
+            decision = ResourceManager.decide(
+                snapshot,
+                normal_interval=float(self.settings.observation_interval_seconds),
+                game_interval=float(self.settings.game_observation_interval_seconds),
+                base_cooldown=float(self.settings.observation_interval_seconds),
+            )
             if decision.mode != "local":
                 self._next_observation_at = time.monotonic() + decision.analysis_cooldown
                 return
