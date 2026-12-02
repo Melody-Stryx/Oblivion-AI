@@ -202,6 +202,7 @@ def run_model(
         "model": model,
         "cases": len(samples),
         "passed": passed,
+        "errors": sum(sample.error is not None for sample in samples),
         "accuracy": passed / len(samples) if samples else 0.0,
         "mean_latency_seconds": statistics.mean(latencies) if latencies else None,
         "median_latency_seconds": statistics.median(latencies) if latencies else None,
