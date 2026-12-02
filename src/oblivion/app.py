@@ -933,8 +933,8 @@ class ChatWindow(QMainWindow):
                     ) if value
                 )
                 label = (
-                    f"[{created}] {observation['summary']}\\n"
-                    f"{observation['details']}\\n"
+                    f"[{created}] {observation['summary']}\n"
+                    f"{observation['details']}\n"
                     f"Context: {source or 'Unknown'} | Confidence: {observation['confidence']:.0%}"
                 )
                 item = QListWidgetItem(label)
@@ -952,7 +952,7 @@ class ChatWindow(QMainWindow):
                 confidence = float(memory.get("confidence", 0.0))
                 label = (
                     f"[Memory | {evidence_type} | {confidence:.0%}] "
-                    f"{memory.get('content', '')}\\nEvidence: {memory.get('evidence', '')}"
+                    f"{memory.get('content', '')}\nEvidence: {memory.get('evidence', '')}"
                 )
                 learned_items.addItem(label)
             for experience in self.core.learning_experiences(limit=200):
@@ -960,14 +960,14 @@ class ChatWindow(QMainWindow):
                     continue
                 label = (
                     f"[Reviewed observation | {float(experience.get('confidence', 0.0)):.0%}] "
-                    f"{experience.get('summary', '')}\\n{experience.get('details', '')}"
+                    f"{experience.get('summary', '')}\n{experience.get('details', '')}"
                 )
                 learned_items.addItem(label)
             for insight in self.core.recent_learning_insights(limit=30):
                 label = (
                     f"[Insight | {insight.get('status', 'provisional').title()} | "
                     f"{float(insight.get('confidence', 0.0)):.0%}] "
-                    f"{insight.get('summary', '')}\\n"
+                    f"{insight.get('summary', '')}\n"
                     f"Supported by {len(insight.get('supporting_memory_ids', []))} memories, "
                     f"{len(insight.get('supporting_reflection_ids', []))} reflections and "
                     f"{len(insight.get('supporting_experience_ids', []))} experiences."
@@ -1355,7 +1355,7 @@ class ChatWindow(QMainWindow):
                         "OBLIVION CODE STUDY, HASH-BOUND NOTES FROM ACTUAL SOURCE. "
                         "Use these notes as accumulated understanding, not as a substitute "
                         "for inspecting current source. A source hash identifies the version "
-                        "studied; changed files must be re-examined.\\n" + studied_code
+                        "studied; changed files must be re-examined.\n" + studied_code
                     )})
             mod_failures = ModHealth().pending_failures()
             if mod_failures:
