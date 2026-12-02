@@ -31,6 +31,16 @@ class ConversationStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_messages_conversation
                     ON messages(conversation_id, id);
+                CREATE TABLE IF NOT EXISTS message_attachments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(message_id, path)
+                );
+                CREATE INDEX IF NOT EXISTS idx_attachments_message
+                    ON message_attachments(message_id, id);
             """)
             try:
                 db.executescript("""
@@ -200,6 +210,56 @@ class ConversationStore:
                 "UPDATE conversations SET updated_at=? WHERE id=?",
                 (now, row[0]),
             )
+
+    def save_message_attachments(self, message_id: int, paths: list[str]) -> list[dict[str, str]]:
+        """Copy uploaded images into Oblivion's data directory and bind them to a message."""
+        import shutil
+
+        with self._connect() as db:
+            existing = db.execute(
+                "SELECT path, filename FROM message_attachments WHERE message_id=? ORDER BY id",
+                (int(message_id),),
+            ).fetchall()
+        if existing:
+            return [{"path": row[0], "filename": row[1]} for row in existing]
+
+        attachment_dir = self.path.parent / "attachments"
+        attachment_dir.mkdir(parents=True, exist_ok=True)
+        saved: list[dict[str, str]] = []
+        created_files: list[Path] = []
+        try:
+            for source_value in paths:
+                source = Path(source_value).expanduser()
+                if not source.is_file() or source.stat().st_size > 20 * 1024 * 1024:
+                    raise ValueError(f"Image is missing or exceeds the 20 MB limit: {source.name}")
+                target = attachment_dir / f"{uuid.uuid4().hex}{source.suffix.lower()}"
+                shutil.copy2(source, target)
+                created_files.append(target)
+                saved.append({"path": str(target), "filename": source.name})
+            now = self._now()
+            with self._connect() as db:
+                if db.execute(
+                    "SELECT 1 FROM messages WHERE id=? AND role='user'",
+                    (int(message_id),),
+                ).fetchone() is None:
+                    raise ValueError("The message for these attachments no longer exists.")
+                db.executemany(
+                    "INSERT INTO message_attachments(message_id,path,filename,created_at) VALUES(?,?,?,?)",
+                    [(int(message_id), item["path"], item["filename"], now) for item in saved],
+                )
+        except Exception:
+            for path in created_files:
+                path.unlink(missing_ok=True)
+            raise
+        return saved
+
+    def attachments_for_message(self, message_id: int) -> list[dict[str, str]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT path, filename FROM message_attachments WHERE message_id=? ORDER BY id",
+                (int(message_id),),
+            ).fetchall()
+        return [{"path": row[0], "filename": row[1]} for row in rows]
 
     def replace_message_content(self, message_id: int, content: str) -> None:
         """Persist processed attachment context on its original user message."""
