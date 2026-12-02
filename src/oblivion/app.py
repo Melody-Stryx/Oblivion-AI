@@ -447,8 +447,11 @@ class ChatWindow(QMainWindow):
         models_button.clicked.connect(self._manage_models)
         self.learning_button = QPushButton("Learning")
         self.learning_button.clicked.connect(self._open_learning)
+        self.self_evaluation_button = QPushButton("Self-evaluation")
+        self.self_evaluation_button.clicked.connect(self._open_self_evaluation)
         toolbar.addWidget(self.status, 1)
         toolbar.addWidget(self.learning_button)
+        toolbar.addWidget(self.self_evaluation_button)
         toolbar.addWidget(settings_button)
         toolbar.addWidget(models_button)
         panel_layout.addLayout(toolbar)
@@ -694,6 +697,39 @@ class ChatWindow(QMainWindow):
     def _refresh_learning_button(self) -> None:
         count = len(self.core.pending_observations(limit=500))
         self.learning_button.setText(f"Learning ({count})" if count else "Learning")
+
+    def _open_self_evaluation(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Oblivion's self-evaluation")
+        dialog.setMinimumSize(760, 560)
+        layout = QVBoxLayout(dialog)
+        reports = [
+            item for item in self.core.recent_experiences(limit=100)
+            if item.get("kind") == "self_evaluation"
+        ]
+        if not reports:
+            layout.addWidget(QLabel(
+                "No completed self-evaluation is available yet. Oblivion will evaluate "
+                "her architecture after enough learning evidence has accumulated."
+            ))
+        else:
+            report = reports[0]
+            try:
+                payload = json.loads(report.get("details", "{}"))
+                rendered = json.dumps(payload, ensure_ascii=False, indent=2)
+            except (TypeError, ValueError):
+                rendered = str(report.get("details", ""))
+            layout.addWidget(QLabel(
+                f"Recorded: {self._format_timestamp(report.get('created_at'))} | "
+                f"Confidence: {report.get('confidence', 0.0):.0%}"
+            ))
+            view = QTextBrowser()
+            view.setPlainText(rendered)
+            layout.addWidget(view, 1)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button)
+        dialog.exec()
 
     def _open_learning(self) -> None:
         dialog = QDialog(self)
@@ -1194,9 +1230,16 @@ class ChatWindow(QMainWindow):
         status = result.get("status")
         if self.thread is not None:
             return
+        evaluation = result.get("self_evaluation")
+        evaluation_note = ""
+        if isinstance(evaluation, dict):
+            evaluation_note = (
+                f" Self-evaluation: {len(evaluation.get('gaps', []))} gaps, "
+                f"{len(evaluation.get('connections', []))} connections assessed."
+            )
         if status == "change_staged":
             files = ", ".join(result.get("files", []))
-            self._set_status(f"Self-improvement staged. Restart to apply: {files}")
+            self._set_status(f"Self-improvement staged. Restart to apply: {files}.{evaluation_note}")
         elif status == "failed":
             self._set_status(f"Self-improvement failed: {result.get('error', 'Unknown error')}")
         elif status == "interrupted":
@@ -1212,7 +1255,7 @@ class ChatWindow(QMainWindow):
             if study.get("status") == "studied":
                 self._set_status(f"Studied source: {study.get('path', 'module')}. No code change justified.")
             else:
-                self._set_status("Self-review complete. No justified changes found.")
+                self._set_status("Self-review complete. No justified changes found." + evaluation_note)
         elif status == "rejected":
             self._set_status(f"Self-review rejected a weak candidate: {result.get('reason', '')}")
         else:
