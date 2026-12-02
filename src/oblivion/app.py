@@ -159,6 +159,23 @@ class MemoryWorker(QObject):
         self.finished.emit()
 
 
+class SemanticWarmupWorker(QObject):
+    finished = Signal()
+
+    def __init__(self, semantic_index):
+        super().__init__()
+        self.semantic_index = semantic_index
+
+    def run(self) -> None:
+        try:
+            if self.semantic_index is not None:
+                self.semantic_index.warm_up()
+        except Exception:
+            # Semantic recall is optional; lexical memory remains available.
+            pass
+        self.finished.emit()
+
+
 class SelfImprovementWorker(QObject):
     completed = Signal(object)
 
@@ -194,6 +211,8 @@ class ChatWindow(QMainWindow):
         self.worker: GenerationWorker | None = None
         self.learning_thread: QThread | None = None
         self.learning_worker: MemoryWorker | None = None
+        self.semantic_warmup_thread: QThread | None = None
+        self.semantic_warmup_worker: SemanticWarmupWorker | None = None
         self._closing = False
         self.self_improvement_engine = SelfImprovementEngine()
         self.self_improvement_thread: QThread | None = None
@@ -214,7 +233,25 @@ class ChatWindow(QMainWindow):
             self._set_status(f"Model ready: {Path(self.settings.model_path).name}")
         else:
             self._set_status("Open Models to install or select a local GGUF model.")
+        self._start_semantic_warmup()
         self._maybe_start_self_improvement()
+
+    def _start_semantic_warmup(self) -> None:
+        if self.memory.semantic is None or self.semantic_warmup_thread is not None:
+            return
+        self.semantic_warmup_thread = QThread()
+        self.semantic_warmup_worker = SemanticWarmupWorker(self.memory.semantic)
+        self.semantic_warmup_worker.moveToThread(self.semantic_warmup_thread)
+        self.semantic_warmup_thread.started.connect(self.semantic_warmup_worker.run)
+        self.semantic_warmup_worker.finished.connect(self.semantic_warmup_thread.quit)
+        self.semantic_warmup_worker.finished.connect(self.semantic_warmup_worker.deleteLater)
+        self.semantic_warmup_thread.finished.connect(self.semantic_warmup_thread.deleteLater)
+        self.semantic_warmup_thread.finished.connect(self._semantic_warmup_finished)
+        self.semantic_warmup_thread.start()
+
+    def _semantic_warmup_finished(self) -> None:
+        self.semantic_warmup_thread = None
+        self.semantic_warmup_worker = None
 
     def _build_ui(self) -> None:
         root = QWidget()
@@ -861,6 +898,9 @@ class ChatWindow(QMainWindow):
         if self.learning_thread is not None:
             self.learning_thread.quit()
             self.learning_thread.wait()
+        if self.semantic_warmup_thread is not None:
+            self.semantic_warmup_thread.quit()
+            self.semantic_warmup_thread.wait()
         self.model.close()
         super().closeEvent(event)
 
