@@ -1332,9 +1332,17 @@ class ChatWindow(QMainWindow):
             )
             return
         dialog = ModelLibraryDialog(self.model_manager, self.settings.model_path, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.selected_model:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        self._load_model_async(dialog.selected_model)
+        if dialog.selected_projector:
+            self.settings.mmproj_path = dialog.selected_projector
+            self.settings.save()
+        selected_model = dialog.selected_model or self.settings.model_path
+        if selected_model:
+            self._load_model_async(
+                selected_model,
+                dialog.selected_projector or self.settings.mmproj_path,
+            )
 
     def _choose_mmproj(self) -> None:
         models_dir = Path(__file__).resolve().parents[2] / "models"
