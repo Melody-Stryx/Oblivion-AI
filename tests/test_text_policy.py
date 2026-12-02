@@ -130,25 +130,25 @@ def test_suppresses_internal_narration_without_hiding_direct_answer():
 
 def test_discards_full_prompt_monologue_until_explicit_architecture_finding():
     source = (
-        "Okay, the user is asking me to inspect my current architecture.\\n"
-        "Let me start by understanding what they're really looking for.\\n"
-        "First, I need to recall my own limitations.\\n"
-        "One common issue is context length.\\n"
-        "Another angle is response latency.\\n"
-        "Wait, the user mentioned a worthwhile optimization.\\n"
-        "Let me structure the response.\\n"
-        "Optimization: Cache the architecture snapshot between source changes.\\n"
-        "This avoids reparsing unchanged Python files on repeated inspections.\\n"
+        "Okay, the user is asking me to inspect my current architecture.\n"
+        "Let me start by understanding what they're really looking for.\n"
+        "First, I need to recall my own limitations.\n"
+        "One common issue is context length.\n"
+        "Another angle is response latency.\n"
+        "Wait, the user mentioned a worthwhile optimization.\n"
+        "Let me structure the response.\n"
+        "Optimization: Cache the architecture snapshot between source changes.\n"
+        "This avoids reparsing unchanged Python files on repeated inspections.\n"
     )
     assert sanitize_output(source) == (
-        "Optimization: Cache the architecture snapshot between source changes.\\n"
-        "This avoids reparsing unchanged Python files on repeated inspections.\\n"
+        "Optimization: Cache the architecture snapshot between source changes.\n"
+        "This avoids reparsing unchanged Python files on repeated inspections.\n"
     )
 
 def test_does_not_leak_monologue_when_no_finding_is_produced():
     source = (
-        "Okay, the user is asking me to inspect my architecture.\\n"
-        "Let me think about possible improvements.\\n"
-        "Maybe context length is an issue.\\n"
+        "Okay, the user is asking me to inspect my architecture.\n"
+        "Let me think about possible improvements.\n"
+        "Maybe context length is an issue.\n"
     )
     assert sanitize_output(source) == ""
