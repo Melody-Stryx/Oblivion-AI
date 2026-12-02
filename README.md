@@ -117,7 +117,7 @@ Observation slows down during games or heavy workloads and pauses under critical
 
 ## Local vision-model benchmark
 
-Oblivion includes a reproducible benchmark runner for models already installed in local Ollama. It sends images only to the loopback Ollama API, runs each labelled case against each selected model, and records exact-label accuracy, per-image latency, CPU/RAM snapshots, and NVIDIA GPU/VRAM snapshots when NVML is available. It does not download models, send images to a cloud service, change the active screen-observation model, or select a winner automatically.
+Oblivion can run the vision benchmark directly from chat. Ask her to run the vision benchmark; she uses the configured dataset or opens a file picker for a labelled JSONL dataset, then benchmarks the installed vision-capable Ollama models in a background worker. The standalone command remains available. Images are sent only to the loopback Ollama API. Results include exact-label accuracy, per-image latency, CPU/RAM snapshots, and NVIDIA GPU/VRAM snapshots when NVML is available. The runner does not download models, send images to a cloud service, change the active screen-observation model, or select a winner automatically.
 
 Create a JSONL dataset with one object per line. Each image path is relative to the JSONL file:
 
@@ -132,10 +132,10 @@ Run from the project environment:
 python -m oblivion.benchmark --dataset path\\to\\benchmark.jsonl
 ```
 
-Set `OBLIVION_OLLAMA_MODEL` to benchmark the configured vision model, or pass exact installed vision model tags to compare a chosen set:
+By default, the runner discovers installed vision-capable models by their Ollama tags. To benchmark a chosen set, pass exact installed model tags:
 
 ```powershell
 python -m oblivion.benchmark --dataset path\\to\\benchmark.jsonl --models qwen2.5vl:7b qwen3-vl:4b
 ```
 
-The report is written to `benchmark-results/vision-benchmark.json` unless `--output` specifies another path. A model must already be installed; the runner never pulls one automatically. The dataset needs labelled screenshots to calculate accuracy. Matching is case-insensitive exact substring matching, so labels should be chosen to reflect objectively checkable content. This score is not a human quality rating. GPU metrics require the NVIDIA management library and a supported NVIDIA driver; otherwise those fields are reported as unavailable. This first version measures inference latency and system resource snapshots, but does not yet isolate chat-interference or measure task-level OCR quality beyond the supplied labels.
+Oblivion first checks `OBLIVION_BENCHMARK_DATASET`, `benchmark-data/vision-benchmark.jsonl`, and `data/vision_benchmark/benchmark.jsonl`; if none exists, she asks you to select the JSONL file. The report is written to `benchmark-results/vision-benchmark.json` unless `--output` specifies another path. A model must already be installed; the runner never pulls one automatically. The dataset needs labelled screenshots to calculate accuracy. Matching is case-insensitive exact substring matching, so labels should be chosen to reflect objectively checkable content. This score is not a human quality rating. GPU metrics require the NVIDIA management library and a supported NVIDIA driver; otherwise those fields are reported as unavailable. This first version measures inference latency and system resource snapshots, but does not yet isolate chat-interference or measure task-level OCR quality beyond the supplied labels.
