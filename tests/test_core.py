@@ -249,6 +249,8 @@ def test_pending_learning_jobs_survive_restart_and_complete_once(tmp_path):
 
 
 def test_personhood_opinions_are_structured_persistent_and_validated(tmp_path):
+    import pytest
+
     core = OblivionCore(tmp_path / "core.db")
     opinion = {
         "topic": "Music adaptations",
