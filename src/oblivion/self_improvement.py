@@ -36,10 +36,16 @@ class SelfImprovementEngine:
         with sqlite3.connect(store.path, timeout=15) as db:
             return int(db.execute("SELECT COUNT(*) FROM messages WHERE role='user'").fetchone()[0])
 
-    def should_run(self, store):
+    def should_run(self, store, core=None):
         if CodeStudyEngine(self.root).has_pending():
             return True
         state = self._state()
+        if core is not None:
+            try:
+                if int(state.get("last_self_evaluation_learning_count", -1)) != core.learning_observation_count():
+                    return True
+            except Exception:
+                return True
         try:
             from oblivion.mod_health import ModHealth
             if ModHealth(self.root).pending_failures():
@@ -228,7 +234,7 @@ class SelfImprovementEngine:
         return result
 
     def run_cycle(self, *, model, core, store):
-        if not model.loaded or not self.should_run(store):
+        if not model.loaded or not self.should_run(store, core=core):
             return {"status": "skipped"}
         state = self._state()
         review_user_count = self._count(store)
@@ -251,6 +257,10 @@ class SelfImprovementEngine:
             state["last_studied_path"] = code_study.get("path", "")
             self._save(state)
             return {"status": "studied", "code_study": code_study}
+        from oblivion.learning import MemoryLearner
+        consolidation_updates = MemoryLearner().consolidate_if_due(
+            model=model, core=core, minimum_new_observations=1,
+        )
         code_understanding = study_engine.context(limit=18)
         files = editor._project_inventory()
         try:
@@ -295,6 +305,7 @@ class SelfImprovementEngine:
                        "symbols": x.get("symbols", "")} for x in files[:100]],
             "explicit_feedback": feedback, "experiences": experiences,
             "self_evaluation": self_evaluation,
+            "knowledge_reconciliation_updates": consolidation_updates,
             "failed_mods": failures, "recent_changes": history,
         }
         prompt = (
