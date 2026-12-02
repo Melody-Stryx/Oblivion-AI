@@ -264,7 +264,7 @@ class GenerationWorker(QObject):
 
 
 class ModelLoadWorker(QObject):
-    completed = Signal(str)
+    completed = Signal(str, str)
     failed = Signal(str)
 
     def __init__(
@@ -1268,7 +1268,6 @@ class ChatWindow(QMainWindow):
             QMessageBox.warning(self, "Model not found", f"Choose an existing GGUF model file:\n{model_path}")
             return
 
-        self.model_load_thread = QThread(self)
         selected_projector = (
             str(Path(mmproj_path).expanduser()) if mmproj_path is not None
             else self.settings.mmproj_path
@@ -1279,6 +1278,7 @@ class ChatWindow(QMainWindow):
                 f"The configured multimodal projector does not exist:\n{selected_projector}",
             )
             return
+        self.model_load_thread = QThread(self)
         self.model_load_worker = ModelLoadWorker(
             self.model, str(model_path), self.settings.context_size, self.settings.threads,
             selected_projector,
@@ -1346,10 +1346,13 @@ class ChatWindow(QMainWindow):
         if path:
             self.settings.mmproj_path = path
             self.settings.save()
-            QMessageBox.information(
-                self, "Image projector selected",
-                "The projector is saved. Reload the language model to activate native image input.",
-            )
+            if self.settings.model_path and self.model.loaded:
+                self._load_model_async(self.settings.model_path, path)
+            else:
+                QMessageBox.information(
+                    self, "Image projector selected",
+                    "The projector is saved and will be used the next time a model is loaded.",
+                )
 
     def _choose_model(self) -> None:
         if self.model_load_thread is not None:
