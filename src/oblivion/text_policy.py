@@ -6,12 +6,9 @@ import re
 
 
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
-_EMOJI = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0E\uFE0F\u200D\u20E3\U0001F1E6-\U0001F1FF\U0001F3FB-\U0001F3FF]+")
-_EMOTICON = re.compile(r"(?i)(?<!\w)(?:[:;=8xX][-^']?[)(/DPp]|<3)(?!\w)")
-
 
 class OutputSanitizer:
-    """Enforce prose rules while preserving literal code."""
+    """Suppress leaked internal narration while preserving the model output."""
 
     _INTERNAL_REASONING_HEADINGS = (
         "thinking process:", "internal reasoning:", "chain of thought:",
@@ -176,23 +173,7 @@ class OutputSanitizer:
                     while end < len(line) and line[end] == "`":
                         end += 1
                     run = end - index
-                    if self._inline_ticks == 0:
-                        self._inline_ticks = run
-                    elif self._inline_ticks == run:
-                        self._inline_ticks = 0
-                    output.append(line[index:end])
-                    index = end
-                    continue
-                if self._inline_ticks == 0:
-                    emoji = _EMOJI.match(line, index)
-                    if emoji:
-                        index = emoji.end()
-                        continue
-                    emoticon = _EMOTICON.match(line, index)
-                    if emoticon:
-                        index = emoticon.end()
-                        continue
-                output.append("-" if char == "\u2014" and self._inline_ticks == 0 else char)
+                    output.append(char)
                 index += 1
             result = "".join(output)
 
@@ -201,6 +182,6 @@ class OutputSanitizer:
 
 
 def sanitize_output(text: str) -> str:
-    """Sanitize a complete response, retaining em dashes only inside code."""
+    """Remove leaked internal narration without imposing stylistic restrictions."""
     sanitizer = OutputSanitizer()
     return sanitizer.feed(text) + sanitizer.finish()
