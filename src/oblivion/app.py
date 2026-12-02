@@ -107,10 +107,47 @@ class GenerationWorker(QObject):
                     self.store.append_message_content(self.assistant_message_id, reply)
                     self.chunk.emit(reply)
                 except Exception as exc:
-                    reply = (
-                        "The requested code change was not applied.\\n"
-                        f"{type(exc).__name__}: {exc}"
-                    )
+                    try:
+                        from oblivion.self_maintenance import SelfMaintenanceEngine
+                        incident = SelfMaintenanceEngine().recover(
+                            request=code_request or latest_user, error=exc, model=self.model
+                        )
+                        status = incident.get("status", "recovery_failed")
+                        repair = incident.get("repair") or {}
+                        operations = repair.get("operations", [])
+                        if status == "repair_staged":
+                            files = "\\n".join(
+                                f"- {item.get('action', 'changed').title()}: {item.get('path', 'unknown')}"
+                                for item in operations
+                            )
+                            checks = repair.get("checks", {})
+                            reply = (
+                                "The original change failed, so I diagnosed the failure and staged a repair. "
+                                "The repair passed the available validation and is pending restart.\\n\\n"
+                                f"Repair files:\\n{files}\\n"
+                                f"Syntax validation: {checks.get('syntax', 'not reported')}.\\n"
+                                f"Project tests: {checks.get('tests', 'not reported')}.\\n"
+                                "I recorded the incident and repair outcome for future troubleshooting."
+                            )
+                        elif status == "no_change":
+                            reply = (
+                                "The requested change failed. I inspected the installation and attempted "
+                                "a recovery, but the evidence did not produce a safe code change. "
+                                "The incident and diagnostics are saved for future troubleshooting."
+                            )
+                        else:
+                            reply = (
+                                "The requested change failed, and my automatic recovery attempt also failed.\\n"
+                                f"Original error: {type(exc).__name__}: {exc}\\n"
+                                f"Recovery error: {repair.get('error', 'No safe repair was produced.')}\\n"
+                                "I saved the diagnostic evidence and failure history."
+                            )
+                    except Exception as maintenance_error:
+                        reply = (
+                            "The requested code change was not applied, and self-diagnostics could not complete.\\n"
+                            f"Original error: {type(exc).__name__}: {exc}\\n"
+                            f"Diagnostic error: {type(maintenance_error).__name__}: {maintenance_error}"
+                        )
                     self.store.append_message_content(self.assistant_message_id, reply)
                     self.chunk.emit(reply)
                 return
