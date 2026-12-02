@@ -283,3 +283,78 @@ def test_close_releases_token_cache_accounting():
     runtime.close()
     assert not runtime._token_count_cache
     assert runtime._token_count_cache_bytes == 0
+
+
+def test_multimodal_message_budget_counts_images_without_counting_base64():
+    runtime = LocalModel()
+    message = {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "What is in this picture?"},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + "A" * 50000}},
+        ],
+    }
+    count = runtime._message_token_count(message)
+    assert count < 1100
+    assert count >= 1024
+
+
+def test_multimodal_context_truncation_preserves_image_parts():
+    class FakeModel:
+        def tokenize(self, content, add_bos=False):
+            return content.decode("utf-8").split()
+
+        def detokenize(self, tokens):
+            return " ".join(tokens).encode("utf-8")
+
+        def n_ctx(self):
+            return 2048
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+    image = {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,abc"}}
+    fitted = runtime._truncate_message({
+        "role": "user",
+        "content": [{"type": "text", "text": "word " * 1000}, image],
+    }, 256)
+    assert image in fitted["content"]
+    assert len(fitted["content"][0]["text"].split()) < 1000
+
+
+def test_load_configures_native_multimodal_handler(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    model_path = tmp_path / "chat.gguf"
+    projector_path = tmp_path / "mmproj-chat.gguf"
+    model_path.write_bytes(b"model")
+    projector_path.write_bytes(b"projector")
+    captured = {}
+
+    class FakeLlama:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        def close(self):
+            pass
+
+    class FakeHandler:
+        def __init__(self, **kwargs):
+            captured["handler"] = kwargs
+
+    package = types.ModuleType("llama_cpp")
+    package.__path__ = []
+    package.Llama = FakeLlama
+    multimodal = types.ModuleType("llama_cpp.llama_multimodal")
+    multimodal.GenericMTMDChatHandler = FakeHandler
+    monkeypatch.setitem(sys.modules, "llama_cpp", package)
+    monkeypatch.setitem(sys.modules, "llama_cpp.llama_multimodal", multimodal)
+
+    runtime = LocalModel()
+    runtime.load(str(model_path), mmproj_path=str(projector_path))
+
+    assert runtime.supports_vision
+    assert captured["mmproj_path"] == str(projector_path)
+    assert captured["handler"] == {
+        "chat_format": None, "mmproj_path": str(projector_path), "verbose": True,
+    }
