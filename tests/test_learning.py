@@ -288,3 +288,49 @@ def test_repeated_memory_observations_reinforce_across_conversations(tmp_path):
     assert memory["confidence"] > 0.8
     assert len(core.active_memories()) == 1
     assert "occurrences 2" in core.memory_context("How should answers be written?")
+
+
+def test_consolidation_persists_only_evidence_linked_insights(tmp_path):
+    path = tmp_path / "oblivion.db"
+    store = ConversationStore(path)
+    core = OblivionCore(path)
+    first_id = core.remember(
+        category="preference", content="The user prefers concise answers.",
+        evidence="I prefer concise answers.", evidence_type="explicit", confidence=0.9,
+        source_conversation_id="c1", source_message_id=1,
+        source_created_at="2026-12-01T10:00:00+00:00",
+    )
+    second_id = core.remember(
+        category="preference", content="The user asks to avoid filler.",
+        evidence="Please avoid filler.", evidence_type="explicit", confidence=0.9,
+        source_conversation_id="c2", source_message_id=2,
+        source_created_at="2026-12-02T10:00:00+00:00",
+    )
+    assert first_id and second_id
+    assert core.save_learning_insight(
+        kind="pattern", summary="The user consistently prefers concise, direct responses.",
+        memory_ids=[first_id, second_id], reflection_ids=[], confidence=0.9,
+    )
+    insight = core.recent_learning_insights()[0]
+    assert insight["status"] == "provisional"
+    assert insight["supporting_memory_ids"] == sorted([first_id, second_id])
+    assert insight["confidence"] <= 0.75
+    assert core.save_learning_insight(
+        kind="contradiction", summary="Unsupported conflict.",
+        memory_ids=[first_id, "not-a-real-memory"], reflection_ids=[], confidence=0.9,
+    ) is None
+
+
+def test_consolidation_runs_only_after_enough_new_observations(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    assert not core.learning_consolidation_due()
+    for index in range(6):
+        core.remember(
+            category="fact", content=f"Stable fact number {index}.",
+            evidence=f"Fact {index}.", evidence_type="explicit", confidence=0.9,
+            source_conversation_id=f"c{index}", source_message_id=index + 1,
+            source_created_at=f"2026-12-0{index + 1}T10:00:00+00:00",
+        )
+    assert core.learning_consolidation_due()
+    core.finish_learning_consolidation()
+    assert not core.learning_consolidation_due()
