@@ -182,6 +182,8 @@ def test_self_evaluation_is_source_grounded_and_persisted(tmp_path):
     assert len(report["connections"]) == 1
     assert len(report["gaps"]) == 1
     assert core.recent_experiences()[0]["kind"] == "self_evaluation"
+    assert core.latest_self_evaluation()["confidence"] == 0.86
+    assert "latest_self_evaluation" in core.system_context()
     assert engine._self_evaluate(
         model=model,
         core=core,
