@@ -152,9 +152,9 @@ class ResourceManager:
     def decide(
         s: ResourceSnapshot,
         cloud_available: bool = False,
-        normal_interval: float = 3.5,
-        game_interval: float = 6.0,
-        base_cooldown: float = 3.5,
+        normal_interval: float = 4.0,
+        game_interval: float = 8.0,
+        base_cooldown: float | None = None,
     ) -> ResourceDecision:
         # Critical pressure always wins, regardless of provider availability.
         critical = (
@@ -173,6 +173,7 @@ class ResourceManager:
             )
 
         game = s.game_like
+        base_cooldown = normal_interval if base_cooldown is None else max(1.0, base_cooldown)
         # GPU compute utilisation is not the same as VRAM pressure. If compute
         # is busy but memory is available, keep the model resident/offloaded and
         # reduce how often background vision runs instead of sending it to cloud.
@@ -191,8 +192,8 @@ class ResourceManager:
         if game or gpu_busy:
             # Keep local model weights resident in VRAM, but reduce background
             # analysis frequency so games and other GPU workloads retain compute.
-            interval = max(game_interval if game else normal_interval * 2.0, 8.0)
-            cooldown = max(base_cooldown * 2.0, 10.0)
+            interval = max(game_interval if game else normal_interval * 2.0, 1.0)
+            cooldown = max(interval, base_cooldown * 2.0)
             reason = (
                 "Game is active; keeping inference local and reducing background frequency"
                 if game else
