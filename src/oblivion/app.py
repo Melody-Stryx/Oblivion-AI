@@ -633,10 +633,13 @@ class ChatWindow(QMainWindow):
 
     def _observation_failed(self, message: str) -> None:
         self._observation_failures += 1
-        delay = min(180.0, 15.0 * (2 ** min(self._observation_failures - 1, 3)))
+        delay = min(180.0, 5.0 * (2 ** min(self._observation_failures - 1, 5)))
         self._observation_retry_after = time.monotonic() + delay
-        if self._observation_failures == 1:
-            self._set_status(f"Screen learning paused: {message}. Retrying in {int(delay)} seconds.")
+        if self._observation_failures == 1 or self._observation_failures % 4 == 0:
+            self._set_status(
+                f"Screen learning is recovering automatically: {message}. "
+                f"Next retry in {int(delay)} seconds."
+            )
 
     def _observation_thread_finished(self) -> None:
         self.observation_thread = None
