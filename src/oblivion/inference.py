@@ -271,23 +271,11 @@ class LocalModel:
             self.close()
             try:
                 from llama_cpp import Llama
-                chat_handler = None
-                if projector is not None:
-                    from llama_cpp.llama_multimodal import GenericMTMDChatHandler
-                    chat_handler = GenericMTMDChatHandler(
-                        chat_format=None,
-                        mmproj_path=str(projector),
-                        verbose=True,
-                    )
             except ImportError as exc:
-                raise RuntimeError(
-                    "This llama-cpp-python build does not include native multimodal support. "
-                    "Update Oblivion's CUDA inference engine before loading a projector."
-                ) from exc
+                raise RuntimeError("llama-cpp-python is not installed. Install the project dependencies first.") from exc
             self._model = Llama(
                 model_path=str(path),
                 mmproj_path=str(projector) if projector else None,
-                chat_handler=chat_handler,
                 n_ctx=max(2048, min(32768, int(context_size))),
                 n_threads=max(1, min(64, int(threads))),
                 n_batch=512,
