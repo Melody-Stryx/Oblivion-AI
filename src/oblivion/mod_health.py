@@ -263,6 +263,20 @@ class ModHealth:
             score = max((normalized.count(candidate) for candidate in candidates if candidate), default=0)
             if score:
                 scores.append((score, key))
+        # Pytest often reports only the failing test file and assertion, not the
+        # application frame that produced the wrong result. When a test is named
+        # test_<module>.py and exactly one matching source mod exists, use that
+        # conventional pairing as additional attribution evidence.
+        test_modules = set(re.findall(r"(?:^|[/\\\\])test_([a-z0-9_]+)\\.py", normalized))
+        for module in test_modules:
+            expected = f"src/oblivion/{module}.py"
+            matches = [
+                key for key, _path in entries
+                if key.removeprefix(".delete/").replace("\\\\", "/").lower() == expected
+            ]
+            if len(matches) == 1:
+                return matches[0]
+
         if not scores:
             return None
         scores.sort(reverse=True)
