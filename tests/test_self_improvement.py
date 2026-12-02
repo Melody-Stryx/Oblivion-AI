@@ -106,3 +106,112 @@ def test_idle_review_studies_unseen_source_without_new_chat(tmp_path, monkeypatc
     assert result["status"] == "studied"
     assert result["code_study"]["path"] == "src/oblivion/sample.py"
     assert not CodeStudyEngine(tmp_path).has_pending()
+
+
+def test_screen_evidence_changes_schedule_self_evaluation(tmp_path, monkeypatch):
+    from oblivion.mod_health import ModHealth
+
+    monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
+    store = ConversationStore(tmp_path / "chat.db")
+    core = OblivionCore(tmp_path / "chat.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+    engine._save({
+        "last_review_user_count": 0,
+        "last_self_evaluation_attempt_learning_count": 0,
+    })
+    assert not engine.should_run(store, core=core)
+
+    core.add_observation("A reviewed Python project is open.", confidence=0.9)
+    assert engine.should_run(store, core=core)
+
+
+def test_self_evaluation_is_source_grounded_and_persisted(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+
+    class Architecture:
+        def context(self):
+            return "Architecture map."
+
+    class Study:
+        def _load(self):
+            return {"modules": {"src/oblivion/core.py": {"status": "studied"}}}
+
+        def context(self, limit=24):
+            return "Source-hash-bound code notes."
+
+    class Model:
+        calls = 0
+
+        def complete(self, messages, **kwargs):
+            self.calls += 1
+            return (
+                '{"overall_assessment":"The main evidence loop is connected.",'
+                '"confidence":0.86,'
+                '"connections":[{"name":"Screen context retrieval","status":"connected",'
+                '"source_path":"src/oblivion/core.py","symbol":"screen_observation_context",'
+                '"evidence":"Retrieve relevant accepted screen observations",'
+                '"missing_link":""}],'
+                '"gaps":[{"title":"Test runtime retrieval end to end",'
+                '"impact":"A connected method does not prove runtime quality.",'
+                '"priority":"medium","source_path":"src/oblivion/core.py",'
+                '"symbol":"screen_observation_context",'
+                '"evidence":"Retrieve relevant accepted screen observations",'
+                '"proposed_action":"Add an integration test.", "confidence":0.82}]}'
+            )
+
+    model = Model()
+    report = engine._self_evaluate(
+        model=model,
+        core=core,
+        architecture=Architecture(),
+        study_engine=Study(),
+        files=[{
+            "path": "src/oblivion/core.py",
+            "summary": "Retrieves relevant accepted screen observations.",
+            "symbols": ["screen_observation_context"],
+        }],
+        code_study={"status": "up_to_date"},
+    )
+    assert report["confidence"] == 0.86
+    assert len(report["connections"]) == 1
+    assert len(report["gaps"]) == 1
+    assert core.recent_experiences()[0]["kind"] == "self_evaluation"
+    assert engine._self_evaluate(
+        model=model,
+        core=core,
+        architecture=Architecture(),
+        study_engine=Study(),
+        files=[{
+            "path": "src/oblivion/core.py",
+            "summary": "Retrieves relevant accepted screen observations.",
+            "symbols": ["screen_observation_context"],
+        }],
+        code_study={"status": "up_to_date"},
+    ) is None
+    assert model.calls == 1
+
+
+def test_self_review_can_validate_exact_experience_evidence(tmp_path):
+    engine = SelfImprovementEngine(project_root=tmp_path, state_path=tmp_path / "review.json")
+    experience = {
+        "id": "experience-1",
+        "summary": "Learning failure recorded.",
+        "details": "semantic indexing failed with RuntimeError",
+    }
+    candidate = {
+        "decision": "improve",
+        "confidence": 0.8,
+        "finding": "Semantic indexing errors are recorded but not retried.",
+        "request": "Add a bounded retry.",
+        "verification": "Add a regression test.",
+        "evidence": [{
+            "source": "experience:experience-1",
+            "observation": "semantic indexing failed with RuntimeError",
+        }],
+    }
+    assert engine._validate(candidate, [], [], [], experiences=[experience])["status"] == "candidate"
