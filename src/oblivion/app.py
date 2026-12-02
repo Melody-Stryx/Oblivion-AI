@@ -216,6 +216,29 @@ class GenerationWorker(QObject):
             self.finished.emit()
 
 
+class ModelLoadWorker(QObject):
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, model: LocalModel, path: str, context_size: int, threads: int):
+        super().__init__()
+        self.model = model
+        self.path = path
+        self.context_size = context_size
+        self.threads = threads
+
+    def run(self) -> None:
+        try:
+            self.model.load(
+                self.path,
+                context_size=self.context_size,
+                threads=self.threads,
+            )
+            self.completed.emit(self.path)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+
+
 class MemoryWorker(QObject):
     finished = Signal()
     status = Signal(str)
@@ -446,6 +469,8 @@ class ChatWindow(QMainWindow):
         self.memory = ConversationMemory(self.store)
         self.model = LocalModel()
         self.model_manager = ModelManager()
+        self.model_load_thread: QThread | None = None
+        self.model_load_worker: ModelLoadWorker | None = None
         self.cancel_event: Event | None = None
         self.thread: QThread | None = None
         self.worker: GenerationWorker | None = None
@@ -1120,49 +1145,92 @@ class ChatWindow(QMainWindow):
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.transcript.setTextCursor(cursor)
         self.transcript.ensureCursorVisible()
+    def _model_workers_active(self) -> bool:
+        return any(
+            worker is not None and worker.isRunning()
+            for worker in (
+                self.thread, self.benchmark_thread, self.learning_thread,
+                self.self_improvement_thread, self.observation_thread,
+                self.semantic_warmup_thread,
+            )
+        )
+
+    def _load_model_async(self, path: str) -> None:
+        if self.model_load_thread is not None:
+            return
+        if self._model_workers_active():
+            QMessageBox.information(
+                self, "Background task active",
+                "Wait for Oblivion's current background task to finish before switching models.",
+            )
+            return
+        model_path = Path(path).expanduser()
+        if not model_path.is_file() or model_path.suffix.lower() != ".gguf":
+            QMessageBox.warning(self, "Model not found", f"Choose an existing GGUF model file:\n{model_path}")
+            return
+
+        self.model_load_thread = QThread(self)
+        self.model_load_worker = ModelLoadWorker(
+            self.model, str(model_path), self.settings.context_size, self.settings.threads,
+        )
+        self.model_load_worker.moveToThread(self.model_load_thread)
+        self.model_load_thread.started.connect(self.model_load_worker.run)
+        self.model_load_worker.completed.connect(self._model_load_completed)
+        self.model_load_worker.failed.connect(self._model_load_failed)
+        self.model_load_worker.completed.connect(self.model_load_thread.quit)
+        self.model_load_worker.failed.connect(self.model_load_thread.quit)
+        self.model_load_worker.completed.connect(self.model_load_worker.deleteLater)
+        self.model_load_worker.failed.connect(self.model_load_worker.deleteLater)
+        self.model_load_thread.finished.connect(self.model_load_thread.deleteLater)
+        self.model_load_thread.finished.connect(self._model_load_thread_finished)
+        self._set_status(f"Loading local model: {model_path.name}. The interface remains responsive.")
+        self.model_load_thread.start()
+
+    def _model_load_completed(self, path: str) -> None:
+        self.settings.model_path = path
+        self.settings.save()
+        self._set_status(f"Loaded: {Path(path).name}")
+
+    def _model_load_failed(self, error: str) -> None:
+        QMessageBox.critical(self, "Model loading failed", error)
+        self._set_status("Model not loaded")
+
+    def _model_load_thread_finished(self) -> None:
+        self.model_load_thread = None
+        self.model_load_worker = None
+        if self.model.loaded:
+            self._start_next_memory_job()
+            self._maybe_start_self_improvement()
+            if self.composer.toPlainText().strip():
+                QTimer.singleShot(0, self._send)
+
     def _manage_models(self) -> None:
-        if self.thread is not None:
-            QMessageBox.information(self, "Generation active", "Stop the current response before switching models.")
+        if self.model_load_thread is not None or self._model_workers_active():
+            QMessageBox.information(
+                self, "Background task active",
+                "Wait for current inference or background work to finish before switching models.",
+            )
             return
         dialog = ModelLibraryDialog(self.model_manager, self.settings.model_path, self)
         if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.selected_model:
             return
-        path = dialog.selected_model
-        try:
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            self.model.load(path, context_size=self.settings.context_size, threads=self.settings.threads)
-            self.settings.model_path = path
-            self.settings.save()
-            self._set_status(f"Loaded: {Path(path).name}")
-            self._start_next_memory_job()
-            self._maybe_start_self_improvement()
-        except Exception as exc:
-            QMessageBox.critical(self, "Model loading failed", str(exc))
-            self._set_status("Model not loaded")
-        finally:
-            QApplication.restoreOverrideCursor()
+        self._load_model_async(dialog.selected_model)
 
     def _choose_model(self) -> None:
+        if self.model_load_thread is not None:
+            return
         models_dir = Path(__file__).resolve().parents[2] / "models"
         models_dir.mkdir(parents=True, exist_ok=True)
-        path, _ = QFileDialog.getOpenFileName(self, "Choose GGUF model", str(models_dir), "GGUF models (*.gguf)")
-        if not path:
-            return
-        self.settings.model_path = path
-        self.settings.save()
-        try:
-            self.model.load(path, context_size=self.settings.context_size, threads=self.settings.threads)
-            self._set_status(f"Loaded: {path.split('/')[-1].split(chr(92))[-1]}")
-            self._start_next_memory_job()
-            self._maybe_start_self_improvement()
-        except Exception as exc:
-            QMessageBox.critical(self, "Model loading failed", str(exc))
-            self._set_status("Model not loaded")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose GGUF model", str(models_dir), "GGUF models (*.gguf)"
+        )
+        if path:
+            self._load_model_async(path)
 
     def _send(self) -> None:
         prompt = self.composer.toPlainText().strip()
         if (
-            not prompt or self.thread is not None
+            not prompt or self.thread is not None or self.model_load_thread is not None
             or not self.conversation_id or self._pending_chat_prompt is not None
         ):
             return
@@ -1199,15 +1267,8 @@ class ChatWindow(QMainWindow):
                         QMessageBox.warning(self, "Model not found", f"The configured model does not exist:\n{model_path}")
                         self._choose_model()
                     if self.settings.model_path and Path(self.settings.model_path).is_file():
-                        try:
-                            self.model.load(
-                                self.settings.model_path,
-                                context_size=self.settings.context_size,
-                                threads=self.settings.threads,
-                            )
-                        except Exception as exc:
-                            QMessageBox.critical(self, "Model loading failed", str(exc))
-                            return
+                        self._load_model_async(self.settings.model_path)
+                        return
                 if not self.model.loaded:
                     return
             source_message_id = self.store.add_message(self.conversation_id, "user", prompt)
@@ -1867,6 +1928,7 @@ class ChatWindow(QMainWindow):
         self.model.prioritize_foreground()
 
         workers = (
+            ("model loading", self.model_load_thread, 120000),
             ("chat generation", self.thread, 30000),
             ("vision benchmark", self.benchmark_thread, 65000),
             ("self-improvement", self.self_improvement_thread, 20000),
