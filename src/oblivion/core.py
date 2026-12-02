@@ -1287,7 +1287,7 @@ class OblivionCore:
                 if not math.isfinite(confidence) or confidence < threshold:
                     continue
                 row = db.execute(
-                    "SELECT content,status FROM core_memories WHERE id=?", (target,)
+                    "SELECT content,status,category,evidence,confidence FROM core_memories WHERE id=?", (target,)
                 ).fetchone()
                 if not row or row[1] != "active":
                     continue
@@ -1327,6 +1327,83 @@ class OblivionCore:
                         (now, target),
                     )
                     flagged += 1
+                    continue
+                if action == "merge":
+                    merge_ids = sorted(valid_memories)
+                    if target not in merge_ids or len(merge_ids) < 2:
+                        continue
+                    placeholders = ",".join("?" for _ in merge_ids)
+                    merge_rows = db.execute(
+                        f"SELECT id,category,content,evidence,evidence_type,confidence "
+                        f"FROM core_memories WHERE status='active' AND id IN ({placeholders})",
+                        tuple(merge_ids),
+                    ).fetchall()
+                    if len(merge_rows) != len(merge_ids):
+                        continue
+                    if any(str(item[1]) != str(row[2]) for item in merge_rows):
+                        continue
+                    content = " ".join(str(item.get("new_content", "")).split())[:600]
+                    rationale = " ".join(str(item.get("rationale", "")).split())[:700]
+                    if not content or not rationale or content.casefold() == str(row[0]).casefold():
+                        continue
+                    db.execute(
+                        """INSERT INTO core_memory_revisions(
+                            memory_id,previous_content,revised_content,rationale,confidence,
+                            supporting_memory_ids,supporting_reflection_ids,created_at
+                        ) VALUES(?,?,?,?,?,?,?,?)""",
+                        (target, row[0], content, rationale, confidence,
+                         json.dumps(merge_ids), json.dumps(sorted(valid_reflections)), now),
+                    )
+                    source_ids = [value for value in merge_ids if value != target]
+                    source_placeholders = ",".join("?" for _ in source_ids)
+                    db.execute(
+                        f"UPDATE core_memory_observations SET memory_id=? "
+                        f"WHERE memory_id IN ({source_placeholders})",
+                        (target, *source_ids),
+                    )
+                    db.execute(
+                        f"UPDATE core_memories SET status='superseded',updated_at=? "
+                        f"WHERE id IN ({source_placeholders})",
+                        (now, *source_ids),
+                    )
+                    evidence_parts = list(dict.fromkeys(
+                        str(item[3]).strip() for item in merge_rows if str(item[3]).strip()
+                    ))
+                    evidence = " | ".join(evidence_parts)[:600] or str(row[3])
+                    evidence_type = (
+                        "explicit" if any(item[4] == "explicit" for item in merge_rows)
+                        else "inferred"
+                    )
+                    merged_confidence = max(float(item[5]) for item in merge_rows)
+                    counts = db.execute(
+                        "SELECT COUNT(*),COUNT(DISTINCT source_conversation_id),"
+                        "MIN(observed_at),MAX(observed_at) "
+                        "FROM core_memory_observations WHERE memory_id=?",
+                        (target,),
+                    ).fetchone()
+                    db.execute(
+                        """UPDATE core_memories SET content=?,evidence=?,evidence_type=?,
+                        confidence=MAX(confidence,?),occurrence_count=?,conversation_count=?,
+                        first_observed_at=?,last_observed_at=?,updated_at=? WHERE id=?""",
+                        (content, evidence, evidence_type, merged_confidence,
+                         int(counts[0]), int(counts[1]), counts[2], counts[3], now, target),
+                    )
+                    insight_rows = db.execute(
+                        "SELECT id,supporting_memory_ids FROM core_learning_insights"
+                    ).fetchall()
+                    for insight_id, raw_ids in insight_rows:
+                        try:
+                            ids = json.loads(raw_ids)
+                        except (TypeError, ValueError):
+                            continue
+                        if not isinstance(ids, list) or not any(value in source_ids for value in ids):
+                            continue
+                        remapped = list(dict.fromkeys(target if value in source_ids else value for value in ids))
+                        db.execute(
+                            "UPDATE core_learning_insights SET supporting_memory_ids=?,updated_at=? WHERE id=?",
+                            (json.dumps(remapped), now, insight_id),
+                        )
+                    revised += 1
                     continue
                 if action != "revise":
                     continue
