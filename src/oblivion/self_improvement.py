@@ -322,9 +322,10 @@ class SelfImprovementEngine:
         for item in core.recent_experiences(limit=100):
             if item.get("kind") in {"learning_failure", "self_evaluation_failure", "self_improvement_failed"}:
                 continue
-            source_id = f"experience:{item.get('id', '')}"
-            if source_id.endswith(":"):
-                continue
+            source_id = (
+                f"experience:{item.get('kind', 'experience')}:"
+                f"{item.get('created_at', '')}"
+            )
             sources[source_id] = {
                 "content": str(item.get("summary", "")),
                 "evidence": str(item.get("details", "")),
@@ -518,6 +519,18 @@ class SelfImprovementEngine:
                 details=self_evaluation["error"],
                 source="autonomous_self_evaluation", confidence=1.0,
             )
+        try:
+            opinion_updates = self._develop_opinions(model=model, core=core)
+        except InferenceInterruptedError:
+            raise
+        except Exception as exc:
+            opinion_updates = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"[:1000]}
+            core.record_experience(
+                kind="learning_failure",
+                summary="Independent opinion reflection failed.",
+                details=opinion_updates["error"],
+                source="autonomous_opinion_reflection", confidence=1.0,
+            )
         feedback = core.recent_reflections(limit=8)
         experiences = core.recent_experiences(limit=40)
         try:
@@ -546,6 +559,7 @@ class SelfImprovementEngine:
             "explicit_feedback": feedback, "experiences": experiences,
             "self_evaluation": self_evaluation,
             "knowledge_reconciliation_updates": consolidation_updates,
+            "opinion_updates": opinion_updates,
             "failed_mods": failures, "recent_changes": history,
         }
         prompt = (
@@ -578,6 +592,7 @@ class SelfImprovementEngine:
                 candidate["code_study"] = code_study
                 candidate["self_evaluation"] = self_evaluation
                 candidate["knowledge_reconciliation_updates"] = consolidation_updates
+                candidate["opinion_updates"] = opinion_updates
                 return candidate
             task = (
                 "AUTONOMOUS SELF-IMPROVEMENT. Implement this evidence-backed task with "
