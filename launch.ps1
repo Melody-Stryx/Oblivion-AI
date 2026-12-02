@@ -1,6 +1,21 @@
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
 
+# Keep a persistent diagnostic log and make unhandled startup errors visible.
+$LauncherLogDirectory = Join-Path $env:LOCALAPPDATA "Oblivion\logs"
+New-Item -ItemType Directory -Force -Path $LauncherLogDirectory | Out-Null
+$LauncherLogPath = Join-Path $LauncherLogDirectory "launcher.log"
+try { Start-Transcript -LiteralPath $LauncherLogPath -Append | Out-Null } catch {}
+
+trap {
+    Write-Host ""
+    Write-Host ("LAUNCHER ERROR: " + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ("Diagnostic log: " + $LauncherLogPath) -ForegroundColor Yellow
+    try { Stop-Transcript | Out-Null } catch {}
+    Read-Host "Press Enter to close"
+    exit 1
+}
+
 function Stop-WithMessage([string]$Message) {
     Write-Host ""
     Write-Host $Message -ForegroundColor Red
@@ -201,6 +216,18 @@ function Apply-OblivionMods {
     if (Test-Path -LiteralPath $LegacyOverrideRoot) {
         foreach ($LegacyFile in Get-ChildItem -LiteralPath $LegacyOverrideRoot -File -Recurse -Force) {
             $RelativePath = $LegacyFile.FullName.Substring($LegacyOverrideRoot.Length).TrimStart([char[]]"\\/")
+            if ($RelativePath.Replace("\\", "/") -ieq "README.md") {
+                $QuarantinePath = Join-Path $PSScriptRoot ".oblivion-quarantined-mods\README.md"
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $QuarantinePath) | Out-Null
+                if (-not (Test-Path -LiteralPath $QuarantinePath)) {
+                    Move-Item -LiteralPath $LegacyFile.FullName -Destination $QuarantinePath -Force
+                }
+                else {
+                    Remove-Item -LiteralPath $LegacyFile.FullName -Force
+                }
+                Write-Host "Quarantined README.md from the legacy override system; project documentation is not a mod." -ForegroundColor Yellow
+                continue
+            }
             $ModPath = Join-Path $ModRoot $RelativePath
             $ModDirectory = Split-Path -Parent $ModPath
             New-Item -ItemType Directory -Force -Path $ModDirectory | Out-Null
@@ -227,6 +254,21 @@ function Apply-OblivionMods {
         catch {
             Write-Host "Could not read disabled mod settings. All mods will remain enabled." -ForegroundColor Yellow
         }
+    }
+
+    # README.md is repository documentation, never an application mod. Move any
+    # copy created by older updater versions out of the active mod overlay.
+    $LegacyReadmeMod = Join-Path $ModRoot "README.md"
+    if (Test-Path -LiteralPath $LegacyReadmeMod -PathType Leaf) {
+        $QuarantinePath = Join-Path $PSScriptRoot ".oblivion-quarantined-mods\README.md"
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $QuarantinePath) | Out-Null
+        if (-not (Test-Path -LiteralPath $QuarantinePath)) {
+            Move-Item -LiteralPath $LegacyReadmeMod -Destination $QuarantinePath -Force
+        }
+        else {
+            Remove-Item -LiteralPath $LegacyReadmeMod -Force
+        }
+        Write-Host "Removed README.md from the active mod list; it is project documentation, not a mod." -ForegroundColor Yellow
     }
 
     $Applied = 0
@@ -557,6 +599,9 @@ $AppExitCode = $LASTEXITCODE
 if ($AppExitCode -ne 0) {
     Write-Host ""
     Write-Host "Oblivion closed with exit code $AppExitCode." -ForegroundColor Yellow
-    Read-Host "Press Enter to close"
 }
+Write-Host ""
+Write-Host ("Launcher log: " + $LauncherLogPath) -ForegroundColor Cyan
+try { Stop-Transcript | Out-Null } catch {}
+Read-Host "Oblivion has closed. Press Enter to close this window"
 exit $AppExitCode
