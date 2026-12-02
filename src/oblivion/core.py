@@ -749,6 +749,7 @@ class OblivionCore:
         return {
             "memories": self.active_memories(memory_limit),
             "reflections": self.recent_reflections(reflection_limit),
+            "insights": self.recent_learning_insights(limit=20),
         }
 
     def save_learning_insight(
