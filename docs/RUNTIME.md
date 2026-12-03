@@ -1,0 +1,55 @@
+# Oblivion runtime supervisor
+
+## Purpose
+
+The runtime supervisor is the persistent process foundation for Oblivion. It is separate from the PySide6 desktop application so Oblivion's runtime can remain alive when the chat window closes. The desktop application is an interface to the runtime, not its lifecycle owner.
+
+The supervisor is being introduced incrementally. This first implementation establishes process ownership, lifecycle control, durable health status, and a heartbeat. It deliberately does not load a second language model or duplicate the desktop application's existing background workers.
+
+## Current implementation
+
+- The normal Windows launcher starts the supervisor before opening the desktop application.
+- The supervisor runs in a detached process and continues after the desktop application exits.
+- An operating-system file lock prevents two supervisor instances from running at once.
+- Runtime state is written atomically to `%LOCALAPPDATA%\Oblivion\runtime_status.json`.
+- The status record includes process ID, instance ID, start time, last heartbeat, current lifecycle state, and any fatal error.
+- A stop request is scoped to the current instance, so an old request cannot stop a later runtime.
+- Supervisor output is written to `%LOCALAPPDATA%\Oblivion\logs\runtime.log`.
+- The process can be started, inspected, and stopped without opening the chat interface.
+
+Commands from the project environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m oblivion.runtime start
+.\.venv\Scripts\python.exe -m oblivion.runtime status
+.\.venv\Scripts\python.exe -m oblivion.runtime stop
+```
+
+The equivalent installed command is `oblivion-runtime`.
+
+## Current boundaries
+
+This is the lifecycle foundation, not yet the complete autonomous runtime.
+
+- The supervisor currently maintains its own lifecycle and health heartbeat.
+- It does not yet own model inference, task scheduling, perception, research, memory learning, or self-improvement.
+- The desktop application still runs its existing timers and background workers.
+- The supervisor intentionally does not load another copy of the GGUF model. Running a second model process before inference ownership and resource coordination are designed would waste memory and could interfere with foreground chat.
+- Closing the desktop window leaves the supervisor running. Closing Windows or terminating the supervisor process ends it; operating-system startup recovery and service installation are not part of this first increment.
+
+Do not describe the current heartbeat as continuous environmental awareness or autonomous task execution. Those capabilities require the later runtime workstreams.
+
+## Development sequence
+
+1. Establish and validate the independent supervisor lifecycle on the target Windows installation.
+2. Move lightweight system and application monitoring under the supervisor.
+3. Build a live operational self-model and durable event stream.
+4. Introduce a shared inference/work coordinator so chat, perception, research, memory, and autonomous work cannot start competing model instances.
+5. Transfer autonomous scheduling and execution from GUI timers into the persistent runtime.
+6. Add restart recovery, richer diagnostics, and progressively broader autonomous capabilities.
+
+The transfer should be incremental. Existing desktop capabilities must remain available while their runtime ownership changes. Do not remove the current GUI workers until equivalent runtime-managed paths are implemented and verified.
+
+## Acceptance
+
+The first runtime milestone is complete only after target-Windows validation confirms that the launcher starts exactly one supervisor, the supervisor remains alive after the chat window closes, status and heartbeat remain accurate, stop requests shut it down cleanly, and a subsequent launch can start it again. Automated unit tests are necessary but do not replace this machine-level acceptance test.
