@@ -13,6 +13,9 @@ The supervisor is being introduced incrementally. This first implementation esta
 - An operating-system file lock prevents two supervisor instances from running at once.
 - Runtime state is written atomically to `%LOCALAPPDATA%\Oblivion\runtime_status.json`.
 - The status record includes process ID, instance ID, start time, last heartbeat, current lifecycle state, and any fatal error.
+- Every heartbeat publishes a bounded system snapshot: total CPU load, RAM and swap pressure, top resource-consuming processes, detected Oblivion desktop process, and NVIDIA GPU utilisation and VRAM when NVML exposes them.
+- Unavailable hardware metrics are reported as unavailable or as monitor errors; a missing NVIDIA driver or unsupported NVML query does not stop the supervisor.
+- Process command lines are inspected only in memory to identify the desktop process; they are not written to the status file. The published process list contains process names, PIDs, CPU percentages, and resident memory only.
 - A stop request is scoped to the current instance, so an old request cannot stop a later runtime.
 - Supervisor output is written to `%LOCALAPPDATA%\Oblivion\logs\runtime.log`.
 - The process can be started, inspected, and stopped without opening the chat interface.
@@ -35,7 +38,8 @@ The runtime lifecycle test suite exercises heartbeat publication, graceful stop,
 
 This is the lifecycle foundation, not yet the complete autonomous runtime.
 
-- The supervisor currently maintains its own lifecycle and health heartbeat.
+- The supervisor maintains its lifecycle and health heartbeat and publishes lightweight system/process/GPU telemetry at the heartbeat interval.
+- Monitoring is periodic polling, not yet a complete event stream. It does not yet track every application event, loaded model internals, connected services, or the desktop application's active task queue.
 - It does not yet own model inference, task scheduling, perception, research, memory learning, or self-improvement.
 - The desktop application still runs its existing timers and background workers.
 - The supervisor intentionally does not load another copy of the GGUF model. Running a second model process before inference ownership and resource coordination are designed would waste memory and could interfere with foreground chat.
@@ -46,8 +50,8 @@ Do not describe the current heartbeat as continuous environmental awareness or a
 ## Development sequence
 
 1. Establish and validate the independent supervisor lifecycle on the target Windows installation.
-2. Move lightweight system and application monitoring under the supervisor.
-3. Build a live operational self-model and durable event stream.
+2. Expand lightweight system and application monitoring into a durable event stream.
+3. Build a live operational self-model from telemetry, model/provider state, capabilities, services, and active task state.
 4. Introduce a shared inference/work coordinator so chat, perception, research, memory, and autonomous work cannot start competing model instances.
 5. Transfer autonomous scheduling and execution from GUI timers into the persistent runtime.
 6. Add restart recovery, richer diagnostics, and progressively broader autonomous capabilities.
