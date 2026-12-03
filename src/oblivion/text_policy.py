@@ -137,7 +137,7 @@ class OutputSanitizer:
                 heading_line = re.sub(r"^\s*\d+[.)]\s*", "", heading_line)
                 heading_line = heading_line.lstrip("#*_ ").rstrip("*_ :").casefold()
                 internal_heading = any(
-                    heading_line.startswith(heading)
+                    heading_line.startswith(heading.rstrip(":"))
                     for heading in self._INTERNAL_REASONING_HEADINGS
                 ) or heading_line in {
                     "analyze the request", "analyse the request",
