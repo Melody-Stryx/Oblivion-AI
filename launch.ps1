@@ -616,6 +616,12 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "The mod health check could not complete. Continuing with the current installation." -ForegroundColor Yellow
 }
 
+Write-Host "Starting Oblivion runtime supervisor..."
+& $VenvPython -m oblivion.runtime start
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "The independent runtime supervisor could not start. See the runtime log; the chat application will still launch." -ForegroundColor Yellow
+}
+
 Write-Host "Starting Oblivion..."
 & $VenvPython -m oblivion
 $AppExitCode = $LASTEXITCODE
