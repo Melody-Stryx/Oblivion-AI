@@ -213,6 +213,26 @@ def test_tool_loop_stops_after_repeated_invalid_actions(tmp_path):
         )
     assert len(model.calls) == 2
 
+def test_invalid_model_output_is_not_replayed_as_chat_content(tmp_path):
+    raw = '<|channel|>analysis\nI should inspect first. <|channel|>final not json'
+    model = FakeModel([
+        raw,
+        json.dumps({"action": "finish", "answer": "The project was inspected."}),
+    ])
+
+    answer = ExecutionEnvironment(tmp_path).run_tool_loop(
+        [{"role": "user", "content": "Inspect the project."}], model,
+    )
+
+    assert answer == "The project was inspected."
+    assert len(model.calls) == 2
+    second_call_content = "\n".join(
+        item["content"] for item in model.calls[1]
+        if isinstance(item.get("content"), str)
+    )
+    assert "<|channel|>" not in second_call_content
+    assert raw not in second_call_content
+
 
 def test_tool_loop_requires_constrained_json_for_every_decision(tmp_path):
     model = FakeModel([
