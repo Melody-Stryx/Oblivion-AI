@@ -286,6 +286,32 @@ def test_fast_path_uses_smaller_context_budget():
 
 
 
+def test_live_source_evidence_precedes_optional_system_context():
+    class FakeModel:
+        def tokenize(self, content, add_bos=False):
+            return content.decode("utf-8").split()
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+    messages = [
+        {"role": "system", "content": "CORE INSTRUCTIONS " * 80},
+        {"role": "system", "content": "OPTIONAL MEMORY CONTEXT " * 500},
+        {"role": "system", "content": "CURRENT SOURCE INSPECTION\nclass Runtime: pass " * 180},
+        {"role": "user", "content": "Inspect the current architecture."},
+    ]
+
+    fitted = runtime._fit_messages_to_context(
+        messages, 1024, context_limit_override=4096,
+    )
+    system_text = "\n".join(
+        item["content"] for item in fitted if item["role"] == "system"
+    )
+
+    assert "CORE INSTRUCTIONS" in system_text
+    assert "CURRENT SOURCE INSPECTION" in system_text
+    assert "OPTIONAL MEMORY CONTEXT" not in system_text
+
+
 def test_token_count_cache_is_bounded_by_bytes_and_entry_count():
     class FakeModel:
         def tokenize(self, content, add_bos=False):
