@@ -94,6 +94,10 @@ class ForegroundProbe:
 
 class ResourceManager:
     def __init__(self) -> None:
+        # psutil's first non-blocking CPU sample is always a meaningless 0.0.
+        # Prime its sampler here so the first real snapshot reflects load since
+        # ResourceManager construction instead of falsely treating startup as idle.
+        psutil.cpu_percent(interval=None)
         self.gpu = GpuProbe()
         self.foreground = ForegroundProbe()
         self._process_snapshot = self._read_processes()
