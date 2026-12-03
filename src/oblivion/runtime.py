@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import psutil
+
 from oblivion.config import data_directory
 from oblivion.runtime_monitor import RuntimeMonitor
 
@@ -223,9 +225,8 @@ def _pid_is_alive(pid: object) -> bool:
         value = int(pid)
         if value <= 0:
             return False
-        os.kill(value, 0)
-        return True
-    except (OSError, TypeError, ValueError, OverflowError):
+        return psutil.pid_exists(value)
+    except (OSError, TypeError, ValueError, OverflowError, psutil.Error):
         return False
 
 
