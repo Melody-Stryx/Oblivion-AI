@@ -184,12 +184,12 @@ def test_source_inspection_selects_complete_definitions_beyond_large_file_prefix
     package.mkdir(parents=True)
     source = package / "inference.py"
     source.write_text(
-        "# Large unrelated preamble\\n" * 1800
-        + "class InferenceEngine:\\n"
-        + "    def optimize_generation(self):\\n"
-        + "        first_step = self.measure_latency()\\n"
-        + "        second_step = self.reduce_redundant_work(first_step)\\n"
-        + "        return second_step\\n",
+        "# Large unrelated preamble\n" * 1800
+        + "class InferenceEngine:\n"
+        + "    def optimize_generation(self):\n"
+        + "        first_step = self.measure_latency()\n"
+        + "        second_step = self.reduce_redundant_work(first_step)\n"
+        + "        return second_step\n",
         encoding="utf-8",
     )
     engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
@@ -212,10 +212,10 @@ def test_source_inspection_reports_definitions_omitted_by_context_budget(tmp_pat
     package.mkdir(parents=True)
     source = package / "service.py"
     source.write_text(
-        "def first_operation():\\n"
-        + "    return 'first'\\n\\n"
-        + "def second_operation():\\n"
-        + "    return 'second'\\n",
+        "def first_operation():\n" + "    value = 1\n" * 600
+        + "    return value\n\n"
+        + "def second_operation():\n"
+        + "    return 'second'\n",
         encoding="utf-8",
     )
     engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
@@ -226,8 +226,8 @@ def test_source_inspection_reports_definitions_omitted_by_context_budget(tmp_pat
         max_chars=4000,
     )
 
-    assert "first_operation" in inspected
     assert "second_operation" in inspected
+    assert "[Not included due to context budget: first_operation" in inspected
 
 
 def test_source_inspection_router_recognises_optimization_noun():
