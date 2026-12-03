@@ -10,6 +10,8 @@ This is a cross-cutting architectural foundation, not a change to Oblivion's int
 - [ ] Build an event-driven autonomous loop: observe, update context, identify worthwhile goals or tasks, prioritise, plan, act, verify outcomes, and retain relevant experience.
 - [ ] Persist goals, plans, task state, decisions, and execution results so work can resume safely after interruption or restart.
 - [ ] Coordinate foreground conversation, perception, research, memory, learning, and self-improvement through a shared resource-aware scheduler.
+  - [x] Add conservative desktop inference defaults: cap CPU threads at 8, reduce prompt batch size to 128, avoid recommending GPT-OSS-20B on 16 GB GPUs, and preserve the configured model at startup.
+  - [ ] Enforce a live inference-time GPU/VRAM budget and adapt generation/offload to competing desktop workloads.
 - [ ] Support autonomous initiation of useful research, investigation, maintenance, and development without requiring a user prompt for each activity.
 - [ ] Let the runtime adapt its reasoning depth and workload to task importance, uncertainty, deadlines, and available resources. Continuous operation must not require continuous large-model inference.
 - [ ] Provide observable status, diagnostics, and an auditable history of autonomous decisions and actions.
