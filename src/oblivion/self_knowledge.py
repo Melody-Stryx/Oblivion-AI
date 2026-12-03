@@ -658,17 +658,15 @@ class CodeStudyEngine:
         records = self._load().get("modules", {})
         if not isinstance(records, dict):
             return ""
+        current_hashes = {
+            item["relative"]: item["digest"]
+            for item in self._source_snapshot()
+        }
         lines = []
         for path, item in sorted(records.items()):
             if not isinstance(item, dict) or item.get("status") not in {"studying", "studied"}:
                 continue
-            current_path = self.project_root / path
-            try:
-                current_source = current_path.read_text(encoding="utf-8")
-                current_hash = hashlib.sha256(current_source.encode("utf-8")).hexdigest()
-            except OSError:
-                continue
-            if current_hash != item.get("source_sha256"):
+            if current_hashes.get(path) != item.get("source_sha256"):
                 continue
             lines.append(
                 f"- {path} [source sha256 {str(item.get('source_sha256', ''))[:12]}]: "
