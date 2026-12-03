@@ -4,7 +4,7 @@
 
 This is a cross-cutting architectural foundation, not a change to Oblivion's intended identity or final capabilities. It should be developed alongside the existing stages and expanded as perception, reasoning, memory, tools, and self-improvement mature. The desktop chat application is one interface to Oblivion, not the process that defines or contains her.
 
-- [ ] Establish a persistent runtime supervisor that can operate independently of the desktop chat interface.
+- [ ] Establish a persistent runtime supervisor that can operate independently of the desktop chat interface (initial process-lifecycle foundation implemented; target-Windows acceptance pending).
 - [ ] Implement continuous, lightweight monitoring of relevant system and application events, resource availability, active workloads, errors, and runtime health.
 - [ ] Maintain a live operational self-model covering available capabilities, loaded models, connected services, current tasks, resource state, and known limitations.
 - [ ] Build an event-driven autonomous loop: observe, update context, identify worthwhile goals or tasks, prioritise, plan, act, verify outcomes, and retain relevant experience.
