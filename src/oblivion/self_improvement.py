@@ -524,6 +524,13 @@ class SelfImprovementEngine:
                 "evidence": str(item.get("details", "")),
                 "kind": item.get("kind", "experience"),
             }
+        for item in material.get("inner_reflections", []):
+            source_id = f"inner_reflection:{item.get('id')}"
+            sources[source_id] = {
+                "content": str(item.get("summary", "")),
+                "evidence": str(item.get("details", "")),
+                "kind": "inner_reflection",
+            }
         for item in material.get("insights", []):
             source_id = f"insight:{item.get('id')}"
             sources[source_id] = {
