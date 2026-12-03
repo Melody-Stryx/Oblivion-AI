@@ -377,6 +377,7 @@ class LocalModel:
         self._background_cancel = Event()
         self._token_count_cache: OrderedDict[str, int] = OrderedDict()
         self._token_count_cache_bytes = 0
+        self.last_completion_diagnostics: dict[str, Any] = {}
 
     def prioritize_foreground(self) -> None:
         self._background_cancel.set()
@@ -618,46 +619,63 @@ class LocalModel:
                 # syntactically valid JSON. This prevents alternate keys and
                 # malformed action envelopes from reaching the dispatcher.
                 completion_options["response_format"] = {
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": "oblivion_execution_action",
-                        "strict": True,
-                        "schema": {
-                            "type": "object",
-                            "properties": {
-                                "action": {
-                                    "type": "string",
-                                    "enum": [
-                                        "inspect_project", "inspect_runtime",
-                                        "list_project_files", "read_project_file",
-                                        "search_project", "run_project_tests",
-                                        "run_project_command", "apply_project_change",
-                                        "finish",
-                                    ],
-                                },
-                                "arguments": {
-                                    "type": "object",
-                                    "additionalProperties": True,
-                                },
-                                "answer": {"type": "string"},
+                    # llama-cpp-python expects its native response_format shape:
+                    # type=json_object with the JSON Schema under the "schema" key.
+                    # The OpenAI-style type=json_schema/json_schema envelope is not
+                    # interpreted by its chat formatter and does not activate grammar generation.
+                    "type": "json_object",
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "action": {
+                                "type": "string",
+                                "enum": [
+                                    "inspect_project", "inspect_runtime",
+                                    "list_project_files", "read_project_file",
+                                    "search_project", "run_project_tests",
+                                    "run_project_command", "apply_project_change",
+                                    "finish",
+                                ],
                             },
-                            "required": ["action"],
-                            "additionalProperties": False,
+                            "arguments": {
+                                "type": "object",
+                                "additionalProperties": True,
+                            },
+                            "answer": {"type": "string"},
                         },
+                        "required": ["action"],
+                        "additionalProperties": False,
                     },
                 }
             stream = self._create_chat_stream(request_messages, **completion_options)
             chunks: list[str] = []
+            finish_reason: str | None = None
             for chunk in stream:
                 if (cancel is not None and cancel.is_set()) or (
                     background_cancel is not None and background_cancel.is_set()
                 ):
                     raise InferenceInterruptedError("Inference was cancelled or yielded to foreground chat.")
                 choice = chunk.get("choices", [{}])[0]
+                if choice.get("finish_reason") is not None:
+                    finish_reason = str(choice["finish_reason"])
                 delta = choice.get("delta", {}).get("content", "")
                 if delta:
                     chunks.append(str(delta))
-        return "".join(_filter_reasoning_chunks(iter(["".join(chunks)]))).strip()
+            raw_response = "".join(chunks)
+            if structured_json:
+                self.last_completion_diagnostics = {
+                    "finish_reason": finish_reason or "unknown",
+                    "raw_response": raw_response,
+                    "response_format": completion_options["response_format"],
+                    "model_path": self._loaded_path,
+                }
+                logging.getLogger(__name__).info(
+                    "Structured generation diagnostics: model=%s finish_reason=%s "
+                    "response_chars=%d raw_response=%r",
+                    self._loaded_path, finish_reason or "unknown",
+                    len(raw_response), raw_response[:3000],
+                )
+        return "".join(_filter_reasoning_chunks(iter([raw_response if 'raw_response' in locals() else "".join(chunks)]))).strip()
 
     def close(self) -> None:
         with self._lock:
