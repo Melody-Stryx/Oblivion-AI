@@ -438,12 +438,6 @@ class LocalModel:
                 # reasoning pass, even when the normal adaptive path is fast.
                 reasoning_budget = 128
             fast_path = reasoning_budget == 0
-            prompt_context_limit = min(self._context_limit(), 4096) if fast_path else self._context_limit()
-            request_messages = self._fit_messages_to_context(
-                messages, bounded_max_tokens,
-                context_limit_override=prompt_context_limit,
-            )
-            request_messages = self._normalize_chat_messages(request_messages)
             # llama.cpp's max_tokens covers both reasoning and answer tokens.
             # Keep the configured answer allowance intact and add a separate
             # reasoning allowance, rather than making the two compete.
@@ -455,6 +449,12 @@ class LocalModel:
                     available_context,
                 )
             response_limit = bounded_max_tokens + reasoning_reserve
+            prompt_context_limit = min(self._context_limit(), 4096) if fast_path else self._context_limit()
+            request_messages = self._fit_messages_to_context(
+                messages, response_limit,
+                context_limit_override=prompt_context_limit,
+            )
+            request_messages = self._normalize_chat_messages(request_messages)
             started = time.perf_counter()
             prompt_tokens = sum(self._message_token_count(item) for item in request_messages)
             stream = self._create_chat_stream(
