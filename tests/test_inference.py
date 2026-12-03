@@ -423,7 +423,7 @@ def test_stream_reports_output_token_limit_truncation():
         [{"role": "user", "content": "Explain"}], max_tokens=64
     ))
     assert "Partial answer" in result
-    assert "output token limit was reached" in result
+    assert "Generation limit reached" in result
 
 
 def test_debug_visible_thinking_requests_reasoning_and_displays_reasoning_channel():
@@ -448,6 +448,7 @@ def test_debug_visible_thinking_requests_reasoning_and_displays_reasoning_channe
     ))
 
     assert fake.kwargs["reasoning_budget"] == 128
+    assert fake.kwargs["max_tokens"] == 2048
     assert result == "Thinking:\nLet me compare the options.\n\nThe answer is 42."
 
 
@@ -468,6 +469,9 @@ def test_debug_visible_thinking_does_not_change_adaptive_budget_when_already_dee
         show_thinking=True,
     ))
     assert fake.kwargs["reasoning_budget"] == 384
+    # The answer allowance (1024) remains available after up to 3072
+    # reasoning tokens; the two no longer share a 1024-token ceiling.
+    assert fake.kwargs["max_tokens"] == 4096
 
 def test_template_system_order_error_retries_with_instructions_in_user_message():
     class FakeModel:
