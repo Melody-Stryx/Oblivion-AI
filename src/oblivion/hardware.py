@@ -75,10 +75,10 @@ def starter_quantization(profile: HardwareProfile) -> str:
 
 def runtime_defaults(profile: HardwareProfile) -> dict[str, int]:
     """Choose safe initial context and CPU thread counts for this machine."""
-    threads = max(2, min(16, profile.physical_cores - 2))
+    threads = max(2, min(8, profile.physical_cores - 2))
     if profile.ram_gb < 16:
         context = 4096
-    elif profile.ram_gb >= 32 and profile.vram_gb >= 12:
+    elif profile.ram_gb >= 32 and profile.vram_gb >= 20:
         context = 16384
     else:
         context = 8192
@@ -110,7 +110,7 @@ def recommended_model_targets(profile: HardwareProfile) -> list[ModelTarget]:
             8192, 20.0,
             "27B Q4 model fits with runtime headroom on larger GPUs",
         ))
-    if available >= 14.0 and profile.ram_gb >= 24.0:
+    if available >= 20.0 and profile.ram_gb >= 32.0:
         targets.append(ModelTarget(
             "ggml-org/gpt-oss-20b-GGUF",
             "gpt-oss-20b-MXFP4.gguf",
