@@ -32,7 +32,8 @@ def test_tool_loop_executes_selected_read_and_returns_actual_result(tmp_path):
             "action": "read_project_file",
             "arguments": {"path": "src/oblivion/sample.py"},
         }),
-        json.dumps({"action": "finish", "answer": "The value is 42."}),
+        json.dumps({"action": "finish"}),
+        "The value is 42.",
     ])
     environment = ExecutionEnvironment(tmp_path)
 
@@ -41,8 +42,9 @@ def test_tool_loop_executes_selected_read_and_returns_actual_result(tmp_path):
     )
 
     assert answer == "The value is 42."
-    assert len(model.calls) == 2
-    assert all(call_kwargs.get("structured_json") is True for call_kwargs in model.call_kwargs)
+    assert len(model.calls) == 3
+    assert all(call_kwargs.get("structured_json") is True for call_kwargs in model.call_kwargs[:2])
+    assert model.call_kwargs[2].get("structured_json") is False
     assert "ACTUAL INITIAL PROJECT INSPECTION RESULT" in model.calls[0][-1]["content"]
     assert "ACTUAL TOOL RESULT" in model.calls[1][-1]["content"]
     assert "VALUE = 42" in model.calls[1][-1]["content"]
@@ -174,8 +176,8 @@ def test_model_can_choose_to_apply_a_change_and_reason_from_validation(tmp_path,
         }),
         json.dumps({
             "action": "finish",
-            "answer": "The change was staged and both checks passed.",
-        }),
+        json.dumps({"action": "finish"}),
+        "The change was staged and both checks passed.",
     ])
 
     answer = environment.run_tool_loop(
@@ -184,7 +186,9 @@ def test_model_can_choose_to_apply_a_change_and_reason_from_validation(tmp_path,
     )
 
     assert "staged" in answer
-    assert len(model.calls) == 3
+    assert len(model.calls) == 4
+    assert all(call_kwargs.get("structured_json") is True for call_kwargs in model.call_kwargs[:3])
+    assert model.call_kwargs[3].get("structured_json") is False
     assert "ACTUAL INITIAL PROJECT INSPECTION RESULT" in model.calls[0][-1]["content"]
     assert "ACTUAL TOOL RESULT" in model.calls[2][-1]["content"]
     assert '"tests": "passed"' in model.calls[2][-1]["content"]
@@ -192,7 +196,8 @@ def test_model_can_choose_to_apply_a_change_and_reason_from_validation(tmp_path,
 
 def test_tool_loop_supplies_initial_inspection_before_model_decides(tmp_path):
     model = FakeModel([
-        json.dumps({"action": "finish", "answer": "I reviewed the project evidence."}),
+        json.dumps({"action": "finish"}),
+        "I reviewed the project evidence.",
     ])
 
     answer = ExecutionEnvironment(tmp_path).run_tool_loop(
@@ -200,7 +205,9 @@ def test_tool_loop_supplies_initial_inspection_before_model_decides(tmp_path):
     )
 
     assert answer == "I reviewed the project evidence."
-    assert len(model.calls) == 1
+    assert len(model.calls) == 2
+    assert model.call_kwargs[0].get("structured_json") is True
+    assert model.call_kwargs[1].get("structured_json") is False
     assert "ACTUAL INITIAL PROJECT INSPECTION RESULT" in model.calls[0][-1]["content"]
 
 
@@ -217,7 +224,8 @@ def test_invalid_model_output_is_not_replayed_as_chat_content(tmp_path):
     raw = '<|channel|>analysis\nI should inspect first. <|channel|>final not json'
     model = FakeModel([
         raw,
-        json.dumps({"action": "finish", "answer": "The project was inspected."}),
+        json.dumps({"action": "finish"}),
+        "The project was inspected.",
     ])
 
     answer = ExecutionEnvironment(tmp_path).run_tool_loop(
@@ -225,7 +233,7 @@ def test_invalid_model_output_is_not_replayed_as_chat_content(tmp_path):
     )
 
     assert answer == "The project was inspected."
-    assert len(model.calls) == 2
+    assert len(model.calls) == 3
     second_call_content = "\n".join(
         item["content"] for item in model.calls[1]
         if isinstance(item.get("content"), str)
@@ -237,7 +245,8 @@ def test_invalid_model_output_is_not_replayed_as_chat_content(tmp_path):
 def test_tool_loop_requires_constrained_json_for_every_decision(tmp_path):
     model = FakeModel([
         json.dumps({"action": "read_project_file", "arguments": {"path": "src/oblivion/sample.py"}}),
-        json.dumps({"action": "finish", "answer": "Read complete."}),
+        json.dumps({"action": "finish"}),
+        "Read complete.",
     ])
     _project(tmp_path)
 
@@ -245,8 +254,9 @@ def test_tool_loop_requires_constrained_json_for_every_decision(tmp_path):
         [{"role": "user", "content": "Inspect the sample."}], model,
     )
 
-    assert len(model.call_kwargs) == 2
-    assert all(item.get("structured_json") is True for item in model.call_kwargs)
+    assert len(model.call_kwargs) == 3
+    assert all(item.get("structured_json") is True for item in model.call_kwargs[:2])
+    assert model.call_kwargs[2].get("structured_json") is False
     assert "ACTUAL INITIAL PROJECT INSPECTION RESULT" in model.calls[0][-1]["content"]
 
 
