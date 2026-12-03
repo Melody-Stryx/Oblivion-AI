@@ -6,6 +6,8 @@ from collections import OrderedDict
 from collections.abc import Iterator, Sequence
 import logging
 import time
+
+import psutil
 from pathlib import Path
 from threading import Event, RLock
 from typing import Any
@@ -378,6 +380,8 @@ class LocalModel:
         self._token_count_cache: OrderedDict[str, int] = OrderedDict()
         self._token_count_cache_bytes = 0
         self.last_completion_diagnostics: dict[str, Any] = {}
+        self._configured_threads = 4
+        self._background_threads = 2
 
     def prioritize_foreground(self) -> None:
         self._background_cancel.set()
@@ -419,11 +423,12 @@ class LocalModel:
                 from llama_cpp import Llama
             except ImportError as exc:
                 raise RuntimeError("llama-cpp-python is not installed. Install the project dependencies first.") from exc
+            self._configured_threads = max(1, min(64, int(threads)))
             self._model = Llama(
                 model_path=str(path),
                 mmproj_path=str(projector) if projector else None,
                 n_ctx=max(2048, min(32768, int(context_size))),
-                n_threads=max(1, min(64, int(threads))),
+                n_threads=self._configured_threads,
                 n_batch=128,
                 n_gpu_layers=-1,
                 # Keep llama.cpp's backend and layer-offload diagnostics visible in
@@ -434,6 +439,29 @@ class LocalModel:
             self._mmproj_path = str(projector.resolve()) if projector else None
             self._token_count_cache.clear()
             self._token_count_cache_bytes = 0
+
+    def _set_native_threads(self, count: int) -> None:
+        """Adjust llama.cpp CPU workers when the installed binding supports it."""
+        setter = getattr(self._model, "set_n_threads", None)
+        if callable(setter):
+            try:
+                setter(max(1, int(count)))
+            except (TypeError, ValueError, RuntimeError):
+                logging.getLogger(__name__).debug("Runtime thread adjustment is unavailable.", exc_info=True)
+
+    @staticmethod
+    def _background_resource_pressure() -> tuple[bool, str]:
+        """Fail closed when background inference has no measured desktop headroom."""
+        try:
+            cpu = float(psutil.cpu_percent(interval=None))
+            memory = psutil.virtual_memory()
+            if cpu >= 70.0:
+                return True, f"CPU load is {cpu:.0f}% (background threshold 70%)."
+            if float(memory.percent) >= 88.0 or float(memory.available) < 3 * (1024 ** 3):
+                return True, f"RAM pressure is {float(memory.percent):.0f}% with {float(memory.available) / (1024 ** 3):.1f} GB available."
+        except Exception as exc:
+            return True, f"Resource telemetry is unavailable: {type(exc).__name__}."
+        return False, ""
 
     def stream(
         self,
@@ -447,6 +475,7 @@ class LocalModel:
         with self._lock:
             if self._model is None:
                 raise ModelNotConfiguredError("No model is loaded. Select a GGUF model in Settings.")
+            self._set_native_threads(self._configured_threads)
             bounded_max_tokens = max(64, min(8192, int(max_tokens)))
             # Preserve Qwen3 reasoning for ordinary conversation. The
             # /no_think switch is reserved for structured execution actions.
@@ -595,6 +624,10 @@ class LocalModel:
     ) -> str:
         """Run a bounded completion; optionally constrain output to a JSON object."""
         background_cancel = self._background_cancel if background else None
+        if background:
+            pressured, reason = self._background_resource_pressure()
+            if pressured:
+                raise InferenceInterruptedError("Background inference deferred to protect foreground applications. " + reason)
         with self._lock:
             if self._model is None:
                 raise ModelNotConfiguredError("No model is loaded.")
@@ -602,6 +635,8 @@ class LocalModel:
                 background_cancel is not None and background_cancel.is_set()
             ):
                 raise InferenceInterruptedError("Inference was cancelled or yielded to foreground chat.")
+            if background:
+                self._set_native_threads(self._background_threads)
             bounded_max_tokens = max(64, min(2048, int(max_tokens)))
             request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
             request_messages = self._normalize_chat_messages(request_messages)
