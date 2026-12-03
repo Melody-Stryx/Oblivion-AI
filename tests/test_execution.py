@@ -248,3 +248,26 @@ def test_tool_loop_requires_constrained_json_for_every_decision(tmp_path):
     assert len(model.call_kwargs) == 2
     assert all(item.get("structured_json") is True for item in model.call_kwargs)
     assert "ACTUAL INITIAL PROJECT INSPECTION RESULT" in model.calls[0][-1]["content"]
+
+
+def test_read_project_file_rejects_model_generated_line_arrays(tmp_path):
+    _project(tmp_path)
+    environment = ExecutionEnvironment(tmp_path)
+
+    with pytest.raises(ValueError, match="Unexpected argument.*lines"):
+        environment.execute(
+            "read_project_file",
+            {"path": "src/oblivion/sample.py", "lines": list(range(1, 500))},
+            object(),
+        )
+
+
+def test_read_project_file_accepts_only_path_and_returns_bounded_content(tmp_path):
+    _project(tmp_path)
+    environment = ExecutionEnvironment(tmp_path)
+
+    result = environment.execute(
+        "read_project_file", {"path": "src/oblivion/sample.py"}, object(),
+    )
+
+    assert result == {"path": "src/oblivion/sample.py", "content": "VALUE = 42\\n"}
