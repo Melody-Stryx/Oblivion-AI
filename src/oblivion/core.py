@@ -984,12 +984,12 @@ class OblivionCore:
         with self._connect() as db:
             rows = db.execute(
                 """
-                SELECT kind,summary,details,source,confidence,created_at
+                SELECT id,kind,summary,details,source,confidence,created_at
                 FROM core_experiences ORDER BY created_at DESC LIMIT ?
                 """,
                 (max(1, min(int(limit), 30)),),
             ).fetchall()
-        keys = ("kind", "summary", "details", "source", "confidence", "created_at")
+        keys = ("id", "kind", "summary", "details", "source", "confidence", "created_at")
         return [dict(zip(keys, row)) for row in rows]
 
     def record_inner_reflection(
@@ -1319,6 +1319,10 @@ class OblivionCore:
             "memories": self.active_memories(memory_limit),
             "reflections": self.recent_reflections(reflection_limit),
             "experiences": self.learning_experiences(limit=80),
+            "inner_reflections": [
+                item for item in self.recent_experiences(limit=80)
+                if item.get("kind") == "inner_reflection"
+            ],
             "insights": self.recent_learning_insights(limit=20),
         }
 
