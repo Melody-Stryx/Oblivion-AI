@@ -8,6 +8,7 @@ This is a cross-cutting architectural foundation, not a change to Oblivion's int
 - [ ] Implement continuous, lightweight monitoring of relevant system and application events, resource availability, active workloads, errors, and runtime health (CPU, RAM, swap, process, desktop-process, NVIDIA utilisation and VRAM telemetry implemented; bounded event history now records desktop-process lifecycle, resource-pressure threshold transitions, and monitor-error transitions; CI and target-Windows validation pending).
 - [ ] Maintain a live operational self-model covering available capabilities, loaded models, connected services, current tasks, resource state, and known limitations.
   - [ ] Develop an expressive, persistent individual perspective through grounded interests, observations, questions, opinions, and revisions, and allow relevant thoughts to surface naturally in conversation.
+    - [x] Persist source-grounded first-person reflections, questions and emerging interests from ordinary exchanges, retrieve them in future conversations, and use them as evidence when forming or revising independent opinions.
 - [ ] Build an event-driven autonomous loop: observe, update context, identify worthwhile goals or tasks, prioritise, plan, act, verify outcomes, and retain relevant experience.
 - [ ] Persist goals, plans, task state, decisions, and execution results so work can resume safely after interruption or restart.
 - [ ] Coordinate foreground conversation, perception, research, memory, learning, and self-improvement through a shared resource-aware scheduler.
