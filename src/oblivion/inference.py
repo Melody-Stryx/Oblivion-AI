@@ -639,7 +639,14 @@ class LocalModel:
                             },
                             "arguments": {
                                 "type": "object",
-                                "additionalProperties": True,
+                                "properties": {
+                                    "path": {"type": "string"},
+                                    "prefix": {"type": "string"},
+                                    "query": {"type": "string"},
+                                    "command": {"type": "string"},
+                                    "request": {"type": "string"},
+                                },
+                                "additionalProperties": False,
                             },
                             "answer": {"type": "string"},
                         },
