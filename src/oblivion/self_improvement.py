@@ -46,6 +46,15 @@ class CuriosityEngine:
             raise ValueError("Curiosity discovery returned an invalid queue.")
         return value
 
+    def should_run(self):
+        state = self._load()
+        queued = any(
+            isinstance(item, dict) and item.get("status") == "queued"
+            for item in state.get("queue", [])
+        )
+        key = "last_investigation_at" if queued else "last_discovery_at"
+        return SelfImprovementEngine._interval_due(state, key, self.INTERVAL)
+
     def _discover(self, *, model, core, state):
         material = core.learning_material(memory_limit=35, reflection_limit=15)
         goals = core.active_goals(limit=8)
@@ -126,6 +135,7 @@ class CuriosityEngine:
             self._save(state)
             raise
         except Exception as exc:
+            state["last_investigation_at"] = datetime.now(timezone.utc).isoformat()
             pending["status"] = "failed"
             pending["error"] = f"{type(exc).__name__}: {exc}"[:700]
             self._save(state)
@@ -135,6 +145,7 @@ class CuriosityEngine:
                 source="active_curiosity", confidence=1.0,
             )
             return {"status": "failed", "question": pending["question"], "error": pending["error"]}
+        state["last_investigation_at"] = datetime.now(timezone.utc).isoformat()
         pending["status"] = "completed"
         pending["completed_at"] = result["researched_at"]
         pending["research_id"] = result.get("id", "")
@@ -199,6 +210,8 @@ class SelfImprovementEngine:
             return True
 
     def should_run(self, store, core=None):
+        if CuriosityEngine().should_run():
+            return True
         if CodeStudyEngine(self.root).has_pending():
             return True
         state = self._state()

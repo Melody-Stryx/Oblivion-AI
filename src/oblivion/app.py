@@ -777,6 +777,10 @@ class ChatWindow(QMainWindow):
         self.maintenance_timer = QTimer(self)
         self.maintenance_timer.setInterval(60000)
         self.maintenance_timer.timeout.connect(self._run_autonomous_maintenance)
+        self.autonomy_timer = QTimer(self)
+        self.autonomy_timer.setInterval(60000)
+        self.autonomy_timer.timeout.connect(self._maybe_start_self_improvement)
+        self.autonomy_timer.start()
         self._active_assistant_message_id: int | None = None
         self._active_generation_conversation_id: str | None = None
         self.conversation_id = self.store.get_or_create_continuous_conversation()
