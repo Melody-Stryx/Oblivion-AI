@@ -1788,6 +1788,19 @@ class ChatWindow(QMainWindow):
             QMessageBox.warning(self, "Model not found", f"Choose an existing GGUF model file:\n{model_path}")
             return
 
+        # Keep the last working local model as a recovery path before trying
+        # GPT-OSS, whose memory requirements are close to this laptop's limit.
+        if "gpt-oss" in model_path.name.casefold() or "gpt_oss" in model_path.name.casefold():
+            current_model = Path(self.settings.model_path).expanduser() if self.settings.model_path else None
+            if current_model is not None and current_model.is_file():
+                try:
+                    is_same_model = current_model.resolve() == model_path.resolve()
+                except OSError:
+                    is_same_model = str(current_model).casefold() == str(model_path).casefold()
+                if not is_same_model:
+                    self.settings.fallback_model_path = str(current_model)
+                    self.settings.save()
+
         selected_projector = (
             str(Path(mmproj_path).expanduser()) if mmproj_path is not None
             else self.settings.mmproj_path
@@ -1875,6 +1888,25 @@ class ChatWindow(QMainWindow):
             self._set_status(f"Loaded: {Path(path).name}{suffix}")
 
     def _model_load_failed(self, error: str) -> None:
+        failed_path = (
+            self.model_load_worker.path
+            if self.model_load_worker is not None else self.settings.model_path
+        )
+        fallback = Path(self.settings.fallback_model_path).expanduser() if self.settings.fallback_model_path else None
+        if (
+            ("gpt-oss" in Path(failed_path).name.casefold()
+             or "gpt_oss" in Path(failed_path).name.casefold())
+            and fallback is not None and fallback.is_file()
+        ):
+            self.settings.model_path = str(fallback)
+            self.settings.mmproj_path = ""
+            self.settings.save()
+            self._pending_model_switch = (str(fallback), "")
+            self._set_status(
+                "GPT-OSS could not load with the available memory. "
+                f"Restoring the previous local model: {fallback.name}."
+            )
+            return
         QMessageBox.critical(self, "Model loading failed", error)
         self._set_status("Model not loaded")
 
@@ -1892,6 +1924,8 @@ class ChatWindow(QMainWindow):
             QTimer.singleShot(1000, self._run_autonomous_maintenance)
             if self.composer.toPlainText().strip() or self._pending_images:
                 QTimer.singleShot(0, self._send)
+        if self._pending_model_switch is not None:
+            QTimer.singleShot(0, self._drain_pending_model_switch)
 
     def _manage_models(self) -> None:
         if self.bootstrap_thread is not None:
