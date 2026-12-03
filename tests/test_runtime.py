@@ -62,6 +62,16 @@ def test_stale_stop_request_cannot_stop_a_new_runtime_instance(tmp_path):
     assert _active_status(tmp_path)["state"] == "stopped"
 
 
+def test_detached_runtime_can_start_report_status_and_stop(tmp_path):
+    from oblivion.runtime import start_runtime, stop_runtime
+
+    assert start_runtime(tmp_path)
+    assert not start_runtime(tmp_path)
+    assert _active_status(tmp_path)["state"] == "running"
+    assert stop_runtime(tmp_path, timeout=5.0)
+    assert _active_status(tmp_path)["state"] == "stopped"
+
+
 def test_status_is_written_atomically_and_contains_heartbeat(tmp_path):
     supervisor = RuntimeSupervisor(tmp_path, interval=0.01)
     supervisor.run(max_iterations=1)
