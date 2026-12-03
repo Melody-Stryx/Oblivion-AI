@@ -30,3 +30,19 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Run test suite
         run: python -m pytest -q
+
+  runtime-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test runner
+        run: python -m pip install pytest
+      - name: Test Windows runtime process lifecycle
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests/test_runtime.py
