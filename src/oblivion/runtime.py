@@ -1,0 +1,318 @@
+"""Independent lifecycle supervisor for Oblivion's persistent runtime.
+
+The first version deliberately owns process lifetime and durable health status only.
+Cognitive workers will be moved under this supervisor incrementally, avoiding two
+independent copies of the inference model competing for the same resources.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from oblivion.config import data_directory
+
+_LOG = logging.getLogger("oblivion.runtime")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _atomic_json(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=path.name + ".", suffix=".tmp", dir=path.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(value, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+class RuntimeAlreadyRunning(RuntimeError):
+    """Raised when another supervisor already owns the runtime lock."""
+
+
+class RuntimeSupervisor:
+    """Long-lived, GUI-independent process that owns Oblivion's runtime lifecycle."""
+
+    def __init__(
+        self,
+        state_dir: Path | None = None,
+        *,
+        interval: float = 5.0,
+    ) -> None:
+        self.state_dir = Path(state_dir or data_directory())
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.status_path = self.state_dir / "runtime_status.json"
+        self.lock_path = self.state_dir / "runtime.lock"
+        self.stop_path = self.state_dir / "runtime_stop.json"
+        self.interval = max(0.25, float(interval))
+        self.instance_id = uuid.uuid4().hex
+        self.started_at: str | None = None
+        self._stop_event = threading.Event()
+        self._lock_stream = None
+
+    def _acquire_lock(self) -> None:
+        stream = self.lock_path.open("a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                stream.seek(0, os.SEEK_END)
+                if stream.tell() == 0:
+                    stream.write(b"\0")
+                    stream.flush()
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (OSError, BlockingIOError) as exc:
+            stream.close()
+            raise RuntimeAlreadyRunning("Oblivion's runtime supervisor is already running.") from exc
+        self._lock_stream = stream
+
+    def _release_lock(self) -> None:
+        stream, self._lock_stream = self._lock_stream, None
+        if stream is None:
+            return
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        finally:
+            stream.close()
+
+    def _write_status(self, state: str, *, error: str = "") -> None:
+        previous = _read_json(self.status_path)
+        payload = {
+            "state": state,
+            "pid": os.getpid(),
+            "instance_id": self.instance_id,
+            "started_at": self.started_at,
+            "heartbeat_at": _now(),
+            "updated_at": _now(),
+            "error": error[:2000],
+            "supervisor_version": 1,
+        }
+        if state == "running":
+            payload["last_running_state"] = previous.get("last_running_state", "starting")
+        _atomic_json(self.status_path, payload)
+
+    def request_stop(self) -> bool:
+        status = _read_json(self.status_path)
+        if status.get("state") not in {"starting", "running"}:
+            return False
+        instance_id = str(status.get("instance_id", ""))
+        if not instance_id:
+            return False
+        _atomic_json(self.stop_path, {
+            "instance_id": instance_id,
+            "requested_at": _now(),
+        })
+        return True
+
+    def _stop_requested(self) -> bool:
+        request = _read_json(self.stop_path)
+        return bool(
+            request
+            and request.get("instance_id") == self.instance_id
+        )
+
+    def run(self, *, max_iterations: int | None = None) -> None:
+        """Run until a stop request or OS signal asks for a graceful shutdown."""
+        self._acquire_lock()
+        self.started_at = _now()
+        self.stop_path.unlink(missing_ok=True)
+        self._write_status("starting")
+        iterations = 0
+        try:
+            self._write_status("running")
+            _LOG.info("Runtime supervisor started (PID %s).", os.getpid())
+            while not self._stop_event.is_set():
+                if self._stop_requested():
+                    break
+                self._write_status("running")
+                iterations += 1
+                if max_iterations is not None and iterations >= max_iterations:
+                    break
+                self._stop_event.wait(self.interval)
+        except Exception as exc:
+            _LOG.exception("Runtime supervisor failed.")
+            self._write_status("failed", error=f"{type(exc).__name__}: {exc}")
+            raise
+        finally:
+            if _read_json(self.status_path).get("state") != "failed":
+                self._write_status("stopped")
+            self.stop_path.unlink(missing_ok=True)
+            self._release_lock()
+            _LOG.info("Runtime supervisor stopped.")
+
+
+def _pid_is_alive(pid: object) -> bool:
+    try:
+        value = int(pid)
+        if value <= 0:
+            return False
+        os.kill(value, 0)
+        return True
+    except (OSError, TypeError, ValueError, OverflowError):
+        return False
+
+
+def _active_status(state_dir: Path | None = None) -> dict[str, Any]:
+    root = Path(state_dir or data_directory())
+    status = _read_json(root / "runtime_status.json")
+    if status.get("state") == "running" and not _pid_is_alive(status.get("pid")):
+        status["state"] = "stale"
+    return status
+
+
+def start_runtime(state_dir: Path | None = None) -> bool:
+    """Start the supervisor in a detached process; return False if already active."""
+    root = Path(state_dir or data_directory())
+    status = _active_status(root)
+    if status.get("state") in {"starting", "running"}:
+        return False
+
+    log_dir = root / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_stream = (log_dir / "runtime.log").open("ab")
+    command = [sys.executable, "-m", "oblivion.runtime", "run"]
+    options: dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": log_stream,
+        "stderr": subprocess.STDOUT,
+        "cwd": str(Path.cwd()),
+        "close_fds": True,
+    }
+    if os.name == "nt":
+        options["creationflags"] = (
+            getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        )
+    else:
+        options["start_new_session"] = True
+    try:
+        process = subprocess.Popen(command, **options)
+    finally:
+        log_stream.close()
+
+    deadline = time.monotonic() + 8.0
+    while time.monotonic() < deadline:
+        status = _active_status(root)
+        if status.get("state") == "running" and status.get("pid") == process.pid:
+            return True
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"Runtime supervisor exited during startup (code {process.returncode}). "
+                f"See {log_dir / 'runtime.log'}."
+            )
+        time.sleep(0.1)
+    raise RuntimeError(f"Runtime supervisor did not report healthy startup. See {log_dir / 'runtime.log'}.")
+
+
+def stop_runtime(state_dir: Path | None = None, *, timeout: float = 10.0) -> bool:
+    root = Path(state_dir or data_directory())
+    status = _active_status(root)
+    if status.get("state") not in {"starting", "running"}:
+        return False
+    supervisor = RuntimeSupervisor(root)
+    if not supervisor.request_stop():
+        return False
+    deadline = time.monotonic() + max(0.1, timeout)
+    while time.monotonic() < deadline:
+        current = _active_status(root)
+        if current.get("state") in {"stopped", "failed", "stale"}:
+            return current.get("state") == "stopped"
+        time.sleep(0.1)
+    return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Manage Oblivion's independent runtime supervisor.")
+    parser.add_argument("command", choices=("start", "run", "stop", "status"))
+    args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    try:
+        if args.command == "start":
+            started = start_runtime()
+            print("Oblivion runtime started." if started else "Oblivion runtime is already running.")
+            return 0
+        if args.command == "stop":
+            stopped = stop_runtime()
+            print("Oblivion runtime stopped." if stopped else "No running runtime supervisor was stopped.")
+            return 0 if stopped else 1
+        if args.command == "status":
+            status = _active_status()
+            if not status:
+                print("Oblivion runtime has not been started.")
+                return 1
+            print(json.dumps(status, ensure_ascii=False, indent=2))
+            return 0 if status.get("state") == "running" else 1
+
+        supervisor = RuntimeSupervisor()
+        stop_event = supervisor._stop_event
+
+        def request_shutdown(_signum, _frame) -> None:
+            stop_event.set()
+
+        previous_handlers = {}
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            try:
+                previous_handlers[signum] = signal.signal(signum, request_shutdown)
+            except (ValueError, OSError):
+                continue
+        try:
+            supervisor.run()
+        finally:
+            for signum, handler in previous_handlers.items():
+                signal.signal(signum, handler)
+        return 0
+    except RuntimeAlreadyRunning as exc:
+        print(str(exc), file=sys.stderr)
+        return 0
+    except Exception as exc:
+        _LOG.exception("Runtime command failed.")
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
