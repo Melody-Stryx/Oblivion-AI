@@ -151,26 +151,26 @@ def test_does_not_leak_monologue_when_no_finding_is_produced():
 
 def test_suppresses_numbered_markdown_internal_analysis_heading():
     source = (
-        "1. **Analyze the Request:** \\n"
-        "   - **User:** Inspect the current architecture.\\n"
-        "   - **Goal:** Identify an optimization.\\n"
-        "2. **Determine the Persona's State:**\\n"
-        "   - I should consider my limitations.\\n"
-        "   - I need to inspect the source.\\n"
-        "Optimization: Cache the architecture map after source changes.\\n"
-        "This avoids reparsing unchanged modules on every inspection.\\n"
+        "1. **Analyze the Request:** \n"
+        "   - **User:** Inspect the current architecture.\n"
+        "   - **Goal:** Identify an optimization.\n"
+        "2. **Determine the Persona's State:**\n"
+        "   - I should consider my limitations.\n"
+        "   - I need to inspect the source.\n"
+        "Optimization: Cache the architecture map after source changes.\n"
+        "This avoids reparsing unchanged modules on every inspection.\n"
     )
     assert sanitize_output(source) == (
-        "Optimization: Cache the architecture map after source changes.\\n"
-        "This avoids reparsing unchanged modules on every inspection.\\n"
+        "Optimization: Cache the architecture map after source changes.\n"
+        "This avoids reparsing unchanged modules on every inspection.\n"
     )
 
 
 def test_suppresses_numbered_internal_analysis_when_generation_ends_mid_thought():
     source = (
-        "1. **Analyze the Request:**\\n"
-        "   - **User:** Inspect the architecture.\\n"
-        "2. **Determine the Persona's State:**\\n"
-        "   - I cannot inspect the source.\\n"
+        "1. **Analyze the Request:**\n"
+        "   - **User:** Inspect the architecture.\n"
+        "2. **Determine the Persona's State:**\n"
+        "   - I cannot inspect the source.\n"
     )
     assert sanitize_output(source) == ""
