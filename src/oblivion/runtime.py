@@ -275,9 +275,17 @@ def start_runtime(state_dir: Path | None = None) -> bool:
     deadline = time.monotonic() + 8.0
     while time.monotonic() < deadline:
         status = _active_status(root)
-        if status.get("state") == "running" and status.get("pid") == process.pid:
+        # Another launcher can win the single-instance race after our initial
+        # status check. Any live supervisor for this state directory satisfies
+        # the runtime requirement; it need not be the process we just spawned.
+        if status.get("state") == "running":
             return True
         if process.poll() is not None:
+            # A competing launcher may have started the healthy instance while
+            # this process exited after encountering the single-instance lock.
+            status = _active_status(root)
+            if status.get("state") == "running":
+                return True
             raise RuntimeError(
                 f"Runtime supervisor exited during startup (code {process.returncode}). "
                 f"See {log_dir / 'runtime.log'}."
