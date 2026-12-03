@@ -241,11 +241,13 @@ def _active_status(state_dir: Path | None = None) -> dict[str, Any]:
 
 
 def start_runtime(state_dir: Path | None = None) -> bool:
-    """Start the supervisor in a detached process; return False if already active."""
+    """Ensure the supervisor is available, starting it only when necessary."""
     root = Path(state_dir or data_directory())
     status = _active_status(root)
     if status.get("state") in {"starting", "running"}:
-        return False
+        # A verified active supervisor already satisfies the startup request.
+        # This also handles another launcher winning the single-instance race.
+        return True
 
     log_dir = root / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
