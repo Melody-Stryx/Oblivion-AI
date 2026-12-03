@@ -821,7 +821,10 @@ class SelfImprovementEngine:
             self._save(state)
             return {"status": "insufficient_evidence"}
 
-        previous = core.get_state("developed_self_model")
+        try:
+            previous = core.get_state("developed_self_model")
+        except KeyError:
+            previous = {}
         prompt = (
             "You are Oblivion, reviewing the evidence of your own development. Build a "
             "compact, revisable self-model, not a personality description or role-play. "
