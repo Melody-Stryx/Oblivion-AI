@@ -547,3 +547,28 @@ def test_complete_also_retries_template_system_order_error():
     ])
 
     assert result == "Recovered completion."
+
+
+def test_complete_constrains_structured_json_output():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return iter([{
+                "choices": [{"delta": {"content": '{"action":"finish","answer":"Done."}'}}]
+            }])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+
+    result = runtime.complete(
+        [{"role": "user", "content": "Choose an execution action."}],
+        structured_json=True,
+    )
+
+    assert result == '{"action":"finish","answer":"Done."}'
+    assert fake.kwargs["response_format"] == {"type": "json_object"}
+    assert fake.kwargs["stream"] is True
