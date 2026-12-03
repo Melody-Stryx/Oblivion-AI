@@ -41,6 +41,7 @@ def test_runtime_monitor_reports_system_and_process_state(monkeypatch):
     assert sample["memory"]["available_gb"] == 8.0
     assert sample["oblivion_desktop"]["pid"] == 42
     assert sample["gpus"][0]["utilization_percent"] == 22.0
+    assert "gpu_monitoring" in sample
     assert sample["monitor_errors"] == []
 
 
