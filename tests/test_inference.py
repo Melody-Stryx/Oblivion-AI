@@ -63,6 +63,35 @@ def test_qwen3_reasoning_mode_is_not_disabled_and_private_tokens_are_filtered():
     assert result == "Answer"
 
 
+def test_gpt_oss_uses_recommended_sampling_for_chat_and_completion():
+    class FakeModel:
+        def __init__(self):
+            self.calls = []
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.calls.append(kwargs)
+            return iter([{
+                "choices": [{"delta": {"content": "Answer"}}]
+            }])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._loaded_path = "C:/models/gpt-oss-20b-MXFP4.gguf"
+
+    assert "".join(runtime.stream([
+        {"role": "user", "content": "Explain this carefully"}
+    ])) == "Answer"
+    assert runtime.complete([
+        {"role": "user", "content": "Return a structured result"}
+    ]) == "Answer"
+
+    for options in fake.calls:
+        assert options["temperature"] == 1.0
+        assert options["top_p"] == 1.0
+        assert options["repeat_penalty"] == 1.0
+
+
 def test_complete_uses_non_streaming_local_completion_and_filters_reasoning():
     class FakeModel:
         def __init__(self):
