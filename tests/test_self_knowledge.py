@@ -178,6 +178,58 @@ def test_on_demand_source_inspection_reads_current_architecture_files(tmp_path):
     assert "No project code was executed" in inspected
 
 
+
+def test_source_inspection_selects_complete_definitions_beyond_large_file_prefix(tmp_path):
+    package = tmp_path / "src" / "oblivion"
+    package.mkdir(parents=True)
+    source = package / "inference.py"
+    source.write_text(
+        "# Large unrelated preamble\\n" * 1800
+        + "class InferenceEngine:\\n"
+        + "    def optimize_generation(self):\\n"
+        + "        first_step = self.measure_latency()\\n"
+        + "        second_step = self.reduce_redundant_work(first_step)\\n"
+        + "        return second_step\\n",
+        encoding="utf-8",
+    )
+    engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
+
+    inspected = engine.inspect_sources(
+        "Inspect architecture and identify an optimization.",
+        max_files=1,
+        max_chars=4000,
+    )
+
+    assert "InferenceEngine.optimize_generation" in inspected
+    assert "first_step = self.measure_latency()" in inspected
+    assert "return second_step" in inspected
+    assert "File excerpt truncated" not in inspected
+    assert "inference.py:" in inspected
+
+
+def test_source_inspection_reports_definitions_omitted_by_context_budget(tmp_path):
+    package = tmp_path / "src" / "oblivion"
+    package.mkdir(parents=True)
+    source = package / "service.py"
+    source.write_text(
+        "def first_operation():\\n"
+        + "    return 'first'\\n\\n"
+        + "def second_operation():\\n"
+        + "    return 'second'\\n",
+        encoding="utf-8",
+    )
+    engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
+
+    inspected = engine.inspect_sources(
+        "Inspect service architecture.",
+        max_files=1,
+        max_chars=4000,
+    )
+
+    assert "first_operation" in inspected
+    assert "second_operation" in inspected
+
+
 def test_source_inspection_router_recognises_optimization_noun():
     prompt = "Inspect your current architecture and identify one worthwhile optimization."
 
