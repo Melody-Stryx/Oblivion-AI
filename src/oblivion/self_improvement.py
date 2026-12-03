@@ -497,6 +497,22 @@ class SelfImprovementEngine:
         self._save(state)
         return {"status": "completed", "updated": accepted}
 
+    @staticmethod
+    def _active_goal_context(core):
+        """Return bounded, current goals for goal-aware autonomous decisions."""
+        goals = core.active_goals(limit=12)
+        return [
+            {
+                "id": str(goal.get("id", "")),
+                "title": str(goal.get("title", ""))[:200],
+                "description": str(goal.get("description", ""))[:700],
+                "created_at": str(goal.get("created_at", "")),
+                "updated_at": str(goal.get("updated_at", "")),
+            }
+            for goal in goals
+            if isinstance(goal, dict) and goal.get("id") and goal.get("title")
+        ]
+
     def run_cycle(self, *, model, core, store):
         if not model.loaded or not self.should_run(store, core=core):
             return {"status": "skipped"}
@@ -592,6 +608,7 @@ class SelfImprovementEngine:
             "source_study_pending": bool(getattr(study_engine, "has_pending", lambda: False)()),
             "files": [{"path": x["path"], "summary": x.get("summary", ""),
                        "symbols": x.get("symbols", "")} for x in files[:100]],
+            "active_goals": self._active_goal_context(core),
             "explicit_feedback": feedback, "experiences": experiences,
             "self_evaluation": self_evaluation,
             "knowledge_reconciliation_updates": consolidation_updates,
@@ -599,7 +616,7 @@ class SelfImprovementEngine:
             "failed_mods": failures, "recent_changes": history,
         }
         prompt = (
-            "Review this local codebase for at most one concrete improvement. You have both "
+            "Review this local codebase for at most one concrete improvement. Consider the active goals as the current priorities for long-term development. Prefer a useful improvement that advances an active goal when evidence supports it, but do not invent progress, silently rewrite goals, or treat a goal as proof that a feature is missing. A goal may be unrelated to the best immediate maintenance task. You have both "
             "a structural architecture map and incrementally studied, source-hash-bound code "
             "understanding. Self-evaluation has already run independently of source-study "
             "completion. If its scope is provisional, do not treat unstudied areas as proven "

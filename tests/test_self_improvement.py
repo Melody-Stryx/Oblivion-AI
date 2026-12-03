@@ -497,3 +497,23 @@ def test_studied_source_chunk_does_not_skip_architecture_evaluation(tmp_path, mo
 
     assert result["self_evaluation"]["assessment_scope"] == "provisional"
     assert result["code_study"]["status"] == "studied"
+
+def test_autonomous_review_receives_bounded_active_goals(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    goal_id = core.add_goal(
+        "Improve independent judgement",
+        "Develop better evidence-based decisions without relying on fixed scripts.",
+    )
+    engine = SelfImprovementEngine(project_root=tmp_path, state_path=tmp_path / "review.json")
+
+    goals = engine._active_goal_context(core)
+
+    assert goals == [{
+        "id": goal_id,
+        "title": "Improve independent judgement",
+        "description": "Develop better evidence-based decisions without relying on fixed scripts.",
+        "created_at": goals[0]["created_at"],
+        "updated_at": goals[0]["updated_at"],
+    }]
+    core.update_goal(goal_id, status="paused")
+    assert engine._active_goal_context(core) == []
