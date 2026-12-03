@@ -648,7 +648,6 @@ class LocalModel:
                                 },
                                 "additionalProperties": False,
                             },
-                            "answer": {"type": "string"},
                         },
                         "required": ["action"],
                         "additionalProperties": False,
