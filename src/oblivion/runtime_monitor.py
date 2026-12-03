@@ -44,7 +44,7 @@ class RuntimeMonitor:
                 pynvml.nvmlDeviceGetHandleByIndex(index)
                 for index in range(pynvml.nvmlDeviceGetCount())
             ]
-        except Exception:
+        except Exception as exc:
             # Missing drivers, unsupported devices, and WDDM limitations must not
             # prevent the supervisor or CPU-only installations from operating.
             self._nvml = None
