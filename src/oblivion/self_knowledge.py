@@ -512,8 +512,8 @@ class CodeStudyEngine:
                 node for node in tree.body
                 if isinstance(node, (ast.Import, ast.ImportFrom))
             ]
-            imports_text = "\\n".join(
-                "\\n".join(lines[node.lineno - 1:node.end_lineno])
+            imports_text = "\n".join(
+                "\n".join(lines[node.lineno - 1:node.end_lineno])
                 for node in import_nodes
             )
             snippets: list[tuple[int, int, int, str, str]] = []
@@ -521,7 +521,7 @@ class CodeStudyEngine:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     name = node.name
                     doc = ast.get_docstring(node) or ""
-                    body = "\\n".join(lines[node.lineno - 1:node.end_lineno])
+                    body = "\n".join(lines[node.lineno - 1:node.end_lineno])
                     relevance = sum(4 for term in terms if term in name.casefold())
                     relevance += sum(2 for term in terms if term in doc.casefold())
                     relevance += sum(1 for term in terms if term in body.casefold())
@@ -538,14 +538,14 @@ class CodeStudyEngine:
                     snippets.append((
                         1 + sum(3 for term in terms if term in node.name.casefold()),
                         0, node.lineno, node.name, class_header
-                        + (f"\\n    \"\"\"{class_doc}\"\"\"" if class_doc else ""),
+                        + (f"\n    \"\"\"{class_doc}\"\"\"" if class_doc else ""),
                     ))
                     for child in node.body:
                         if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                             continue
                         name = f"{node.name}.{child.name}"
                         doc = ast.get_docstring(child) or ""
-                        body = "\\n".join(lines[child.lineno - 1:child.end_lineno])
+                        body = "\n".join(lines[child.lineno - 1:child.end_lineno])
                         relevance = sum(4 for term in terms if term in name.casefold())
                         relevance += sum(2 for term in terms if term in doc.casefold())
                         relevance += sum(1 for term in terms if term in body.casefold())
@@ -563,18 +563,18 @@ class CodeStudyEngine:
             # paths as well as direct name matches. This avoids returning only headers.
             snippets.sort(key=lambda item: (-item[0], -item[1], item[2], item[3]))
             header = (
-                f"\\n--- {relative} | sha256 {digest} | {len(source)} characters ---"
-                f"\\nIMPORTS (original source):\\n{imports_text or '[none]'}"
+                f"\n--- {relative} | sha256 {digest} | {len(source)} characters ---"
+                f"\nIMPORTS (original source):\n{imports_text or '[none]'}"
             )
             if len(header) > remaining:
-                sections.append(f"\\n{relative}: omitted, context budget exhausted.")
+                sections.append(f"\n{relative}: omitted, context budget exhausted.")
                 continue
             sections.append(header)
             remaining -= len(header)
             included = 0
             omitted: list[str] = []
             for _, _, line_number, name, body in snippets:
-                block = f"\\n\\n[{relative}:{line_number} {name}]\\n{body}"
+                block = f"\n\n[{relative}:{line_number} {name}]\n{body}"
                 if len(block) > remaining:
                     omitted.append(f"{name} (line {line_number})")
                     continue
@@ -583,12 +583,12 @@ class CodeStudyEngine:
                 included += 1
             if omitted:
                 sections.append(
-                    "\\n[Not included due to context budget: "
+                    "\n[Not included due to context budget: "
                     + ", ".join(omitted[:30]) + "]"
                 )
             if not included:
-                sections.append("\\n[No complete definitions fit in the remaining context budget.]")
-        return "\\n".join(sections)
+                sections.append("\n[No complete definitions fit in the remaining context budget.]")
+        return "\n".join(sections)
  
     def context(self, limit: int = 12) -> str:
         """Return concise source-hash-bound knowledge for reasoning and code changes."""
