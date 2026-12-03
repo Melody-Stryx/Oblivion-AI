@@ -309,7 +309,7 @@ def test_live_source_evidence_precedes_optional_system_context():
 
     assert "CORE INSTRUCTIONS" in system_text
     assert "CURRENT SOURCE INSPECTION" in system_text
-    assert "OPTIONAL MEMORY CONTEXT" not in system_text
+    assert system_text.count("class Runtime: pass") == 180
 
 
 def test_token_count_cache_is_bounded_by_bytes_and_entry_count():
