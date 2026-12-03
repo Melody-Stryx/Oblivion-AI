@@ -870,6 +870,11 @@ class SelfImprovementEngine:
             state["last_self_model_review_status"] = "interrupted"
             self._save(state)
             raise
+        except Exception:
+            state.pop("last_self_model_review_attempt_at", None)
+            state["last_self_model_review_status"] = "failed"
+            self._save(state)
+            raise
 
         categories = (
             "strengths", "reasoning_patterns", "interests",
