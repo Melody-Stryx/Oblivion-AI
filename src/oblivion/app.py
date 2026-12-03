@@ -2264,6 +2264,9 @@ class ChatWindow(QMainWindow):
                 "role": "system",
                 "content": self.core.personhood_context(),
             })
+            inner_life_context = self.core.inner_life_context()
+            if inner_life_context:
+                messages.append({"role": "system", "content": inner_life_context})
             if self_context_needed:
                 messages.append({"role": "system", "content": self.core.system_context()})
             if project_context_needed:
