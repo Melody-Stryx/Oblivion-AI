@@ -404,26 +404,30 @@ def test_load_configures_native_multimodal_handler(tmp_path, monkeypatch):
     assert "chat_handler" not in captured
 
 
-def test_structured_json_disables_template_thinking_and_uses_schema():
+def test_structured_json_uses_supported_qwen3_thinking_switch_and_schema():
     class FakeModel:
         def __init__(self):
+            self.messages = None
             self.kwargs = None
 
         def create_chat_completion(self, *, messages, **kwargs):
+            self.messages = messages
             self.kwargs = kwargs
             return iter([{"choices": [{"delta": {"content": '{\"action\":\"finish\",\"answer\":\"ok\"}'}}]}])
 
     runtime = LocalModel()
     fake = FakeModel()
     runtime._model = fake
+    runtime._loaded_path = "C:/models/Qwen3-14B-Q4_K_M.gguf"
 
     assert runtime.complete(
         [{"role": "system", "content": "Return an action."},
          {"role": "user", "content": "Inspect the project."}],
         structured_json=True,
     ) == '{"action":"finish","answer":"ok"}'
+    assert fake.messages[-1]["content"].endswith("\n/no_think")
     assert fake.kwargs["reasoning_budget"] == 0
-    assert fake.kwargs["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "chat_template_kwargs" not in fake.kwargs
     assert fake.kwargs["response_format"]["type"] == "json_schema"
 
 def test_reasoning_is_visible_only_when_debug_setting_is_enabled():
