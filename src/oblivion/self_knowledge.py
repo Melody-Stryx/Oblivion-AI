@@ -36,6 +36,7 @@ _MODULE_ROLES = {
     "semantic_memory": ("Local embedding generation and semantic retrieval.", "high"),
     "learning": ("Source-grounded memory extraction and explicit-feedback reflection.", "high"),
     "code_mods": ("Project-wide code planning, file generation, staged validation, test execution, and reversible local source overrides.", "high"),
+    "execution": ("Shared project-scoped tool dispatch for source inspection, runtime diagnostics, file access, tests, and validated self-modification.", "high"),
     "mod_health": ("Startup validation, automatic fallback, and preserved failure reports for local mods.", "high"),
     "self_improvement": ("Idle-time evidence review and autonomous reversible software improvement.", "high"),
     "research": ("Public web search, source retrieval, local-model synthesis, citations, and persistent research library.", "high"),
@@ -48,7 +49,7 @@ _MODULE_ROLES = {
 
 _CAPABILITIES = [
     {"name": "Current source and architecture self-inspection", "status": "implemented", "components": ["self_knowledge", "execution", "app"], "detail": "Can select and invoke project tools to refresh architecture, list/search/read current files, and use actual results as evidence. Inspection does not imply a complete audit."},
-    {"name": "Shared project execution environment", "status": "implemented", "components": ["execution", "app", "self_improvement", "code_mods"], "detail": "Conversation and autonomous self-improvement share structured tool dispatch for project inspection, file access, source search, isolated project validation, read-only Git diagnostics, and reversible code changes. It does not expose unrestricted shell access or unrelated user files."},
+    {"name": "Shared project execution environment", "status": "implemented", "components": ["execution", "app", "self_improvement", "code_mods", "runtime"], "detail": "Conversation and autonomous self-improvement share structured tool dispatch for architecture and runtime inspection, file access, source search, isolated project validation, read-only Git diagnostics, and reversible code changes. It does not expose unrestricted shell access or unrelated user files."},
     {"name": "Desktop chat", "status": "implemented", "components": ["app"]},
     {"name": "Local GGUF inference", "status": "implemented", "components": ["inference"]},
     {"name": "Streaming and cancellation", "status": "implemented", "components": ["app", "inference"]},
