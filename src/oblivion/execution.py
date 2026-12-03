@@ -30,7 +30,7 @@ exactly one JSON object and no Markdown:
 {"action":"run_project_tests","arguments":{}}
 {"action":"run_project_command","arguments":{"command":"git_status"}}
 {"action":"apply_project_change","arguments":{"request":"specific evidence-backed project change"}}
-{"action":"finish","answer":"user-facing answer"}
+{"action":"finish"}
 
 You may call tools repeatedly, using their returned results to decide the next action.
 Use current source evidence. Do not invent tool results or claim a command ran unless
@@ -272,8 +272,8 @@ class ExecutionEnvironment:
         }:
             raise ValueError(f"Unknown execution action: {value['action']}")
         if value["action"] == "finish":
-            if set(value) != {"action", "answer"} or not isinstance(value.get("answer"), str):
-                raise ValueError("finish requires exactly an action and textual answer.")
+            if set(value) != {"action"}:
+                raise ValueError("finish requires exactly the action key; the final answer is generated separately.")
         elif set(value) - {"action", "arguments"} or not isinstance(value.get("arguments", {}), dict):
             raise ValueError("Tool actions require an arguments JSON object.")
         return value
@@ -374,14 +374,29 @@ class ExecutionEnvironment:
             name = action["action"]
             arguments = action.get("arguments", {})
             if name == "finish":
-                answer = action.get("answer", "")
-                if not isinstance(answer, str) or not answer.strip():
-                    raise ValueError("The finish action requires a user-facing answer.")
                 if not successful_inspection:
                     raise RuntimeError(
                         "Project execution stopped: the model attempted to finish without "
                         "successfully using an inspection tool. No inspection is being claimed."
                     )
+                final_prompt = [
+                    {"role": "system", "content": (
+                        "Write a concise user-facing report based only on the actual project "
+                        "inspection and tool results. Do not claim unperformed actions. "
+                        "Distinguish verified facts, interpretation, and proposed next steps. "
+                        "If no change was made, say so plainly."
+                    )},
+                    {"role": "user", "content": json.dumps({
+                        "original_request": compact[-1].get("content", "") if compact else "",
+                        "tool_outcomes": outcomes,
+                    }, ensure_ascii=False, default=str)[:14000]},
+                ]
+                answer = model.complete(
+                    final_prompt, max_tokens=700, temperature=0.1,
+                    background=False, cancel=cancel, structured_json=False,
+                )
+                if not isinstance(answer, str) or not answer.strip():
+                    raise RuntimeError("The final project report was empty.")
                 return answer.strip()
             try:
                 result = self.execute(name, arguments, model)
