@@ -597,8 +597,38 @@ class LocalModel:
                 "stream": True,
             }
             if structured_json:
-                # llama.cpp applies a JSON grammar for this response format.
-                completion_options["response_format"] = {"type": "json_object"}
+                # Constrain the model to the execution protocol itself, not just
+                # syntactically valid JSON. This prevents alternate keys and
+                # malformed action envelopes from reaching the dispatcher.
+                completion_options["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "oblivion_execution_action",
+                        "strict": True,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "action": {
+                                    "type": "string",
+                                    "enum": [
+                                        "inspect_project", "inspect_runtime",
+                                        "list_project_files", "read_project_file",
+                                        "search_project", "run_project_tests",
+                                        "run_project_command", "apply_project_change",
+                                        "finish",
+                                    ],
+                                },
+                                "arguments": {
+                                    "type": "object",
+                                    "additionalProperties": True,
+                                },
+                                "answer": {"type": "string"},
+                            },
+                            "required": ["action"],
+                            "additionalProperties": False,
+                        },
+                    },
+                }
             stream = self._create_chat_stream(request_messages, **completion_options)
             chunks: list[str] = []
             for chunk in stream:
