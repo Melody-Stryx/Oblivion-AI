@@ -241,6 +241,13 @@ def test_source_inspection_router_recognises_british_and_american_spellings():
     assert is_source_inspection_request("Review the architecture for an optimisation.")
 
 
+def test_source_inspection_router_does_not_capture_unrelated_reviews():
+    assert not is_source_inspection_request("Review my Buffy essay.")
+    assert not is_source_inspection_request("Can you inspect this screenshot?")
+    assert is_source_inspection_request("Run the project tests.")
+    assert is_source_inspection_request("Search the source code for GenerationWorker.")
+
+
 
 def test_source_snapshot_is_shared_between_engine_instances(tmp_path, monkeypatch):
     from pathlib import Path
