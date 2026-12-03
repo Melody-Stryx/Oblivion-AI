@@ -127,6 +127,10 @@ class ExecutionEnvironment:
             rel = relative.as_posix()
             if normalized and not (rel == normalized or rel.startswith(normalized + "/")):
                 continue
+            try:
+                self.editor._safe_relative_path(rel)
+            except ValueError:
+                continue
             if path.stat().st_size > self.MAX_FILE_BYTES:
                 continue
             try:
