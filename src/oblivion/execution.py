@@ -297,7 +297,27 @@ class ExecutionEnvironment:
         ]
         compact = conversation[-8:]
         outcomes: list[dict[str, Any]] = []
-        successful_inspection = False
+        # Establish real project evidence before asking the model to choose its
+        # next action. This prevents an early "finish" response from bypassing
+        # inspection merely because the model failed to select its first tool.
+        try:
+            initial_result = self.execute("inspect_project", {}, model)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Initial project inspection failed: {type(exc).__name__}: {exc}"
+            ) from exc
+        initial_record = {
+            "step": 0, "tool": "inspect_project", "status": "completed",
+            "result": initial_result,
+        }
+        outcomes.append(initial_record)
+        transcript.append({
+            "role": "user",
+            "content": "ACTUAL INITIAL PROJECT INSPECTION RESULT:\\n"
+            + json.dumps(initial_record, ensure_ascii=False, default=str)[:14000]
+            + "\\nUse this evidence to decide what further inspection or action is justified.",
+        })
+        successful_inspection = True
         invalid_action_attempts = 0
         for step in range(self.MAX_STEPS):
             if cancel is not None and cancel.is_set():
