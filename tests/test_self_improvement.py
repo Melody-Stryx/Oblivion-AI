@@ -561,3 +561,65 @@ def test_curiosity_parser_rejects_invalid_payload(tmp_path):
 
     with pytest.raises(ValueError):
         CuriosityEngine(state_path=tmp_path / "curiosity.json")._parse('{"questions":[]}')
+
+
+def test_autonomous_research_becomes_grounded_inner_reflection(tmp_path):
+    from oblivion.self_improvement import CuriosityEngine
+
+    core = OblivionCore(tmp_path / "curiosity.db")
+    engine = CuriosityEngine(state_path=tmp_path / "curiosity.json")
+    answer = (
+        "Event-driven systems react to state changes instead of polling continuously. "
+        "This can reduce idle work while preserving prompt responses to meaningful events."
+    )
+    pending = {
+        "question": "How can event-driven scheduling reduce idle inference work?",
+        "reason": "Understand a more efficient autonomous runtime.",
+        "expected_learning": "Clarify the trade-off between polling and event-driven execution.",
+        "summary": answer,
+        "research_id": "research-123",
+    }
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            assert "independently chose" in messages[1]["content"]
+            return json.dumps({
+                "thought": "Event-driven scheduling is a better fit for an idle-aware runtime.",
+                "reasoning": "The finding connects lower idle overhead with responding to meaningful state changes.",
+                "question": "Which runtime events deserve immediate attention?",
+                "interest": "Event-driven cognitive architectures",
+                "evidence_excerpt": "Event-driven systems react to state changes instead of polling continuously.",
+                "confidence": 0.82,
+            })
+
+    result = engine._reflect_on_result(model=Model(), core=core, pending=pending)
+    assert result["status"] == "recorded"
+    context = core.inner_life_context()
+    assert "Event-driven scheduling is a better fit" in context
+    assert "Which runtime events deserve immediate attention?" in context
+    assert "Event-driven systems react to state changes" in context
+
+
+def test_autonomous_research_reflection_rejects_ungrounded_evidence(tmp_path):
+    from oblivion.self_improvement import CuriosityEngine
+
+    core = OblivionCore(tmp_path / "curiosity.db")
+    engine = CuriosityEngine(state_path=tmp_path / "curiosity.json")
+    pending = {
+        "question": "How can event-driven scheduling reduce idle inference work?",
+        "summary": "Event-driven systems react to state changes.",
+        "research_id": "research-456",
+    }
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            return json.dumps({
+                "thought": "A conclusion that is not supported by this source.",
+                "reasoning": "The model attempted to cite a fabricated passage.",
+                "evidence_excerpt": "This exact sentence does not appear in the findings.",
+                "confidence": 0.9,
+            })
+
+    result = engine._reflect_on_result(model=Model(), core=core, pending=pending)
+    assert result["status"] == "rejected"
+    assert core.inner_life_context() == ""
