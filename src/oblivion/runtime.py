@@ -82,6 +82,8 @@ class RuntimeSupervisor:
         self._windows_mutex = None
         self._windows_kernel32 = None
         self.monitor: RuntimeMonitor | None = None
+        self.monitor_state = "not_started"
+        self.monitor_error = ""
 
     def _acquire_lock(self) -> None:
         if os.name == "nt":
@@ -154,7 +156,9 @@ class RuntimeSupervisor:
             "heartbeat_at": _now(),
             "updated_at": _now(),
             "error": error[:2000],
-            "supervisor_version": 2,
+            "supervisor_version": 3,
+            "monitor_state": self.monitor_state,
+            "monitor_error": self.monitor_error[:2000],
             "system": system if system is not None else previous.get("system"),
         }
         if state == "running":
@@ -182,29 +186,81 @@ class RuntimeSupervisor:
         )
 
     def run(self, *, max_iterations: int | None = None) -> None:
-        """Run until a stop request or OS signal asks for a graceful shutdown."""
+        """Run until a stop request or OS signal asks for a graceful shutdown.
+
+        Supervisor liveness is independent of telemetry readiness. Publish the
+        running state immediately after acquiring the single-instance lock so a
+        slow process/GPU probe cannot make the launcher report a false startup
+        failure. Telemetry initialisation is reported separately and retried.
+        """
         self._acquire_lock()
         self.started_at = _now()
-        self.stop_path.unlink(missing_ok=True)
-        self._write_status("starting")
         iterations = 0
         try:
-            self.monitor = RuntimeMonitor()
-            self._write_status("running")
+            self.stop_path.unlink(missing_ok=True)
+            self.monitor_state = "initializing"
+            self.monitor_error = ""
+            self._write_status(
+                "running",
+                system={
+                    "captured_at": time.time(),
+                    "telemetry_state": "initializing",
+                    "events": [],
+                    "monitor_errors": [],
+                },
+            )
             _LOG.info("Runtime supervisor started (PID %s).", os.getpid())
             while not self._stop_event.is_set():
                 if self._stop_requested():
                     break
-                try:
-                    if self.monitor is None:
-                        raise RuntimeError("Runtime monitor was not initialised.")
-                    system = self.monitor.snapshot()
-                except Exception as exc:
-                    _LOG.exception("Runtime monitoring sample failed.")
+
+                if self.monitor is None:
+                    self.monitor_state = "initializing"
+                    self.monitor_error = ""
+                    self._write_status(
+                        "running",
+                        system={
+                            "captured_at": time.time(),
+                            "telemetry_state": "initializing",
+                            "events": [],
+                            "monitor_errors": [],
+                        },
+                    )
+                    try:
+                        self.monitor = RuntimeMonitor()
+                        self.monitor_state = "ready"
+                        _LOG.info("Runtime telemetry monitor initialised.")
+                    except Exception as exc:
+                        self.monitor_state = "degraded"
+                        self.monitor_error = f"{type(exc).__name__}: {exc}"[:240]
+                        _LOG.exception(
+                            "Runtime monitor initialisation failed; it will be retried."
+                        )
+
+                if self.monitor is None:
                     system = {
                         "captured_at": time.time(),
-                        "monitor_errors": [f"{type(exc).__name__}: {exc}"[:240]],
+                        "telemetry_state": "degraded",
+                        "events": [],
+                        "monitor_errors": [self.monitor_error or "Runtime monitor unavailable."],
                     }
+                else:
+                    try:
+                        system = self.monitor.snapshot()
+                        system["telemetry_state"] = "ready"
+                        self.monitor_state = "ready"
+                        self.monitor_error = ""
+                    except Exception as exc:
+                        self.monitor_state = "degraded"
+                        self.monitor_error = f"{type(exc).__name__}: {exc}"[:240]
+                        _LOG.exception("Runtime monitoring sample failed.")
+                        system = {
+                            "captured_at": time.time(),
+                            "telemetry_state": "degraded",
+                            "events": [],
+                            "monitor_errors": [self.monitor_error],
+                        }
+
                 self._write_status("running", system=system)
                 iterations += 1
                 if max_iterations is not None and iterations >= max_iterations:
