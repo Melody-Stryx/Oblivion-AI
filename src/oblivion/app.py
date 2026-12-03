@@ -23,7 +23,8 @@ from PySide6.QtWidgets import (
 )
 
 from oblivion.config import Settings
-from oblivion.code_mods import CodeModEngine, resolve_code_change_request
+from oblivion.code_mods import resolve_code_change_request
+from oblivion.execution import ExecutionEnvironment
 from oblivion.core import OblivionCore
 from oblivion.inference import LocalModel, ModelNotConfiguredError, InferenceInterruptedError
 from oblivion.hardware import detect_hardware, runtime_defaults, recommended_model_targets
@@ -133,6 +134,21 @@ class GenerationWorker(QObject):
                 for item in self.messages
             ]
             code_request = resolve_code_change_request(code_messages)
+            if is_source_inspection_request(latest_user) and not code_request:
+                try:
+                    reply = ExecutionEnvironment().run_tool_loop(
+                        self.messages, self.model, cancel=self.cancel,
+                    )
+                except InferenceInterruptedError:
+                    raise
+                except Exception as exc:
+                    reply = (
+                        "Project inspection or execution did not complete. "
+                        f"{type(exc).__name__}: {exc}"
+                    )
+                self.store.append_message_content(self.assistant_message_id, reply)
+                self.chunk.emit(reply)
+                return
             from oblivion.research import ResearchEngine, research_request
             research_query = research_request(latest_user)
             if research_query and not code_request:
@@ -168,7 +184,7 @@ class GenerationWorker(QObject):
             )
             if code_request or repair_followup:
                 try:
-                    result = CodeModEngine().apply_request(
+                    result = ExecutionEnvironment().apply_project_change(
                         code_request or latest_user, self.model
                     )
                     operations = result.get("operations", [])
