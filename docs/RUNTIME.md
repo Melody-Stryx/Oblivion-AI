@@ -27,6 +27,10 @@ Commands from the project environment:
 
 The equivalent installed command is `oblivion-runtime`.
 
+## Automated validation
+
+The runtime lifecycle test suite exercises heartbeat publication, graceful stop, stale-state detection, single-instance ownership, and detached start/status/stop. The Windows CI job runs these lifecycle tests against the Windows-specific mutex implementation and parses the PowerShell launcher. These automated checks pass; they do not replace acceptance testing on the target Windows installation.
+
 ## Current boundaries
 
 This is the lifecycle foundation, not yet the complete autonomous runtime.
