@@ -1004,7 +1004,10 @@ class OblivionCore:
         interest = " ".join(str(interest).split())[:240]
         if len(thought) < 30 or not reasoning or not isinstance(evidence, list):
             return None
-        confidence = float(confidence)
+        try:
+            confidence = float(confidence)
+        except (TypeError, ValueError):
+            return None
         if not math.isfinite(confidence) or confidence < 0.65 or confidence > 1.0:
             return None
         grounded = []
@@ -1041,14 +1044,14 @@ class OblivionCore:
             )
         return experience_id
 
-    def inner_life_context(self, limit: int = 6) -> str:
+    def inner_life_context(self, limit: int = 4) -> str:
         """Return recent first-person reflections for continuity in later reasoning."""
         with self._connect() as db:
             rows = db.execute(
                 """SELECT summary,details,source,confidence,created_at
                    FROM core_experiences WHERE kind='inner_reflection'
                    ORDER BY created_at DESC LIMIT ?""",
-                (max(1, min(int(limit), 12)),),
+                (max(1, min(int(limit), 6)),),
             ).fetchall()
         if not rows:
             return ""
@@ -1070,7 +1073,7 @@ class OblivionCore:
             if evidence:
                 line += "\n  Grounding: " + "; ".join(
                     f"{item.get('speaker', 'source')}: {item.get('excerpt', '')}"
-                    for item in evidence[:3] if isinstance(item, dict)
+                    for item in evidence[:2] if isinstance(item, dict)
                 )
             lines.append(line)
         return (
