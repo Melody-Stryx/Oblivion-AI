@@ -467,7 +467,7 @@ class CodeStudyEngine:
             if term not in {"your", "this", "that", "with", "from", "current", "identify"}
         }
         architecture_request = bool(re.search(
-            r"\\b(architecture|overall|system|optim(?:ize|ise|ization|isation)s?|improvement|inspect|review)\\b",
+            r"\b(architecture|overall|system|optim(?:ize|ise|ization|isation)s?|improvement|inspect|review)\b",
             query, re.IGNORECASE,
         ))
         architecture_priority = {
