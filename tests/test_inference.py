@@ -468,3 +468,52 @@ def test_debug_visible_thinking_does_not_change_adaptive_budget_when_already_dee
         show_thinking=True,
     ))
     assert fake.kwargs["reasoning_budget"] == 384
+
+def test_template_system_order_error_retries_with_instructions_in_user_message():
+    class FakeModel:
+        def __init__(self):
+            self.calls = []
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.calls.append(messages)
+            if any(item.get("role") == "system" for item in messages):
+                raise ValueError("System message must be at the beginning.")
+            return iter([{
+                "choices": [{"delta": {"content": "Architecture inspection complete."}}]
+            }])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+
+    result = "".join(runtime.stream([
+        {"role": "user", "content": "Inspect your current architecture."},
+        {"role": "system", "content": "You are Oblivion. Be accurate."},
+    ]))
+
+    assert result == "Architecture inspection complete."
+    assert len(fake.calls) == 2
+    assert fake.calls[0][0]["role"] == "system"
+    assert all(item["role"] != "system" for item in fake.calls[1])
+    assert "You are Oblivion. Be accurate." in fake.calls[1][0]["content"]
+    assert "Inspect your current architecture." in fake.calls[1][0]["content"]
+
+
+def test_complete_also_retries_template_system_order_error():
+    class FakeModel:
+        def create_chat_completion(self, *, messages, **kwargs):
+            if any(item.get("role") == "system" for item in messages):
+                raise ValueError("System message must be at the beginning.")
+            return iter([{
+                "choices": [{"delta": {"content": "Recovered completion."}}]
+            }])
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+
+    result = runtime.complete([
+        {"role": "system", "content": "Follow these instructions."},
+        {"role": "user", "content": "Explain the failure."},
+    ])
+
+    assert result == "Recovered completion."

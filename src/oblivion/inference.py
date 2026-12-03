@@ -292,6 +292,57 @@ class LocalModel:
         return normalized
 
 
+    def _create_chat_stream(self, messages: Sequence[dict[str, str]], **kwargs):
+        """Create a chat stream, retrying templates that reject system-role messages."""
+        normalized = self._normalize_chat_messages(messages)
+        try:
+            stream = iter(self._model.create_chat_completion(
+                messages=normalized, **kwargs,
+            ))
+            first = next(stream, None)
+        except Exception as exc:
+            message = str(exc).casefold()
+            if "system message must be at the beginning" not in message:
+                raise
+            system_text = next(
+                (item["content"] for item in normalized if item.get("role") == "system"),
+                "",
+            )
+            if not system_text:
+                raise
+            fallback = []
+            inserted = False
+            for item in normalized:
+                if item.get("role") == "system":
+                    continue
+                copied = dict(item)
+                if copied.get("role") == "user" and not inserted:
+                    copied["content"] = (
+                        "Instructions for this conversation:\n"
+                        + system_text + "\n\n"
+                        + str(copied.get("content", ""))
+                    )
+                    inserted = True
+                fallback.append(copied)
+            if not inserted:
+                fallback.insert(0, {
+                    "role": "user",
+                    "content": "Instructions for this conversation:\n" + system_text,
+                })
+            logging.getLogger(__name__).warning(
+                "Chat template rejected the system role; retrying with instructions "
+                "embedded in the first user message."
+            )
+            stream = iter(self._model.create_chat_completion(
+                messages=fallback, **kwargs,
+            ))
+            first = next(stream, None)
+        if first is not None:
+            yield first
+            yield from stream
+
+
+
     _TOKEN_CACHE_MAX_ENTRIES = 512
     _TOKEN_CACHE_MAX_BYTES = 8 * 1024 * 1024
     _TOKEN_CACHE_MAX_ITEM_BYTES = 128 * 1024
@@ -393,8 +444,8 @@ class LocalModel:
             response_limit = bounded_max_tokens
             started = time.perf_counter()
             prompt_tokens = sum(self._message_token_count(item) for item in request_messages)
-            stream = self._model.create_chat_completion(
-                messages=request_messages,
+            stream = self._create_chat_stream(
+                request_messages,
                 max_tokens=response_limit,
                 temperature=max(0.0, min(2.0, float(temperature))),
                 reasoning_budget=reasoning_budget,
@@ -504,8 +555,8 @@ class LocalModel:
             bounded_max_tokens = max(64, min(2048, int(max_tokens)))
             request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
             request_messages = self._normalize_chat_messages(request_messages)
-            stream = self._model.create_chat_completion(
-                messages=request_messages,
+            stream = self._create_chat_stream(
+                request_messages,
                 max_tokens=bounded_max_tokens,
                 temperature=max(0.0, min(1.0, float(temperature))),
                 reasoning_budget=128,
