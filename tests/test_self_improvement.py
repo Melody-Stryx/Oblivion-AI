@@ -694,6 +694,11 @@ def test_developed_self_model_rejects_fabricated_and_single_source_stable_claims
         "screen_observation", "A single observed event.",
         details="One source only.", source="test:single", confidence=0.9,
     )
+    core.record_experience(
+        "screen_observation", "A separate unrelated event.",
+        details="This second record does not support the proposed claims.",
+        source="test:unrelated", confidence=0.9,
+    )
 
     class Model:
         def complete(self, messages, **kwargs):
