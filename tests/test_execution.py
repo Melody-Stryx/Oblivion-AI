@@ -1,0 +1,134 @@
+import json
+
+import pytest
+
+from oblivion.execution import ExecutionEnvironment
+
+
+class FakeModel:
+    def __init__(self, responses):
+        self.responses = iter(responses)
+        self.calls = []
+
+    def complete(self, messages, **kwargs):
+        self.calls.append(messages)
+        return next(self.responses)
+
+
+def _project(tmp_path):
+    source = tmp_path / "src" / "oblivion" / "sample.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("VALUE = 42\n", encoding="utf-8")
+    return source
+
+
+def test_tool_loop_executes_selected_read_and_returns_actual_result(tmp_path):
+    source = _project(tmp_path)
+    model = FakeModel([
+        json.dumps({
+            "action": "read_project_file",
+            "arguments": {"path": "src/oblivion/sample.py"},
+        }),
+        json.dumps({"action": "finish", "answer": "The value is 42."}),
+    ])
+    environment = ExecutionEnvironment(tmp_path)
+
+    answer = environment.run_tool_loop(
+        [{"role": "user", "content": "Read the sample module."}], model,
+    )
+
+    assert answer == "The value is 42."
+    assert len(model.calls) == 2
+    assert "ACTUAL TOOL RESULT" in model.calls[1][-1]["content"]
+    assert "VALUE = 42" in model.calls[1][-1]["content"]
+    assert source.is_file()
+
+
+def test_execution_tools_can_search_and_list_project_files(tmp_path):
+    _project(tmp_path)
+    environment = ExecutionEnvironment(tmp_path)
+
+    listing = environment.execute("list_project_files", {"prefix": "src"}, object())
+    search = environment.execute(
+        "search_project", {"query": "VALUE", "prefix": "src"}, object(),
+    )
+
+    assert listing["count"] == 1
+    assert listing["files"][0]["path"] == "src/oblivion/sample.py"
+    assert search["matches"][0]["line"] == 1
+    assert "VALUE = 42" in search["matches"][0]["text"]
+
+
+def test_execution_environment_rejects_paths_outside_project(tmp_path):
+    environment = ExecutionEnvironment(tmp_path)
+
+    with pytest.raises(ValueError):
+        environment.execute(
+            "read_project_file", {"path": "../outside.txt"}, object(),
+        )
+
+
+def test_project_change_tool_uses_existing_reversible_code_editor(tmp_path, monkeypatch):
+    _project(tmp_path)
+    environment = ExecutionEnvironment(tmp_path)
+    expected = {"files": ["src/oblivion/sample.py"], "checks": {"tests": "passed"}}
+    calls = []
+
+    def apply(request, model, *, background=False):
+        calls.append((request, model, background))
+        return expected
+
+    monkeypatch.setattr(environment.editor, "apply_request", apply)
+    model = object()
+    result = environment.execute(
+        "apply_project_change",
+        {"request": "Improve the sample module."},
+        model,
+    )
+
+    assert result == expected
+    assert calls == [("Improve the sample module.", model, False)]
+
+
+def test_test_tool_reports_isolated_validation_results(tmp_path, monkeypatch):
+    environment = ExecutionEnvironment(tmp_path)
+    monkeypatch.setattr(environment.editor, "_validate_and_test", lambda changes: {
+        "syntax": "passed", "tests": "passed", "test_output": "12 passed",
+    })
+
+    result = environment.execute("run_project_tests", {}, object())
+
+    assert result == {
+        "syntax": "passed",
+        "tests": "passed",
+        "output": "12 passed",
+        "execution": "temporary validation workspace",
+    }
+
+
+def test_command_tool_rejects_arbitrary_shell_commands(tmp_path):
+    environment = ExecutionEnvironment(tmp_path)
+
+    with pytest.raises(ValueError, match="Unsupported command"):
+        environment.execute(
+            "run_project_command",
+            {"command": "powershell Remove-Item"},
+            object(),
+        )
+
+
+def test_cancelled_execution_does_not_start_a_tool(tmp_path):
+    from threading import Event
+    from oblivion.inference import InferenceInterruptedError
+
+    event = Event()
+    event.set()
+    model = FakeModel([json.dumps({"action": "finish", "answer": "unused"})])
+
+    with pytest.raises(InferenceInterruptedError):
+        ExecutionEnvironment(tmp_path).run_tool_loop(
+            [{"role": "user", "content": "Inspect the project."}],
+            model,
+            cancel=event,
+        )
+    assert model.calls == []
