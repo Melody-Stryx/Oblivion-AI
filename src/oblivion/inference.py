@@ -593,7 +593,11 @@ class LocalModel:
             completion_options = {
                 "max_tokens": bounded_max_tokens,
                 "temperature": max(0.0, min(1.0, float(temperature))),
-                "reasoning_budget": 128,
+                # Tool actions are protocol output, not a conversational answer.
+                # Allowing a reasoning pass here lets some models emit channel
+                # tokens and consume the constrained JSON response budget before
+                # producing the required action envelope.
+                "reasoning_budget": 0 if structured_json else 128,
                 "stream": True,
             }
             if structured_json:
