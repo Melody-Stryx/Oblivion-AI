@@ -310,6 +310,12 @@ class ExecutionEnvironment:
             try:
                 action = self._parse_action(raw)
             except (ValueError, json.JSONDecodeError) as exc:
+                invalid_action_attempts += 1
+                if invalid_action_attempts >= 2:
+                    raise RuntimeError(
+                        "The model failed to produce a valid tool action twice. "
+                        "Project execution stopped rather than claiming work was completed."
+                    ) from exc
                 transcript.extend([
                     {"role": "assistant", "content": raw[:5000]},
                     {"role": "user", "content": (
