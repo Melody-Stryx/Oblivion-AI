@@ -16,11 +16,14 @@ from typing import Any
 from oblivion.code_mods import CodeModEngine
 from oblivion.inference import InferenceInterruptedError
 from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
+from oblivion.config import data_directory
+from oblivion.mod_health import ModHealth
 
 
 _TOOL_GUIDANCE = """You have access to real project execution tools. Select actions by returning
 exactly one JSON object and no Markdown:
 {"action":"inspect_project","arguments":{}}
+{"action":"inspect_runtime","arguments":{}}
 {"action":"list_project_files","arguments":{"prefix":"src/oblivion"}}
 {"action":"read_project_file","arguments":{"path":"src/oblivion/app.py"}}
 {"action":"search_project","arguments":{"query":"GenerationWorker","prefix":"src"}}
@@ -58,6 +61,7 @@ class ExecutionEnvironment:
     def tool_catalog() -> list[dict[str, str]]:
         return [
             {"name": "inspect_project", "description": "Refresh the source architecture map and retrieve current code-study notes."},
+            {"name": "inspect_runtime", "description": "Inspect Oblivion runtime health, pending mod failures, and recent self-change history."},
             {"name": "list_project_files", "description": "List project files and their source summaries, optionally under a relative prefix."},
             {"name": "read_project_file", "description": "Read one bounded, non-sensitive project file."},
             {"name": "search_project", "description": "Search project text files for a literal phrase, optionally under a prefix."},
@@ -86,6 +90,32 @@ class ExecutionEnvironment:
             "module_count": len(snapshot.get("modules", {})),
             "capabilities": snapshot.get("capabilities", []),
             "project_root": str(self.root),
+        }
+
+    def _inspect_runtime(self) -> dict[str, Any]:
+        state_root = data_directory()
+        try:
+            runtime = json.loads((state_root / "runtime_status.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            runtime = {"state": "unavailable"}
+        try:
+            history = json.loads((state_root / "code_mod_history.json").read_text(encoding="utf-8"))
+            if not isinstance(history, list):
+                history = []
+        except (OSError, ValueError):
+            history = []
+        return {
+            "runtime": runtime,
+            "pending_mod_failures": ModHealth(self.root).pending_failures(),
+            "recent_code_changes": [
+                {
+                    "request": str(item.get("request", ""))[:400],
+                    "files": item.get("files", []),
+                    "checks": item.get("checks", {}),
+                    "result": item.get("result", ""),
+                }
+                for item in history[-12:] if isinstance(item, dict)
+            ],
         }
 
     def _list_files(self, prefix: str = "") -> dict[str, Any]:
@@ -188,6 +218,8 @@ class ExecutionEnvironment:
             raise ValueError("Tool arguments must be a JSON object.")
         if name == "inspect_project":
             return self._inspect_project()
+        if name == "inspect_runtime":
+            return self._inspect_runtime()
         if name == "list_project_files":
             return self._list_files(str(arguments.get("prefix", "")))
         if name == "read_project_file":
