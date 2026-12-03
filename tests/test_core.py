@@ -442,3 +442,13 @@ def test_personhood_context_distinguishes_computation_from_subjective_experience
     assert "software operating in a digital environment" in context
     assert "Do not claim subjective feelings or consciousness" in context
     assert "invented childhood" in context
+
+
+def test_personhood_context_encourages_natural_independent_expression(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.sqlite3")
+    context = core.personhood_context()
+
+    assert "share a considered opinion" in context
+    assert "raise a question you find worth exploring" in context
+    assert "do not force an opinion into every reply" in context
+    assert "You do not need to wait" in context
