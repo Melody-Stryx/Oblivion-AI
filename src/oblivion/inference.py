@@ -475,10 +475,24 @@ class LocalModel:
             request_messages = self._normalize_chat_messages(request_messages)
             started = time.perf_counter()
             prompt_tokens = sum(self._message_token_count(item) for item in request_messages)
+            model_name = Path(self._loaded_path or "").name.casefold()
+            if "gpt-oss" in model_name or "gpt_oss" in model_name:
+                # GPT-OSS is trained for its native MXFP4 weights and the
+                # recommended sampling profile is temperature/top_p 1.0
+                # with no repetition penalty.
+                sampling_options = {
+                    "temperature": 1.0,
+                    "top_p": 1.0,
+                    "repeat_penalty": 1.0,
+                }
+            else:
+                sampling_options = {
+                    "temperature": max(0.0, min(2.0, float(temperature))),
+                }
             stream = self._create_chat_stream(
                 request_messages,
                 max_tokens=response_limit,
-                temperature=max(0.0, min(2.0, float(temperature))),
+                **sampling_options,
                 reasoning_budget=reasoning_budget,
                 stream=True,
             )
@@ -601,9 +615,20 @@ class LocalModel:
                         if message.get("role") == "user" and isinstance(message.get("content"), str):
                             message["content"] = message["content"].rstrip() + "\n/no_think"
                             break
+            model_name = Path(self._loaded_path or "").name.casefold()
+            if "gpt-oss" in model_name or "gpt_oss" in model_name:
+                sampling_options = {
+                    "temperature": 1.0,
+                    "top_p": 1.0,
+                    "repeat_penalty": 1.0,
+                }
+            else:
+                sampling_options = {
+                    "temperature": max(0.0, min(1.0, float(temperature))),
+                }
             completion_options = {
                 "max_tokens": bounded_max_tokens,
-                "temperature": max(0.0, min(1.0, float(temperature))),
+                **sampling_options,
                 # Tool actions are protocol output, not a conversational answer.
                 # Allowing a reasoning pass here lets some models emit channel
                 # tokens and consume the constrained JSON response budget before
