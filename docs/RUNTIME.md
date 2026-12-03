@@ -55,7 +55,7 @@ The desktop application now uses a conservative initial inference profile:
 - A 16 GB GPU uses an 8K context recommendation rather than 16K.
 - A valid, explicitly configured GGUF model is preserved at startup instead of being silently replaced by a new hardware recommendation.
 
-These are conservative defaults, not a hard GPU utilisation limiter. The model is still fully GPU-offloaded when loaded, and token generation can still saturate GPU compute. The next resource-control increment must measure inference-time pressure and enforce a configurable VRAM/compute budget without starving foreground applications or consuming excessive CPU through unnecessary layer offload.
+These are conservative defaults, not a hard GPU utilisation limiter. The model is still fully GPU-offloaded when loaded, and token generation can still saturate GPU compute. Background completion now checks CPU and RAM pressure before starting, defers when CPU reaches 70% or RAM reaches 88% (or less than 3 GB is available), and uses two llama.cpp CPU threads when the binding supports runtime thread adjustment. Foreground streaming restores the configured thread count. This is a protective gate, not a complete continuous GPU/VRAM governor; the next resource-control increment must still enforce a configurable VRAM/compute budget without starving foreground applications or consuming excessive CPU through unnecessary layer offload.
 
 - Closing the desktop window leaves the supervisor running. Closing Windows or terminating the supervisor process ends it; operating-system startup recovery and service installation are not part of this first increment.
 
