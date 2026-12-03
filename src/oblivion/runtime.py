@@ -234,7 +234,7 @@ def start_runtime(state_dir: Path | None = None) -> bool:
     log_dir = root / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_stream = (log_dir / "runtime.log").open("ab")
-    command = [sys.executable, "-m", "oblivion.runtime", "run"]
+    command = [sys.executable, "-m", "oblivion.runtime", "--state-dir", str(root), "run"]
     options: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
         "stdout": log_stream,
@@ -287,6 +287,7 @@ def stop_runtime(state_dir: Path | None = None, *, timeout: float = 15.0) -> boo
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manage Oblivion's independent runtime supervisor.")
+    parser.add_argument("--state-dir", type=Path, default=None)
     parser.add_argument("command", choices=("start", "run", "stop", "status"))
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -295,22 +296,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         if args.command == "start":
-            started = start_runtime()
+            started = start_runtime(args.state_dir)
             print("Oblivion runtime started." if started else "Oblivion runtime is already running.")
             return 0
         if args.command == "stop":
-            stopped = stop_runtime()
+            stopped = stop_runtime(args.state_dir)
             print("Oblivion runtime stopped." if stopped else "No running runtime supervisor was stopped.")
             return 0 if stopped else 1
         if args.command == "status":
-            status = _active_status()
+            status = _active_status(args.state_dir)
             if not status:
                 print("Oblivion runtime has not been started.")
                 return 1
             print(json.dumps(status, ensure_ascii=False, indent=2))
             return 0 if status.get("state") == "running" else 1
 
-        supervisor = RuntimeSupervisor()
+        supervisor = RuntimeSupervisor(args.state_dir)
         stop_event = supervisor._stop_event
 
         def request_shutdown(_signum, _frame) -> None:
