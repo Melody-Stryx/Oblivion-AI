@@ -244,7 +244,24 @@ class LocalModel:
         indexed = [(index, dict(message)) for index, message in enumerate(messages)]
         systems = [(i, m) for i, m in indexed if m.get("role") == "system"]
         conversation = [(i, m) for i, m in indexed if m.get("role") != "system"]
+        # The primary instructions remain first, but live evidence for the
+        # current task outranks optional identity, memory, and historical notes.
+        # Otherwise a long stack of generic system context can crowd out the
+        # source excerpts that a source-inspection request explicitly needs.
+        first_system_index = systems[0][0] if systems else -1
 
+        def system_priority(item):
+            index, message = item
+            content = self._message_text(message.get("content", ""))
+            if index == first_system_index:
+                return 0
+            if "CURRENT SOURCE INSPECTION" in content:
+                return 1
+            if "OBLIVION SELF-KNOWLEDGE" in content:
+                return 2
+            return 3
+
+        systems.sort(key=system_priority)
         selected: dict[int, dict[str, str]] = {}
         used_system = 0
         for index, message in systems:
