@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import time
+from collections import deque
+from datetime import datetime, timezone
 from typing import Any
 
 import psutil
@@ -19,6 +21,8 @@ class RuntimeMonitor:
         self._gpu_handles: list[Any] = []
         self._gpu_error: str | None = None
         self._last_processes: dict[int, psutil.Process] = {}
+        self._event_states: dict[str, bool] = {}
+        self._event_history: deque[dict[str, Any]] = deque(maxlen=20)
         # Prime non-blocking CPU counters; the first reading is otherwise meaningless.
         psutil.cpu_percent(interval=None)
         self._prime_process_counters()
@@ -122,6 +126,106 @@ class RuntimeMonitor:
             results.append(item)
         return results
 
+    def _update_event_condition(
+        self,
+        key: str,
+        active: bool,
+        *,
+        message: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        previous = self._event_states.get(key)
+        self._event_states[key] = active
+        if previous is active:
+            return
+        if previous is None and not active:
+            return
+        self._event_history.append({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "type": key,
+            "state": "active" if active else "cleared",
+            "severity": "warning" if active else "info",
+            "message": message,
+            "details": details or {},
+        })
+
+    def _update_events(
+        self,
+        *,
+        cpu_percent: float,
+        virtual_memory: Any,
+        swap: Any,
+        app_process: dict[str, Any] | None,
+        gpus: list[dict[str, Any]],
+        errors: list[str],
+    ) -> list[dict[str, Any]]:
+        self._update_event_condition(
+            "desktop_process",
+            app_process is not None,
+            message=(
+                "Oblivion desktop process detected."
+                if app_process is not None
+                else "Oblivion desktop process is no longer detected."
+            ),
+            details={"pid": app_process.get("pid")} if app_process else {},
+        )
+        conditions = [
+            ("cpu_pressure", cpu_percent >= 90.0, cpu_percent, "CPU utilisation"),
+        ]
+        if virtual_memory is not None:
+            conditions.append((
+                "memory_pressure",
+                float(virtual_memory.percent) >= 90.0,
+                float(virtual_memory.percent),
+                "Memory utilisation",
+            ))
+        if swap is not None:
+            conditions.append((
+                "swap_pressure",
+                float(swap.percent) >= 90.0,
+                float(swap.percent),
+                "Swap utilisation",
+            ))
+        for key, active, value, label in conditions:
+            self._update_event_condition(
+                key,
+                active,
+                message=f"{label} {'exceeded' if active else 'returned below'} the 90% threshold.",
+                details={"utilization_percent": round(value, 1), "threshold_percent": 90.0},
+            )
+        for gpu in gpus:
+            index = gpu.get("index")
+            used = gpu.get("memory_used_percent")
+            if used is None:
+                continue
+            active = float(used) >= 90.0
+            self._update_event_condition(
+                f"gpu_memory_pressure_{index}",
+                active,
+                message=(
+                    f"GPU {index} memory utilisation exceeded the 90% threshold."
+                    if active
+                    else f"GPU {index} memory utilisation returned below the 90% threshold."
+                ),
+                details={
+                    "gpu_index": index,
+                    "gpu_name": gpu.get("name", "NVIDIA GPU"),
+                    "utilization_percent": round(float(used), 1),
+                    "threshold_percent": 90.0,
+                },
+            )
+        self._update_event_condition(
+            "monitor_errors",
+            bool(errors),
+            message=(
+                "Runtime monitoring reported an error."
+                if errors
+                else "Runtime monitoring errors have cleared."
+            ),
+            details={"errors": errors[:5]},
+        )
+        return list(self._event_history)
+
     def snapshot(self) -> dict[str, Any]:
         """Return one bounded telemetry sample; unavailable metrics remain explicit."""
         captured_at = time.time()
@@ -148,8 +252,17 @@ class RuntimeMonitor:
             errors.append(f"GPU metrics: {type(exc).__name__}: {exc}"[:240])
             gpus = []
 
+        events = self._update_events(
+            cpu_percent=cpu_percent,
+            virtual_memory=virtual_memory,
+            swap=swap,
+            app_process=app_process,
+            gpus=gpus,
+            errors=errors,
+        )
         system: dict[str, Any] = {
             "captured_at": captured_at,
+            "events": events,
             "cpu_percent": round(max(0.0, cpu_percent), 1),
             "logical_cpu_count": psutil.cpu_count(logical=True),
             "physical_cpu_count": psutil.cpu_count(logical=False),
