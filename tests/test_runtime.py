@@ -28,7 +28,11 @@ def test_supervisor_runs_independently_and_stops_gracefully(tmp_path):
 
     status = _active_status(tmp_path)
     assert status["pid"] > 0
+    assert "system" in status
     assert status["instance_id"]
+    assert status["system"]["cpu_percent"] >= 0
+    assert "memory" in status["system"]
+    assert "gpus" in status["system"]
 
     assert supervisor.request_stop()
     worker.join(timeout=2.0)
