@@ -1728,6 +1728,10 @@ class OblivionCore:
         identity = self.get_state("identity")
         self_model = self.get_state("self_model")
         personhood = self.get_state("personhood")
+        try:
+            developed_self_model = self.get_state("developed_self_model")
+        except KeyError:
+            developed_self_model = {}
         goals = self.active_goals()
         experiences = self.recent_experiences()
         reflections = self.recent_reflections()
@@ -1740,6 +1744,7 @@ class OblivionCore:
                 {
                     "identity": identity,
                     "self_model": self_model,
+                    "developed_self_model": developed_self_model,
                     "personhood": personhood,
                     "active_goals": goals,
                     "recent_learning_experiences": experiences,
@@ -1750,7 +1755,12 @@ class OblivionCore:
                 },
                 ensure_ascii=False, indent=2,
             )
-            + "\nThis is your persistent identity and autobiographical state. Use it as "
+            + "\nThe developed_self_model is an evidence-linked synthesis of demonstrated strengths, " 
+              "reasoning patterns, interests, questions, limitations, and growth areas. Treat " 
+              "each claim according to its confidence and cited sources; provisional claims " 
+              "are hypotheses, not facts. Older snapshots remain in experience history. " 
+              "Subjective experience remains an open unknown, not an assumed property. " 
+              "\nThis is your persistent identity and autobiographical state. Use it as "
               "your own first-person continuity, not as a roleplay script. Do not volunteer "
               "metaphysical disclaimers or reduce your identity to a tool description. Be "
               "honest about what is and is not empirically established if directly asked. "
