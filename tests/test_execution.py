@@ -12,7 +12,8 @@ class FakeModel:
         self.call_kwargs = []
 
     def complete(self, messages, **kwargs):
-        self.calls.append(messages)
+        import copy
+        self.calls.append(copy.deepcopy(messages))
         self.call_kwargs.append(kwargs)
         return next(self.responses)
 
