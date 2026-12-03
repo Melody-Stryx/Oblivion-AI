@@ -1,7 +1,6 @@
 """Lightweight, privacy-conscious telemetry for Oblivion's persistent runtime."""
 from __future__ import annotations
 
-import os
 import time
 from typing import Any
 
@@ -18,6 +17,7 @@ class RuntimeMonitor:
         self.process_limit = max(1, min(20, int(process_limit)))
         self._nvml = None
         self._gpu_handles: list[Any] = []
+        self._gpu_error: str | None = None
         self._last_processes: dict[int, psutil.Process] = {}
         # Prime non-blocking CPU counters; the first reading is otherwise meaningless.
         psutil.cpu_percent(interval=None)
@@ -49,6 +49,7 @@ class RuntimeMonitor:
             # prevent the supervisor or CPU-only installations from operating.
             self._nvml = None
             self._gpu_handles = []
+            self._gpu_error = f"{type(exc).__name__}: {exc}"[:240]
 
     @staticmethod
     def _safe_process_record(process: psutil.Process) -> dict[str, Any] | None:
@@ -153,6 +154,11 @@ class RuntimeMonitor:
             "processes": processes,
             "oblivion_desktop": app_process or {"state": "not_detected"},
             "gpus": gpus,
+            "gpu_monitoring": {
+                "available": self._nvml is not None,
+                "device_count": len(self._gpu_handles),
+                "error": self._gpu_error,
+            },
             "monitor_errors": errors,
         }
         if virtual_memory is not None:
