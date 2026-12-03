@@ -571,13 +571,26 @@ def test_complete_also_retries_template_system_order_error():
     assert result == "Recovered completion."
 
 
-def test_complete_constrains_structured_json_output():
+def test_complete_constrains_structured_json_without_unsupported_template_kwargs():
     class FakeModel:
         def __init__(self):
+            self.messages = None
             self.kwargs = None
 
-        def create_chat_completion(self, *, messages, **kwargs):
-            self.kwargs = kwargs
+        # Match the supported completion arguments used by the installed
+        # llama-cpp-python adapter. An unsupported keyword must fail this test.
+        def create_chat_completion(
+            self, *, messages, max_tokens, temperature, reasoning_budget,
+            stream, response_format,
+        ):
+            self.messages = messages
+            self.kwargs = {
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+                "reasoning_budget": reasoning_budget,
+                "stream": stream,
+                "response_format": response_format,
+            }
             return iter([{
                 "choices": [{"delta": {"content": '{"action":"finish","answer":"Done."}'}}]
             }])
@@ -585,6 +598,7 @@ def test_complete_constrains_structured_json_output():
     runtime = LocalModel()
     fake = FakeModel()
     runtime._model = fake
+    runtime._loaded_path = "C:/models/Qwen3-14B-Q4_K_M.gguf"
 
     result = runtime.complete(
         [{"role": "user", "content": "Choose an execution action."}],
@@ -592,6 +606,7 @@ def test_complete_constrains_structured_json_output():
     )
 
     assert result == '{"action":"finish","answer":"Done."}'
+    assert fake.messages[-1]["content"].endswith("\\n/no_think")
     assert fake.kwargs["reasoning_budget"] == 0
     response_format = fake.kwargs["response_format"]
     assert response_format["type"] == "json_schema"
