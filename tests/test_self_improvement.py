@@ -721,7 +721,9 @@ def test_developed_self_model_rejects_fabricated_and_single_source_stable_claims
     result = engine._develop_self_model(model=Model(), core=core)
 
     assert result == {"status": "no_grounded_updates", "accepted": 0}
-    assert core.get_state("developed_self_model") == {}
+    import pytest
+    with pytest.raises(KeyError):
+        core.get_state("developed_self_model")
     assert not any(
         item["kind"] == "self_model_revision"
         for item in core.recent_experiences(limit=10)
