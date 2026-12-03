@@ -210,7 +210,8 @@ class SelfImprovementEngine:
             return True
 
     def should_run(self, store, core=None):
-        if CuriosityEngine().should_run():
+        curiosity_path = Path(self.path).with_name("curiosity.json")
+        if CuriosityEngine(state_path=curiosity_path).should_run():
             return True
         if CodeStudyEngine(self.root).has_pending():
             return True
@@ -726,7 +727,8 @@ class SelfImprovementEngine:
                 source="autonomous_self_evaluation", confidence=1.0,
             )
         try:
-            curiosity_result = CuriosityEngine().run_cycle(model=model, core=core)
+            curiosity_path = Path(self.path).with_name("curiosity.json")
+            curiosity_result = CuriosityEngine(state_path=curiosity_path).run_cycle(model=model, core=core)
         except InferenceInterruptedError:
             raise
         except Exception as exc:
