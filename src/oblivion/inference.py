@@ -598,7 +598,7 @@ class LocalModel:
                 if "qwen3" in model_name and "qwen3.5" not in model_name:
                     for message in reversed(request_messages):
                         if message.get("role") == "user" and isinstance(message.get("content"), str):
-                            message["content"] = message["content"].rstrip() + "\\n/no_think"
+                            message["content"] = message["content"].rstrip() + "\n/no_think"
                             break
             completion_options = {
                 "max_tokens": bounded_max_tokens,
