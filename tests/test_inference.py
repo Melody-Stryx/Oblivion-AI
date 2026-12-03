@@ -653,3 +653,62 @@ def test_complete_constrains_structured_json_without_unsupported_template_kwargs
     assert schema["properties"]["action"]["enum"][-1] == "finish"
     assert schema["required"] == ["action"]
     assert fake.kwargs["stream"] is True
+
+
+def test_background_completion_defers_when_cpu_is_busy(monkeypatch):
+    import pytest
+    from oblivion.inference import InferenceInterruptedError
+
+    class Memory:
+        percent = 40.0
+        available = 16 * (1024 ** 3)
+
+    class FakeModel:
+        calls = 0
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.calls += 1
+            return iter([{"choices": [{"delta": {"content": "should not run"}}]}])
+
+    monkeypatch.setattr("oblivion.inference.psutil.cpu_percent", lambda interval=None: 82.0)
+    monkeypatch.setattr("oblivion.inference.psutil.virtual_memory", lambda: Memory())
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+
+    with pytest.raises(InferenceInterruptedError, match="CPU load is 82%"):
+        runtime.complete([{"role": "user", "content": "Background task"}], background=True)
+    assert fake.calls == 0
+
+
+def test_background_completion_uses_two_threads_and_foreground_restores_configured_threads(monkeypatch):
+    class Memory:
+        percent = 40.0
+        available = 16 * (1024 ** 3)
+
+    class FakeModel:
+        def __init__(self):
+            self.thread_counts = []
+
+        def set_n_threads(self, count):
+            self.thread_counts.append(count)
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            return iter([{"choices": [{"delta": {"content": "done"}}]}])
+
+    monkeypatch.setattr("oblivion.inference.psutil.cpu_percent", lambda interval=None: 12.0)
+    monkeypatch.setattr("oblivion.inference.psutil.virtual_memory", lambda: Memory())
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._configured_threads = 8
+
+    assert runtime.complete(
+        [{"role": "user", "content": "Background task"}], background=True
+    ) == "done"
+    assert fake.thread_counts == [2]
+
+    assert "".join(runtime.stream(
+        [{"role": "user", "content": "Foreground chat"}]
+    )) == "done"
+    assert fake.thread_counts == [2, 8]
