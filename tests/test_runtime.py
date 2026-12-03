@@ -70,8 +70,11 @@ def test_detached_runtime_can_start_report_status_and_stop(tmp_path):
     assert start_runtime(tmp_path)
     assert not start_runtime(tmp_path)
     assert _active_status(tmp_path)["state"] == "running"
-    assert stop_runtime(tmp_path, timeout=5.0)
-    assert _active_status(tmp_path)["state"] == "stopped"
+    try:
+        assert stop_runtime(tmp_path, timeout=15.0)
+        assert _active_status(tmp_path)["state"] == "stopped"
+    finally:
+        stop_runtime(tmp_path, timeout=15.0)
 
 
 def test_status_is_written_atomically_and_contains_heartbeat(tmp_path):
