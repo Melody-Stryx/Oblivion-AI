@@ -342,12 +342,15 @@ class ExecutionEnvironment:
                         "Project execution stopped rather than claiming work was completed. "
                         + " | ".join(invalid_action_details)
                     ) from exc
+                # Never feed an untrusted model response back as message content.
+                # Some chat templates emit control/channel markers in raw output;
+                # replaying those markers as ordinary content breaks the next request.
                 transcript.extend([
-                    {"role": "assistant", "content": raw[:5000]},
+                    {"role": "assistant", "content": "I need to correct my tool selection."},
                     {"role": "user", "content": (
-                        "That was not a valid structured action. Return one JSON action from "
-                        "the tool protocol, or finish with {\"action\":\"finish\","
-                        "\"answer\":\"...\"}. Error: " + str(exc)
+                        "The previous tool selection was invalid. Return exactly one "
+                        "JSON action matching the required schema. Do not include "
+                        "channel markers, reasoning headers, or Markdown. Error: " + str(exc)
                     )},
                 ])
                 continue
