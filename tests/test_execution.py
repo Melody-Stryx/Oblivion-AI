@@ -132,3 +132,24 @@ def test_cancelled_execution_does_not_start_a_tool(tmp_path):
             cancel=event,
         )
     assert model.calls == []
+
+def test_runtime_tool_reads_only_oblivion_operational_state(tmp_path, monkeypatch):
+    from oblivion import execution
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "runtime_status.json").write_text(
+        json.dumps({"state": "running", "pid": 123}), encoding="utf-8",
+    )
+    (state / "code_mod_history.json").write_text(
+        json.dumps([{"request": "Improve source cache", "files": ["src/oblivion/self_knowledge.py"]}]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(execution, "data_directory", lambda: state)
+    monkeypatch.setattr(execution.ModHealth, "pending_failures", lambda self: [])
+
+    result = ExecutionEnvironment(tmp_path).execute("inspect_runtime", {}, object())
+
+    assert result["runtime"]["state"] == "running"
+    assert result["recent_code_changes"][0]["request"] == "Improve source cache"
+    assert result["pending_mod_failures"] == []
