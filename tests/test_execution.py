@@ -270,4 +270,4 @@ def test_read_project_file_accepts_only_path_and_returns_bounded_content(tmp_pat
         "read_project_file", {"path": "src/oblivion/sample.py"}, object(),
     )
 
-    assert result == {"path": "src/oblivion/sample.py", "content": "VALUE = 42\\n"}
+    assert result == {"path": "src/oblivion/sample.py", "content": "VALUE = 42\n"}
