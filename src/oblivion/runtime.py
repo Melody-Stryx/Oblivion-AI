@@ -93,6 +93,7 @@ class RuntimeSupervisor:
                 ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p
             ]
             kernel32.CreateMutexW.restype = ctypes.c_void_p
+            ctypes.set_last_error(0)
             handle = kernel32.CreateMutexW(
                 None, True, "Local\\OblivionRuntime-" + identity
             )
