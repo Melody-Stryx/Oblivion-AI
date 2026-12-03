@@ -618,7 +618,7 @@ def test_complete_constrains_structured_json_without_unsupported_template_kwargs
     assert response_format["type"] == "json_object"
     assert "schema" in response_format
     assert "json_schema" not in response_format
-    schema = response_format["json_schema"]["schema"]
+    schema = response_format["schema"]
     assert schema["properties"]["action"]["enum"][-1] == "finish"
     assert schema["required"] == ["action"]
     assert fake.kwargs["stream"] is True
