@@ -130,11 +130,24 @@ class OutputSanitizer:
                         return ""
                     self._discard_internal_reasoning = False
             else:
-                heading_line = line.strip().lstrip("#* ").casefold()
-                if any(heading_line.startswith(heading)
-                       for heading in self._INTERNAL_REASONING_HEADINGS):
+                heading_line = line.strip()
+                # Models often expose private planning as a numbered Markdown
+                # outline instead of labelling it "Thinking Process". Normalise
+                # list numbering and Markdown emphasis before checking headings.
+                heading_line = re.sub(r"^\\s*\\d+[.)]\\s*", "", heading_line)
+                heading_line = heading_line.lstrip("#*_ ").rstrip("*_ :").casefold()
+                internal_heading = any(
+                    heading_line.startswith(heading)
+                    for heading in self._INTERNAL_REASONING_HEADINGS
+                ) or heading_line in {
+                    "analyze the request", "analyse the request",
+                    "analysis of the request", "determine the persona's state",
+                    "determine the persona state", "instruction check",
+                    "determine intent", "analyze intent", "analyse intent",
+                }
+                if internal_heading:
                     self._discard_internal_reasoning = True
-                    self._line_start = line.endswith("\n") or line.endswith("\r")
+                    self._line_start = line.endswith("\\n") or line.endswith("\\r")
                     return ""
                 if self._INTERNAL_NARRATION.match(line.strip()):
                     self._discard_internal_narration = True
