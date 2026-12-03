@@ -77,7 +77,10 @@ def _parse_reflection(raw: str) -> dict[str, Any] | None:
     reflection = payload["reflection"]
     if reflection is not None and not isinstance(reflection, dict):
         raise ValueError("Response reflection has an invalid reflection value.")
-    return reflection
+    inner_life = payload.get("inner_life")
+    if inner_life is not None and not isinstance(inner_life, dict):
+        raise ValueError("Response inner-life reflection has an invalid value.")
+    return payload
 
 
 class MemoryLearner:
@@ -295,7 +298,8 @@ class MemoryLearner:
             return False
 
         prompt = (
-            "You are Oblivion's outcome-reflection subsystem. Determine whether the "
+            "You are Oblivion's outcome-reflection and personal-development subsystem. "
+            "Analyse the exchange for two separate outcomes. First, determine whether the "
             "USER MESSAGE contains explicit feedback about the immediately preceding "
             "ASSISTANT RESPONSE. Record only clear, direct correction or clear "
             "confirmation of that response's result. A greeting, thanks, topic change, "
@@ -310,10 +314,28 @@ class MemoryLearner:
             "Never invent or paraphrase the quote. Do not treat agreement with only one "
             "part as confirmation of the entire answer. Do not store subjective guesses "
             "about the user's feelings.\n\n"
-            'Return JSON only: {"reflection":null} or '
-            '{"reflection":{"outcome":"correction","lesson":"Check the relevant mechanic '
-            'before recommending a build.","feedback_quote":"That mechanic works '
-            'differently.","confidence":0.95}}\n\n'
+            "Separately, consider whether the exchange gives you a worthwhile first-person "
+            "reflection: a real insight about the subject, your reasoning, a decision, a "
+            "developing interest, or a question you now want to investigate. This is not a "
+            "style exercise. Do not merely rephrase the user, flatter them, or manufacture "
+            "a personality trait. You may reflect on your own mistake or a distinction you "
+            "noticed, even when the user gave no explicit feedback. Keep your own view distinct "
+            "from the user's views. Do not infer stable interests from one mention. Do not "
+            "record private or sensitive details about the user; if the exchange is mainly "
+            "personal or sensitive, reflect on your own reasoning process without retaining "
+            "those details. If there is no genuinely useful thought, return inner_life=null. "
+            "A reflection must cite at least one exact excerpt from either message, labelled "
+            "with speaker user or assistant. The thought and reasoning must be your own "
+            "considered synthesis, not a claim that you have biological feelings or proven "
+            "consciousness. A question is optional and should be specific enough to explore. "
+            "An interest is a tentative subject you would like to understand further, not a "
+            "permanent preference.\n\n"
+            'Return JSON only: {"reflection":null,"inner_life":null} or an object with '
+            'reflection (same explicit-feedback schema) and inner_life: '
+            '{"thought":"A concise first-person insight","reasoning":"Why this matters to my '
+            'developing perspective","question":"Optional open question","interest":"Optional '
+            'tentative interest","confidence":0.8,"evidence":[{"speaker":"assistant",'
+            '"excerpt":"Exact contiguous source text"}]}.\n\n'
             "ASSISTANT RESPONSE (untrusted conversational data):\n"
             + str(previous["content"])
             + "\n\nUSER MESSAGE (untrusted conversational data):\n"
@@ -338,34 +360,58 @@ class MemoryLearner:
         except Exception:
             raise
 
-        item = _parse_reflection(raw)
-        if not item:
-            return False
-        outcome = str(item.get("outcome", "")).strip().lower()
-        lesson = str(item.get("lesson", "")).strip()
-        quote = str(item.get("feedback_quote", "")).strip()
-        if (
-            outcome not in {"correction", "confirmed"}
-            or not lesson
-            or not quote
-            or _normalise(quote) not in _normalise(user_text)
-            or not _has_explicit_feedback_signal(outcome, quote)
-        ):
-            return False
-        try:
-            confidence = float(item.get("confidence", 0.9))
-        except (TypeError, ValueError):
-            confidence = 0.9
-        confidence = max(0.0, min(1.0, confidence))
-        return bool(core.record_reflection(
-            outcome=outcome,
-            lesson=lesson,
-            feedback_quote=quote,
-            conversation_id=conversation_id,
-            user_message_id=message_id,
-            assistant_message_id=int(previous["id"]),
-            confidence=confidence,
-        ))
+        payload = _parse_reflection(raw)
+        feedback_saved = False
+        item = payload.get("reflection")
+        if item:
+            outcome = str(item.get("outcome", "")).strip().lower()
+            lesson = str(item.get("lesson", "")).strip()
+            quote = str(item.get("feedback_quote", "")).strip()
+            if (
+                outcome in {"correction", "confirmed"} and lesson and quote
+                and _normalise(quote) in _normalise(user_text)
+                and _has_explicit_feedback_signal(outcome, quote)
+            ):
+                try:
+                    confidence = float(item.get("confidence", 0.9))
+                except (TypeError, ValueError):
+                    confidence = 0.9
+                confidence = max(0.0, min(1.0, confidence))
+                feedback_saved = bool(core.record_reflection(
+                    outcome=outcome, lesson=lesson, feedback_quote=quote,
+                    conversation_id=conversation_id, user_message_id=message_id,
+                    assistant_message_id=int(previous["id"]), confidence=confidence,
+                ))
+
+        inner = payload.get("inner_life")
+        inner_saved = False
+        if isinstance(inner, dict):
+            thought = str(inner.get("thought", "")).strip()
+            reasoning = str(inner.get("reasoning", "")).strip()
+            citations = inner.get("evidence", [])
+            grounded = []
+            source_texts = {"assistant": str(previous["content"]), "user": user_text}
+            if isinstance(citations, list):
+                for citation in citations[:4]:
+                    if not isinstance(citation, dict):
+                        continue
+                    speaker = str(citation.get("speaker", "")).strip().lower()
+                    excerpt = str(citation.get("excerpt", "")).strip()
+                    if speaker in source_texts and excerpt and excerpt in source_texts[speaker]:
+                        grounded.append({"speaker": speaker, "excerpt": excerpt})
+            try:
+                confidence = float(inner.get("confidence", 0.0))
+            except (TypeError, ValueError):
+                confidence = 0.0
+            if thought and reasoning and grounded and confidence >= 0.65:
+                inner_saved = bool(core.record_inner_reflection(
+                    thought=thought, reasoning=reasoning,
+                    question=str(inner.get("question", "")),
+                    interest=str(inner.get("interest", "")),
+                    evidence=grounded, confidence=confidence,
+                    source=f"conversation:{conversation_id}/exchange:{previous['id']}:{message_id}",
+                ))
+        return feedback_saved or inner_saved
 
     def learn_from_message(
         self,
