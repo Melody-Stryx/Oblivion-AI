@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from oblivion.config import data_directory
+from oblivion.runtime_monitor import RuntimeMonitor
 
 _LOG = logging.getLogger("oblivion.runtime")
 
@@ -79,6 +80,7 @@ class RuntimeSupervisor:
         self._lock_stream = None
         self._windows_mutex = None
         self._windows_kernel32 = None
+        self.monitor = RuntimeMonitor()
 
     def _acquire_lock(self) -> None:
         if os.name == "nt":
@@ -139,7 +141,9 @@ class RuntimeSupervisor:
             finally:
                 stream.close()
 
-    def _write_status(self, state: str, *, error: str = "") -> None:
+    def _write_status(
+        self, state: str, *, error: str = "", system: dict[str, Any] | None = None
+    ) -> None:
         previous = _read_json(self.status_path)
         payload = {
             "state": state,
@@ -149,7 +153,8 @@ class RuntimeSupervisor:
             "heartbeat_at": _now(),
             "updated_at": _now(),
             "error": error[:2000],
-            "supervisor_version": 1,
+            "supervisor_version": 2,
+            "system": system if system is not None else previous.get("system"),
         }
         if state == "running":
             payload["last_running_state"] = previous.get("last_running_state", "starting")
@@ -188,7 +193,15 @@ class RuntimeSupervisor:
             while not self._stop_event.is_set():
                 if self._stop_requested():
                     break
-                self._write_status("running")
+                try:
+                    system = self.monitor.snapshot()
+                except Exception as exc:
+                    _LOG.exception("Runtime monitoring sample failed.")
+                    system = {
+                        "captured_at": time.time(),
+                        "monitor_errors": [f"{type(exc).__name__}: {exc}"[:240]],
+                    }
+                self._write_status("running", system=system)
                 iterations += 1
                 if max_iterations is not None and iterations >= max_iterations:
                     break
