@@ -590,6 +590,16 @@ class LocalModel:
             bounded_max_tokens = max(64, min(2048, int(max_tokens)))
             request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
             request_messages = self._normalize_chat_messages(request_messages)
+            if structured_json and self._loaded_path:
+                # llama-cpp-python's create_chat_completion API does not expose
+                # chat_template_kwargs. Qwen3 supports the equivalent per-turn
+                # soft switch in the user message itself.
+                model_name = Path(self._loaded_path).name.casefold().replace("_", ".")
+                if "qwen3" in model_name and "qwen3.5" not in model_name:
+                    for message in reversed(request_messages):
+                        if message.get("role") == "user" and isinstance(message.get("content"), str):
+                            message["content"] = message["content"].rstrip() + "\\n/no_think"
+                            break
             completion_options = {
                 "max_tokens": bounded_max_tokens,
                 "temperature": max(0.0, min(1.0, float(temperature))),
@@ -601,11 +611,9 @@ class LocalModel:
                 "stream": True,
             }
             if structured_json:
-                # Qwen3-family templates can emit an analysis channel even when
-                # reasoning_budget is zero. Disable thinking at template level
-                # for protocol-only generations so the JSON action is emitted.
-                # llama-cpp-python forwards this to templates exposing this switch.
-                completion_options["chat_template_kwargs"] = {"enable_thinking": False}
+                # Qwen3's /no_think soft switch was added to the final user
+                # message above. Do not pass chat_template_kwargs: the
+                # llama-cpp-python create_chat_completion API rejects it.
                 # Constrain the model to the execution protocol itself, not just
                 # syntactically valid JSON. This prevents alternate keys and
                 # malformed action envelopes from reaching the dispatcher.
