@@ -47,7 +47,8 @@ _MODULE_ROLES = {
 
 
 _CAPABILITIES = [
-    {"name": "Current source and architecture self-inspection", "status": "implemented", "components": ["self_knowledge", "app"], "detail": "Can read selected current project source files, refresh a Python module/dependency map, and use source excerpts as evidence in responses. Inspection does not execute code or imply a complete audit."},
+    {"name": "Current source and architecture self-inspection", "status": "implemented", "components": ["self_knowledge", "execution", "app"], "detail": "Can select and invoke project tools to refresh architecture, list/search/read current files, and use actual results as evidence. Inspection does not imply a complete audit."},
+    {"name": "Shared project execution environment", "status": "implemented", "components": ["execution", "app", "self_improvement", "code_mods"], "detail": "Conversation and autonomous self-improvement share structured tool dispatch for project inspection, file access, source search, isolated project validation, read-only Git diagnostics, and reversible code changes. It does not expose unrestricted shell access or unrelated user files."},
     {"name": "Desktop chat", "status": "implemented", "components": ["app"]},
     {"name": "Local GGUF inference", "status": "implemented", "components": ["inference"]},
     {"name": "Streaming and cancellation", "status": "implemented", "components": ["app", "inference"]},
@@ -55,7 +56,7 @@ _CAPABILITIES = [
     {"name": "Hybrid historical retrieval", "status": "implemented", "components": ["memory", "semantic_memory", "storage"]},
     {"name": "Persistent identity and memory", "status": "implemented", "components": ["core", "learning"]},
     {"name": "Explicit-feedback reflection", "status": "implemented", "components": ["learning", "core"]},
-    {"name": "Reversible project-wide self-editing", "status": "implemented", "components": ["code_mods"], "detail": "Can create, update, and reversibly delete project files across application modules, tests, configuration, documentation, and launcher code through mods/. Changes are staged and checked before application."},
+    {"name": "Reversible project-wide self-editing", "status": "implemented", "components": ["execution", "code_mods"], "detail": "Can select the shared apply-project-change tool to create, update, and reversibly delete project files across application modules, tests, configuration, documentation, and launcher code through mods/. Changes are staged and checked before application."},
     {"name": "Automated project regression testing", "status": "partial", "components": ["code_mods", "mod_health"], "detail": "Runs project tests during code edits and startup mod health checks when pytest is installed. This is not an OS-level security sandbox or a guarantee of runtime correctness."},
     {"name": "Automatic mod fallback and repair support", "status": "implemented", "components": ["mod_health", "code_mods"], "detail": "Identifiable broken mods are disabled and their original files restored. Failed mod sources and diagnostics are retained for repair through the code editor."},
     {"name": "Prose punctuation enforcement", "status": "implemented", "components": ["text_policy", "app"], "detail": "Em dashes are replaced before generated text is displayed or saved, except inside code."},
