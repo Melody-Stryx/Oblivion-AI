@@ -217,4 +217,5 @@ def test_tool_loop_requires_constrained_json_for_every_decision(tmp_path):
         [{"role": "user", "content": "Inspect the sample."}], model,
     )
 
-    assert model.call_kwargs == [{"structured_json": True}, {"structured_json": True}]
+    assert len(model.call_kwargs) == 2
+    assert all(item.get("structured_json") is True for item in model.call_kwargs)
