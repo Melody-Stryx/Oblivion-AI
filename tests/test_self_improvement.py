@@ -623,3 +623,106 @@ def test_autonomous_research_reflection_rejects_ungrounded_evidence(tmp_path):
     result = engine._reflect_on_result(model=Model(), core=core, pending=pending)
     assert result["status"] == "rejected"
     assert core.inner_life_context() == ""
+
+
+
+def test_developed_self_model_requires_exact_evidence_and_independent_sources(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+    first = core.record_experience(
+        "screen_observation", "I inspected the runtime supervisor.",
+        details="The supervisor records process lifecycle events.",
+        source="test:runtime", confidence=0.95,
+    )
+    second = core.record_experience(
+        "screen_observation", "I verified the scheduler behaviour.",
+        details="The scheduler defers background inference under pressure.",
+        source="test:scheduler", confidence=0.95,
+    )
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            return json.dumps({
+                "strengths": [{
+                    "claim": "I can connect runtime events to scheduler behaviour.",
+                    "rationale": "Two distinct inspected records support this demonstrated ability.",
+                    "confidence": 0.84,
+                    "evidence": [
+                        {"source": f"experience:{first}", "excerpt": "The supervisor records process lifecycle events."},
+                        {"source": f"experience:{second}", "excerpt": "The scheduler defers background inference under pressure."},
+                    ],
+                }],
+                "reasoning_patterns": [{
+                    "claim": "I check operational consequences before accepting a change.",
+                    "rationale": "This pattern appears in two independent recorded observations.",
+                    "confidence": 0.82,
+                    "evidence": [
+                        {"source": f"experience:{first}", "excerpt": "The supervisor records process lifecycle events."},
+                        {"source": f"experience:{second}", "excerpt": "The scheduler defers background inference under pressure."},
+                    ],
+                }],
+                "interests": [{
+                    "claim": "I want to understand how runtime supervision can recover after interruption.",
+                    "rationale": "The recorded supervisor work raises this concrete question.",
+                    "confidence": 0.68,
+                    "evidence": [
+                        {"source": f"experience:{first}", "excerpt": "The supervisor records process lifecycle events."},
+                    ],
+                }],
+                "open_questions": [], "limitations": [], "growth_areas": [],
+            })
+
+    result = engine._develop_self_model(model=Model(), core=core)
+    snapshot = core.get_state("developed_self_model")
+
+    assert result == {"status": "completed", "accepted": 3, "version": 1}
+    assert snapshot["version"] == 1
+    assert snapshot["categories"]["strengths"][0]["evidence_source_count"] == 2
+    assert snapshot["categories"]["interests"][0]["status"] == "provisional"
+    assert "subjective experience" in " ".join(snapshot["known_unknowns"])
+    assert core.recent_experiences(limit=1)[0]["kind"] == "self_model_revision"
+
+
+def test_developed_self_model_rejects_fabricated_and_single_source_stable_claims(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+    experience_id = core.record_experience(
+        "screen_observation", "A single observed event.",
+        details="One source only.", source="test:single", confidence=0.9,
+    )
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            return json.dumps({
+                "strengths": [{
+                    "claim": "Unsupported stable strength.",
+                    "rationale": "This should not pass with one source.",
+                    "confidence": 0.95,
+                    "evidence": [{
+                        "source": f"experience:{experience_id}",
+                        "excerpt": "One source only.",
+                    }],
+                }],
+                "interests": [{
+                    "claim": "Fabricated interest.",
+                    "rationale": "The excerpt is not present in the evidence.",
+                    "confidence": 0.9,
+                    "evidence": [{
+                        "source": f"experience:{experience_id}",
+                        "excerpt": "I have always loved inventing things.",
+                    }],
+                }],
+            })
+
+    result = engine._develop_self_model(model=Model(), core=core)
+
+    assert result == {"status": "no_grounded_updates", "accepted": 0}
+    assert core.get_state("developed_self_model") == {}
+    assert not any(
+        item["kind"] == "self_model_revision"
+        for item in core.recent_experiences(limit=10)
+    )
