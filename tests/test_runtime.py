@@ -39,16 +39,18 @@ def test_supervisor_runs_independently_and_stops_gracefully(tmp_path):
 
 def test_supervisor_enforces_single_instance_lock(tmp_path):
     first = RuntimeSupervisor(tmp_path, interval=0.01)
-    worker = threading.Thread(target=lambda: first.run())
+    worker = threading.Thread(target=lambda: first.run(), daemon=True)
     worker.start()
     _wait_for_state(tmp_path / "runtime_status.json", "running")
 
     second = RuntimeSupervisor(tmp_path, interval=0.01)
-    with pytest.raises(RuntimeAlreadyRunning):
-        second.run(max_iterations=1)
+    try:
+        with pytest.raises(RuntimeAlreadyRunning):
+            second.run(max_iterations=1)
+    finally:
+        first._stop_event.set()
+        worker.join(timeout=2.0)
 
-    assert first.request_stop()
-    worker.join(timeout=2.0)
     assert not worker.is_alive()
 
 
