@@ -134,7 +134,7 @@ class OutputSanitizer:
                 # Models often expose private planning as a numbered Markdown
                 # outline instead of labelling it "Thinking Process". Normalise
                 # list numbering and Markdown emphasis before checking headings.
-                heading_line = re.sub(r"^\\s*\\d+[.)]\\s*", "", heading_line)
+                heading_line = re.sub(r"^\s*\d+[.)]\s*", "", heading_line)
                 heading_line = heading_line.lstrip("#*_ ").rstrip("*_ :").casefold()
                 internal_heading = any(
                     heading_line.startswith(heading)
@@ -147,7 +147,7 @@ class OutputSanitizer:
                 }
                 if internal_heading:
                     self._discard_internal_reasoning = True
-                    self._line_start = line.endswith("\\n") or line.endswith("\\r")
+                    self._line_start = line.endswith("\n") or line.endswith("\r")
                     return ""
                 if self._INTERNAL_NARRATION.match(line.strip()):
                     self._discard_internal_narration = True
