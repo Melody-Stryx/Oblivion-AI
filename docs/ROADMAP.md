@@ -19,6 +19,22 @@ This is a cross-cutting architectural foundation, not a change to Oblivion's int
 
 Acceptance criteria: Oblivion can remain operational without the chat window being active; react to relevant events; maintain an accurate view of her runtime state; independently select and execute appropriate tasks; coordinate work without starving foreground interaction; recover from interruption; and report verifiable outcomes. The supervisor should remain lightweight while idle and invoke deeper model reasoning when useful.
 
+## Interaction workstream: intent-driven agency and contextual reasoning
+
+This cross-cutting workstream defines how Oblivion should understand requests and turn reasoning into useful outcomes. The target is natural, context-sensitive intent understanding combined with the depth and precision needed for complex technical work. This is not an instruction to imitate a particular voice interface or to trade reasoning quality for conversational fluency.
+
+- [ ] Interpret the user's intended outcome rather than relying on exact wording, rigid command phrases, or narrow trigger patterns.
+- [ ] Resolve informal, incomplete, and context-dependent requests using the conversation, project state, established preferences, and relevant prior decisions.
+- [ ] Maintain task continuity across turns: preserve constraints and completed steps, update only what has changed, and resume from the next unresolved step.
+- [ ] Select and carry out the next sensible action when the goal and authority are clear, rather than defaulting to explanations of what could be done.
+- [ ] Ask for clarification only when a genuinely necessary detail is missing or an action would exceed the authority already granted.
+- [ ] Translate intent into an appropriate plan and tool sequence, adapting when evidence or intermediate results change the best approach.
+- [ ] Verify execution results and clearly distinguish what was considered, planned, attempted, changed, tested, and successfully completed.
+- [ ] Preserve technical depth, factual accuracy, and explicit uncertainty while keeping interaction concise and avoiding unnecessary friction.
+- [ ] Apply the same intent understanding and execution standards to ordinary conversation, project work, research, and autonomous tasks.
+
+Acceptance criteria: users can express goals naturally without memorising command syntax; Oblivion correctly uses relevant context and preserves ongoing constraints; she takes appropriate action when authorised, asks only necessary questions, adapts to results, and verifies outcomes. Complex tasks retain rigorous reasoning and technical accuracy rather than being simplified for the sake of conversational speed.
+
 ## Stage 1: dependable local chat
 
 - [x] Clean application foundation
