@@ -84,6 +84,27 @@ def test_detached_runtime_can_start_report_status_and_stop(tmp_path):
         stop_runtime(tmp_path, timeout=15.0)
 
 
+def test_startup_accepts_a_different_live_supervisor_after_launch_race(tmp_path, monkeypatch):
+    from oblivion import runtime
+
+    class ExistingHealthySupervisor:
+        pid = 54321
+        returncode = None
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(runtime.subprocess, "Popen", lambda *args, **kwargs: ExistingHealthySupervisor())
+    monkeypatch.setattr(
+        runtime,
+        "_active_status",
+        lambda _root: {"state": "running", "pid": 12345},
+    )
+
+    # The status belongs to the other process that won the single-instance race.
+    assert runtime.start_runtime(tmp_path)
+
+
 def test_dead_starting_process_is_reported_as_stale(tmp_path):
     status_path = tmp_path / "runtime_status.json"
     status_path.write_text(
