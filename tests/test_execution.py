@@ -165,6 +165,7 @@ def test_model_can_choose_to_apply_a_change_and_reason_from_validation(tmp_path,
         "checks": {"syntax": "passed", "tests": "passed"},
     })
     model = FakeModel([
+        json.dumps({"action": "inspect_project", "arguments": {}}),
         json.dumps({
             "action": "apply_project_change",
             "arguments": {"request": "Improve the sample module based on the inspection."},
@@ -181,8 +182,9 @@ def test_model_can_choose_to_apply_a_change_and_reason_from_validation(tmp_path,
     )
 
     assert "staged" in answer
-    assert "ACTUAL TOOL RESULT" in model.calls[1][-1]["content"]
-    assert '"tests": "passed"' in model.calls[1][-1]["content"]
+    assert len(model.calls) == 3
+    assert "ACTUAL TOOL RESULT" in model.calls[2][-1]["content"]
+    assert '"tests": "passed"' in model.calls[2][-1]["content"]
 
 
 def test_tool_loop_refuses_to_finish_without_successful_inspection(tmp_path):
