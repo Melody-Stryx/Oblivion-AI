@@ -5,6 +5,15 @@ from oblivion.storage import ConversationStore
 from oblivion.self_knowledge import CodeStudyEngine
 
 
+def _mark_curiosity_not_due(engine):
+    from datetime import datetime, timezone
+    curiosity_path = engine.path.with_name("curiosity.json")
+    curiosity_path.write_text(
+        json.dumps({"queue": [], "last_discovery_at": datetime.now(timezone.utc).isoformat()}),
+        encoding="utf-8",
+    )
+
+
 def test_review_runs_after_one_new_user_message(tmp_path, monkeypatch):
     from oblivion.mod_health import ModHealth
     monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
@@ -24,6 +33,7 @@ def test_review_runs_after_one_new_user_message(tmp_path, monkeypatch):
         "last_self_evaluation_attempt_at": recent,
         "last_opinion_review_attempt_at": recent,
     })
+    _mark_curiosity_not_due(engine)
     assert not engine.should_run(store)
 
     store.add_message(conversation, "user", "Another new message")
@@ -146,6 +156,7 @@ def test_time_based_reviews_are_independent_of_learning_count(tmp_path, monkeypa
         "last_self_evaluation_attempt_at": recent,
         "last_opinion_review_attempt_at": recent,
     })
+    _mark_curiosity_not_due(engine)
     assert not engine.should_run(store, core=core)
 
     for index in range(6):
