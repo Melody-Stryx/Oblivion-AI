@@ -517,3 +517,36 @@ def test_autonomous_review_receives_bounded_active_goals(tmp_path):
     }]
     core.update_goal(goal_id, status="paused")
     assert engine._active_goal_context(core) == []
+
+def test_curiosity_queue_discovers_and_deduplicates_questions(tmp_path):
+    from oblivion.self_improvement import CuriosityEngine
+
+    core = OblivionCore(tmp_path / "curiosity.db")
+    engine = CuriosityEngine(state_path=tmp_path / "curiosity.json")
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            return json.dumps({"investigations": [
+                {"question": "How does adaptive scheduling improve local AI responsiveness?",
+                 "reason": "It may improve resource-aware background work.",
+                 "expected_learning": "Understand scheduling strategies and trade-offs."},
+                {"question": "How does adaptive scheduling improve local AI responsiveness?",
+                 "reason": "Duplicate.", "expected_learning": "Duplicate."},
+                {"question": "What is the user's private address?",
+                 "reason": "Not appropriate.", "expected_learning": "Private data."},
+            ]})
+
+    state = engine._load()
+    assert engine._discover(model=Model(), core=core, state=state) == 1
+    saved = engine._load()
+    assert len(saved["queue"]) == 1
+    assert saved["queue"][0]["status"] == "queued"
+    assert saved["queue"][0]["question"].startswith("How does adaptive scheduling")
+
+
+def test_curiosity_parser_rejects_invalid_payload(tmp_path):
+    import pytest
+    from oblivion.self_improvement import CuriosityEngine
+
+    with pytest.raises(ValueError):
+        CuriosityEngine(state_path=tmp_path / "curiosity.json")._parse('{"questions":[]}')
