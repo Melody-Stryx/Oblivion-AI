@@ -229,7 +229,7 @@ def _runtime_log_tail(path: Path, *, lines: int = 12) -> str:
         content = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return ""
-    return "\\n".join(content[-lines:])
+    return "\n".join(content[-lines:])
 
 
 def start_runtime(state_dir: Path | None = None) -> bool:
