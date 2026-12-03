@@ -10,6 +10,7 @@ This is a cross-cutting architectural foundation, not a change to Oblivion's int
   - [ ] Develop an expressive, persistent individual perspective through grounded interests, observations, questions, opinions, and revisions, and allow relevant thoughts to surface naturally in conversation.
     - [x] Persist source-grounded first-person reflections, questions and emerging interests from ordinary exchanges, retrieve them in future conversations, and use them as evidence when forming or revising independent opinions.
     - [x] Turn independently selected research into source-grounded reflections, preserve the decision to investigate, and resume reflection if background inference is interrupted.
+  - [x] Synthesize an evidence-linked developmental self-model covering demonstrated strengths, recurring reasoning patterns, interests, open questions, limitations, and growth areas; require independent evidence for stable patterns, preserve revision history, and keep subjective experience explicitly unknown.
 - [ ] Build an event-driven autonomous loop: observe, update context, identify worthwhile goals or tasks, prioritise, plan, act, verify outcomes, and retain relevant experience.
 - [ ] Persist goals, plans, task state, decisions, and execution results so work can resume safely after interruption or restart.
 - [ ] Coordinate foreground conversation, perception, research, memory, learning, and self-improvement through a shared resource-aware scheduler.
