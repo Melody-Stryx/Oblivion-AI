@@ -219,7 +219,7 @@ def _pid_is_alive(pid: object) -> bool:
 def _active_status(state_dir: Path | None = None) -> dict[str, Any]:
     root = Path(state_dir or data_directory())
     status = _read_json(root / "runtime_status.json")
-    if status.get("state") == "running" and not _pid_is_alive(status.get("pid")):
+    if status.get("state") in {"starting", "running"} and not _pid_is_alive(status.get("pid")):
         status["state"] = "stale"
     return status
 
