@@ -8,6 +8,7 @@ from pathlib import Path
 from oblivion.config import data_directory
 from oblivion.inference import InferenceInterruptedError
 from oblivion.code_mods import CodeModEngine
+from oblivion.execution import ExecutionEnvironment
 from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
 
 
@@ -860,7 +861,9 @@ class SelfImprovementEngine:
                 f"Verification: {candidate['verification']}\nImplementation: {candidate['request']}"
                 + research_context
             )
-            applied = editor.apply_request(task, model, background=True)
+            applied = ExecutionEnvironment(self.root).apply_project_change(
+                task, model, background=True,
+            )
             state.update(last_result="change_staged", last_change_files=applied["files"])
             self._save(state)
             core.record_experience(
