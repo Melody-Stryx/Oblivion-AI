@@ -19,6 +19,7 @@ def data_directory() -> Path:
 @dataclass(slots=True)
 class Settings:
     model_path: str = ""
+    fallback_model_path: str = ""
     mmproj_path: str = ""
     context_size: int = 8192
     max_tokens: int = 1024
@@ -40,6 +41,7 @@ class Settings:
             raw = json.loads(target.read_text(encoding="utf-8"))
             return cls(
                 model_path=str(raw.get("model_path", "")),
+                fallback_model_path=str(raw.get("fallback_model_path", "")),
                 mmproj_path=str(raw.get("mmproj_path", "")),
                 context_size=_bounded_int(raw.get("context_size"), 8192, 2048, 32768),
                 max_tokens=_bounded_int(raw.get("max_tokens"), 1024, 64, 8192),
