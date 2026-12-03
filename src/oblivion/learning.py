@@ -353,7 +353,7 @@ class MemoryLearner:
                     },
                     {"role": "user", "content": prompt},
                 ],
-                max_tokens=350,
+                max_tokens=550,
                 temperature=0.0,
                 background=True,
             )
