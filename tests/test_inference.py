@@ -404,6 +404,28 @@ def test_load_configures_native_multimodal_handler(tmp_path, monkeypatch):
     assert "chat_handler" not in captured
 
 
+def test_structured_json_disables_template_thinking_and_uses_schema():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return iter([{"choices": [{"delta": {"content": '{\"action\":\"finish\",\"answer\":\"ok\"}'}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+
+    assert runtime.complete(
+        [{"role": "system", "content": "Return an action."},
+         {"role": "user", "content": "Inspect the project."}],
+        structured_json=True,
+    ) == '{"action":"finish","answer":"ok"}'
+    assert fake.kwargs["reasoning_budget"] == 0
+    assert fake.kwargs["chat_template_kwargs"] == {"enable_thinking": False}
+    assert fake.kwargs["response_format"]["type"] == "json_schema"
+
 def test_reasoning_is_visible_only_when_debug_setting_is_enabled():
     chunks = iter(["Answer ", "<think>private reasoning", "</think>", " done"])
     assert "".join(_filter_reasoning_chunks(chunks, include_reasoning=True)) == (
