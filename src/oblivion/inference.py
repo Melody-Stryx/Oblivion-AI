@@ -576,8 +576,9 @@ class LocalModel:
         temperature: float = 0.1,
         background: bool = False,
         cancel: Event | None = None,
+        structured_json: bool = False,
     ) -> str:
-        """Run a bounded completion; foreground cancellation and background pre-emption are honoured."""
+        """Run a bounded completion; optionally constrain output to a JSON object."""
         background_cancel = self._background_cancel if background else None
         with self._lock:
             if self._model is None:
@@ -589,13 +590,16 @@ class LocalModel:
             bounded_max_tokens = max(64, min(2048, int(max_tokens)))
             request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
             request_messages = self._normalize_chat_messages(request_messages)
-            stream = self._create_chat_stream(
-                request_messages,
-                max_tokens=bounded_max_tokens,
-                temperature=max(0.0, min(1.0, float(temperature))),
-                reasoning_budget=128,
-                stream=True,
-            )
+            completion_options = {
+                "max_tokens": bounded_max_tokens,
+                "temperature": max(0.0, min(1.0, float(temperature))),
+                "reasoning_budget": 128,
+                "stream": True,
+            }
+            if structured_json:
+                # llama.cpp applies a JSON grammar for this response format.
+                completion_options["response_format"] = {"type": "json_object"}
+            stream = self._create_chat_stream(request_messages, **completion_options)
             chunks: list[str] = []
             for chunk in stream:
                 if (cancel is not None and cancel.is_set()) or (
