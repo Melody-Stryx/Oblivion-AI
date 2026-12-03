@@ -233,7 +233,12 @@ class LocalModel:
         context_limit = self._context_limit()
         if context_limit_override is not None:
             context_limit = min(context_limit, max(2048, int(context_limit_override)))
-        output_reserve = min(max(64, int(max_tokens)), max(64, context_limit // 4))
+        # Reserve the complete generation allowance, including private reasoning.
+        # Leaving only a quarter of the context caused reasoning-heavy turns to
+        # exhaust their output budget before the user-facing answer began.
+        output_reserve = min(
+            max(64, int(max_tokens)), max(64, context_limit - 512),
+        )
         input_budget = max(256, context_limit - output_reserve - 128)
         system_budget = min(input_budget // 2, int(context_limit * 0.42))
         indexed = [(index, dict(message)) for index, message in enumerate(messages)]
@@ -439,9 +444,17 @@ class LocalModel:
                 context_limit_override=prompt_context_limit,
             )
             request_messages = self._normalize_chat_messages(request_messages)
-            # Fast-path reasoning is disabled, but the configured answer budget
-            # still applies. The former 384-token cap caused unexplained cut-offs.
-            response_limit = bounded_max_tokens
+            # llama.cpp's max_tokens covers both reasoning and answer tokens.
+            # Keep the configured answer allowance intact and add a separate
+            # reasoning allowance, rather than making the two compete.
+            reasoning_reserve = 0
+            if reasoning_budget:
+                available_context = max(0, self._context_limit() - bounded_max_tokens - 512)
+                reasoning_reserve = min(
+                    max(1024, reasoning_budget * 8),
+                    available_context,
+                )
+            response_limit = bounded_max_tokens + reasoning_reserve
             started = time.perf_counter()
             prompt_tokens = sum(self._message_token_count(item) for item in request_messages)
             stream = self._create_chat_stream(
@@ -520,10 +533,11 @@ class LocalModel:
                     generation_seconds = max(0.001, finished - (first_token_at or started))
                     total_seconds = finished - started
                     logging.getLogger(__name__).info(
-                        "Inference complete: total=%.2fs, time_to_first_token=%.2fs, prompt_tokens~%d, output_tokens~%d, generation_speed=%.2f tok/s, finish_reason=%s, cancelled=%s",
+                        "Inference complete: total=%.2fs, time_to_first_token=%.2fs, prompt_tokens~%d, output_tokens~%d, generation_speed=%.2f tok/s, finish_reason=%s, answer_budget=%d, reasoning_reserve=%d, cancelled=%s",
                         total_seconds, (first_token_at - started) if first_token_at else total_seconds,
                         prompt_tokens, output_tokens, output_tokens / generation_seconds,
-                        finish_reason or "unknown", bool(cancel and cancel.is_set()),
+                        finish_reason or "unknown", bounded_max_tokens, reasoning_reserve,
+                        bool(cancel and cancel.is_set()),
                     )
 
             first_visible = False
@@ -535,7 +549,7 @@ class LocalModel:
                     )
                 yield visible
             if finish_reason == "length" and not (cancel and cancel.is_set()):
-                yield "\n\n[Response truncated: the configured output token limit was reached.]"
+                yield "\n\n[Generation limit reached before a complete response was produced.]"
 
     def complete(
         self,
