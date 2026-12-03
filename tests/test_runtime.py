@@ -95,11 +95,11 @@ def test_startup_accepts_a_different_live_supervisor_after_launch_race(tmp_path,
             return None
 
     monkeypatch.setattr(runtime.subprocess, "Popen", lambda *args, **kwargs: ExistingHealthySupervisor())
-    monkeypatch.setattr(
-        runtime,
-        "_active_status",
-        lambda _root: {"state": "running", "pid": 12345},
-    )
+    statuses = iter((
+        {"state": "stale", "pid": 99999},
+        {"state": "running", "pid": 12345},
+    ))
+    monkeypatch.setattr(runtime, "_active_status", lambda _root: next(statuses))
 
     # The status belongs to the other process that won the single-instance race.
     assert runtime.start_runtime(tmp_path)
