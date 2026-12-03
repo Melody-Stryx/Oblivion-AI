@@ -224,14 +224,6 @@ def _active_status(state_dir: Path | None = None) -> dict[str, Any]:
     return status
 
 
-def _runtime_log_tail(path: Path, *, lines: int = 12) -> str:
-    try:
-        content = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return ""
-    return "\n".join(content[-lines:])
-
-
 def start_runtime(state_dir: Path | None = None) -> bool:
     """Start the supervisor in a detached process; return False if already active."""
     root = Path(state_dir or data_directory())
@@ -268,26 +260,13 @@ def start_runtime(state_dir: Path | None = None) -> bool:
         if status.get("state") == "running" and status.get("pid") == process.pid:
             return True
         if process.poll() is not None:
-            detail = _runtime_log_tail(log_dir / "runtime.log")
             raise RuntimeError(
                 f"Runtime supervisor exited during startup (code {process.returncode}). "
-                f"Log: {detail or 'No diagnostic output was recorded.'}"
+                f"See {log_dir / 'runtime.log'}."
             )
         time.sleep(0.1)
-
-    # A process that never publishes its startup state must not be left running
-    # invisibly in the background.
-    if process.poll() is None:
-        process.terminate()
-        try:
-            process.wait(timeout=3.0)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=3.0)
-    detail = _runtime_log_tail(log_dir / "runtime.log")
     raise RuntimeError(
-        "Runtime supervisor did not report healthy startup. "
-        f"Log: {detail or 'No diagnostic output was recorded.'}"
+        f"Runtime supervisor did not report healthy startup. See {log_dir / 'runtime.log'}."
     )
 
 
