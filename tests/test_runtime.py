@@ -74,6 +74,15 @@ def test_detached_runtime_can_start_report_status_and_stop(tmp_path):
         stop_runtime(tmp_path, timeout=15.0)
 
 
+def test_dead_starting_process_is_reported_as_stale(tmp_path):
+    status_path = tmp_path / "runtime_status.json"
+    status_path.write_text(
+        json.dumps({"state": "starting", "pid": 99999999}),
+        encoding="utf-8",
+    )
+    assert _active_status(tmp_path)["state"] == "stale"
+
+
 def test_status_is_written_atomically_and_contains_heartbeat(tmp_path):
     supervisor = RuntimeSupervisor(tmp_path, interval=0.01)
     supervisor.run(max_iterations=1)
