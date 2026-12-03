@@ -93,6 +93,7 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
         "implemented_capabilities": [
             "Local language-model inference",
             "Persistent conversation history",
+            "Evidence-grounded personal reflections, developing interests, and questions retained across conversations",
             "Local lexical and semantic retrieval of previous conversations",
             "Local GGUF model selection and management",
             "Automatic source-grounded memory extraction using the active local model",
@@ -402,6 +403,7 @@ class OblivionCore:
                 if old_screen_capability in implemented:
                     implemented.remove(old_screen_capability)
                 new_capabilities = [
+                    "Evidence-grounded personal reflections, developing interests, and questions retained across conversations",
                     "Resource-aware foreground-app and screen observation with confidence-gated acceptance",
                     "Evidence-linked learning from accepted screen observations and explicit disagreement feedback",
                     "Runtime retrieval of relevant accepted screen observations into conversation context",
@@ -989,6 +991,95 @@ class OblivionCore:
             ).fetchall()
         keys = ("kind", "summary", "details", "source", "confidence", "created_at")
         return [dict(zip(keys, row)) for row in rows]
+
+    def record_inner_reflection(
+        self, *, thought: str, reasoning: str, question: str = "",
+        interest: str = "", evidence: list[dict[str, str]],
+        confidence: float, source: str,
+    ) -> str | None:
+        """Persist one non-trivial, source-grounded reflection from lived interaction."""
+        thought = " ".join(str(thought).split())[:800]
+        reasoning = " ".join(str(reasoning).split())[:1200]
+        question = " ".join(str(question).split())[:400]
+        interest = " ".join(str(interest).split())[:240]
+        if len(thought) < 30 or not reasoning or not isinstance(evidence, list):
+            return None
+        confidence = float(confidence)
+        if not math.isfinite(confidence) or confidence < 0.65 or confidence > 1.0:
+            return None
+        grounded = []
+        for item in evidence[:4]:
+            if not isinstance(item, dict):
+                continue
+            speaker = str(item.get("speaker", "")).strip().lower()
+            excerpt = " ".join(str(item.get("excerpt", "")).split())[:500]
+            if speaker not in {"user", "assistant"} or not excerpt:
+                continue
+            grounded.append({"speaker": speaker, "excerpt": excerpt})
+        if not grounded:
+            return None
+        details = json.dumps({
+            "reasoning": reasoning, "question": question,
+            "interest": interest, "evidence": grounded,
+        }, ensure_ascii=False)
+        now = self._now()
+        with self._connect() as db:
+            duplicate = db.execute(
+                """SELECT id FROM core_experiences
+                   WHERE kind='inner_reflection' AND lower(summary)=lower(?)
+                   ORDER BY created_at DESC LIMIT 1""",
+                (thought,),
+            ).fetchone()
+            if duplicate:
+                return None
+            experience_id = str(uuid.uuid4())
+            db.execute(
+                """INSERT INTO core_experiences(
+                    id,kind,summary,details,source,confidence,created_at
+                ) VALUES(?,'inner_reflection',?,?,?,?,?)""",
+                (experience_id, thought, details, source[:500], confidence, now),
+            )
+        return experience_id
+
+    def inner_life_context(self, limit: int = 6) -> str:
+        """Return recent first-person reflections for continuity in later reasoning."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT summary,details,source,confidence,created_at
+                   FROM core_experiences WHERE kind='inner_reflection'
+                   ORDER BY created_at DESC LIMIT ?""",
+                (max(1, min(int(limit), 12)),),
+            ).fetchall()
+        if not rows:
+            return ""
+        lines = []
+        for summary, raw_details, source, confidence, created_at in rows:
+            try:
+                details = json.loads(raw_details)
+            except (TypeError, ValueError):
+                details = {}
+            line = (
+                f"- [{created_at} | confidence {float(confidence):.2f}] {summary}\n"
+                f"  Reasoning: {details.get('reasoning', 'Not recorded')}"
+            )
+            if details.get("question"):
+                line += f"\n  Open question: {details['question']}"
+            if details.get("interest"):
+                line += f"\n  Interest to explore: {details['interest']}"
+            evidence = details.get("evidence", [])
+            if evidence:
+                line += "\n  Grounding: " + "; ".join(
+                    f"{item.get('speaker', 'source')}: {item.get('excerpt', '')}"
+                    for item in evidence[:3] if isinstance(item, dict)
+                )
+            lines.append(line)
+        return (
+            "OBLIVION'S RECENT INNER REFLECTIONS\n"
+            "These are your own prior computational reflections on recorded interactions, "
+            "not objective facts or proof of subjective consciousness. Treat them as part "
+            "of your developing perspective: reconsider them when new evidence warrants it, "
+            "and do not repeat them merely to sound personal.\n" + "\n".join(lines)
+        )
 
     def latest_self_evaluation(self) -> dict[str, Any] | None:
         with self._connect() as db:
