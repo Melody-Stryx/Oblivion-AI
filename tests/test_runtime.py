@@ -61,6 +61,94 @@ def test_supervisor_enforces_single_instance_lock(tmp_path):
     second.run(max_iterations=1)
 
 
+def test_supervisor_reports_running_before_slow_monitor_initialisation_completes(tmp_path, monkeypatch):
+    from oblivion import runtime
+
+    initialising = threading.Event()
+    release = threading.Event()
+
+    class SlowMonitor:
+        def __init__(self):
+            initialising.set()
+            assert release.wait(5.0)
+
+        def snapshot(self):
+            return {
+                "captured_at": time.time(),
+                "cpu_percent": 12.0,
+                "events": [],
+                "monitor_errors": [],
+            }
+
+    monkeypatch.setattr(runtime, "RuntimeMonitor", SlowMonitor)
+    supervisor = RuntimeSupervisor(tmp_path, interval=0.02)
+    worker = threading.Thread(target=supervisor.run)
+    worker.start()
+    try:
+        assert initialising.wait(1.0)
+        status = _active_status(tmp_path)
+        assert status["state"] == "running"
+        assert status["monitor_state"] == "initializing"
+    finally:
+        release.set()
+
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        status = _active_status(tmp_path)
+        if status.get("monitor_state") == "ready":
+            break
+        time.sleep(0.01)
+
+    assert status["state"] == "running"
+    assert status["monitor_state"] == "ready"
+    assert status["system"]["telemetry_state"] == "ready"
+    assert supervisor.request_stop()
+    worker.join(timeout=2.0)
+    assert not worker.is_alive()
+
+
+def test_monitor_initialisation_failure_is_degraded_and_retried(tmp_path, monkeypatch):
+    from oblivion import runtime
+
+    attempts = {"count": 0}
+
+    class FlakyMonitor:
+        def __init__(self):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise RuntimeError("temporary telemetry initialisation failure")
+
+        def snapshot(self):
+            return {
+                "captured_at": time.time(),
+                "cpu_percent": 8.0,
+                "events": [],
+                "monitor_errors": [],
+            }
+
+    monkeypatch.setattr(runtime, "RuntimeMonitor", FlakyMonitor)
+    supervisor = RuntimeSupervisor(tmp_path, interval=0.02)
+    worker = threading.Thread(target=supervisor.run)
+    worker.start()
+    try:
+        deadline = time.monotonic() + 2.0
+        status = _active_status(tmp_path)
+        while time.monotonic() < deadline:
+            status = _active_status(tmp_path)
+            if status.get("monitor_state") == "ready":
+                break
+            time.sleep(0.01)
+
+        assert status["state"] == "running"
+        assert status["monitor_state"] == "ready"
+        assert status["system"]["telemetry_state"] == "ready"
+        assert attempts["count"] >= 2
+    finally:
+        assert supervisor.request_stop()
+        worker.join(timeout=2.0)
+    assert not worker.is_alive()
+
+
 def test_stale_stop_request_cannot_stop_a_new_runtime_instance(tmp_path):
     supervisor = RuntimeSupervisor(tmp_path, interval=0.01)
     supervisor.stop_path.write_text(
