@@ -24,7 +24,13 @@ def test_supervisor_runs_independently_and_stops_gracefully(tmp_path):
     supervisor = RuntimeSupervisor(tmp_path, interval=0.01)
     worker = threading.Thread(target=supervisor.run)
     worker.start()
-    _wait_for_state(tmp_path / "runtime_status.json", "running")
+    status_path = tmp_path / "runtime_status.json"
+    _wait_for_state(status_path, "running")
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        if json.loads(status_path.read_text(encoding="utf-8")).get("system"):
+            break
+        time.sleep(0.01)
 
     status = _active_status(tmp_path)
     assert status["pid"] > 0
