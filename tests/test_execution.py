@@ -42,6 +42,7 @@ def test_tool_loop_executes_selected_read_and_returns_actual_result(tmp_path):
     assert answer == "The value is 42."
     assert len(model.calls) == 2
     assert all(call_kwargs.get("structured_json") is True for call_kwargs in model.call_kwargs)
+    assert "ACTUAL INITIAL PROJECT INSPECTION RESULT" in model.calls[0][-1]["content"]
     assert "ACTUAL TOOL RESULT" in model.calls[1][-1]["content"]
     assert "VALUE = 42" in model.calls[1][-1]["content"]
     assert source.is_file()
@@ -183,19 +184,23 @@ def test_model_can_choose_to_apply_a_change_and_reason_from_validation(tmp_path,
 
     assert "staged" in answer
     assert len(model.calls) == 3
+    assert "ACTUAL INITIAL PROJECT INSPECTION RESULT" in model.calls[0][-1]["content"]
     assert "ACTUAL TOOL RESULT" in model.calls[2][-1]["content"]
     assert '"tests": "passed"' in model.calls[2][-1]["content"]
 
 
-def test_tool_loop_refuses_to_finish_without_successful_inspection(tmp_path):
+def test_tool_loop_supplies_initial_inspection_before_model_decides(tmp_path):
     model = FakeModel([
-        json.dumps({"action": "finish", "answer": "I inspected everything."}),
+        json.dumps({"action": "finish", "answer": "I reviewed the project evidence."}),
     ])
 
-    with pytest.raises(RuntimeError, match="without successfully using an inspection tool"):
-        ExecutionEnvironment(tmp_path).run_tool_loop(
-            [{"role": "user", "content": "Inspect the project."}], model,
-        )
+    answer = ExecutionEnvironment(tmp_path).run_tool_loop(
+        [{"role": "user", "content": "Inspect the project."}], model,
+    )
+
+    assert answer == "I reviewed the project evidence."
+    assert len(model.calls) == 1
+    assert "ACTUAL INITIAL PROJECT INSPECTION RESULT" in model.calls[0][-1]["content"]
 
 
 def test_tool_loop_stops_after_repeated_invalid_actions(tmp_path):
@@ -221,3 +226,4 @@ def test_tool_loop_requires_constrained_json_for_every_decision(tmp_path):
 
     assert len(model.call_kwargs) == 2
     assert all(item.get("structured_json") is True for item in model.call_kwargs)
+    assert "ACTUAL INITIAL PROJECT INSPECTION RESULT" in model.calls[0][-1]["content"]
