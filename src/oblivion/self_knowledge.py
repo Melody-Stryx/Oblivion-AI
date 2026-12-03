@@ -18,12 +18,19 @@ from typing import Any
 from oblivion.config import data_directory
 
 def is_source_inspection_request(query: str) -> bool:
-    """Recognise requests that require current project source as evidence."""
-    return bool(re.search(
-        r"\b(inspect|review|audit|architecture|optim(?:ize|ise|ization|isation)s?|"
-        r"improvement|your code|source code|codebase)\b",
+    """Recognise project-scoped requests that need current source or execution tools."""
+    project_anchor = re.search(
+        r"\\b(oblivion|architecture|code|codebase|source(?:\\s+code|\\s+files?)?|"
+        r"project|repository|module|implementation|application|test suite|tests?)\\b",
         query, re.IGNORECASE,
-    ))
+    )
+    inspection_intent = re.search(
+        r"\\b(inspect|review|audit|optim(?:ize|ise|ization|isation)s?|improvement|"
+        r"examine|trace|search|read|list|find|run|execute|test|diagnos)\\b",
+        query, re.IGNORECASE,
+    )
+    return bool(project_anchor and inspection_intent)
+
 
 
 _MODULE_ROLES = {
