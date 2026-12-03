@@ -33,7 +33,9 @@ class ModelLibraryWorker(QObject):
 
     def run(self) -> None:
         try:
-            if self.operation == "discover":
+            if self.operation == "search":
+                result = self.manager.search_catalogue(self.repo_id)
+            elif self.operation == "discover":
                 result = self.manager.discover(self.repo_id)
             elif self.operation == "download" and self.model is not None:
                 result = self.manager.download(
@@ -93,9 +95,9 @@ class ModelLibraryDialog(QDialog):
         ))
         layout.addWidget(QLabel("Discover downloadable GGUF files"))
         repo_row = QHBoxLayout()
-        self.repo = QLineEdit("Qwen/Qwen3-VL-8B-Instruct-GGUF")
-        self.repo.setPlaceholderText("Hugging Face repository: owner/name")
-        find_button = QPushButton("Find models")
+        self.repo = QLineEdit()
+        self.repo.setPlaceholderText("Search models: e.g. Qwen 14B, coding, vision, fast chat")
+        find_button = QPushButton("Search catalogue")
         find_button.clicked.connect(self._discover)
         repo_row.addWidget(self.repo, 1)
         repo_row.addWidget(find_button)
@@ -242,8 +244,8 @@ class ModelLibraryDialog(QDialog):
             return
         self.remote.clear()
         self._start_worker(
-            ModelLibraryWorker("discover", self.manager, repo_id=self.repo.text().strip()),
-            "Searching Hugging Face…",
+            ModelLibraryWorker("search", self.manager, repo_id=self.repo.text().strip()),
+            "Searching Hugging Face catalogue…",
         )
 
     def _download(self) -> None:
