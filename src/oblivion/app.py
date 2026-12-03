@@ -904,6 +904,13 @@ class ChatWindow(QMainWindow):
     def _starter_model_ready(
         self, path: str, hardware_summary: str, threads: int, context_size: int
     ) -> None:
+        previous_model = Path(self.settings.model_path).expanduser() if self.settings.model_path else None
+        if (
+            ("gpt-oss" in Path(path).name.casefold() or "gpt_oss" in Path(path).name.casefold())
+            and previous_model is not None and previous_model.is_file()
+            and previous_model.resolve() != Path(path).expanduser().resolve()
+        ):
+            self.settings.fallback_model_path = str(previous_model)
         self.settings.model_path = path
         self.settings.mmproj_path = ""
         self.settings.threads = threads
