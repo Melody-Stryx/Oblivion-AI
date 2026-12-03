@@ -259,8 +259,10 @@ def start_runtime(state_dir: Path | None = None) -> bool:
         "close_fds": True,
     }
     if os.name == "nt":
+        # The supervisor is a background process, not a second terminal.
+        # CREATE_NO_WINDOW prevents python.exe from opening a blank console.
         options["creationflags"] = (
-            getattr(subprocess, "DETACHED_PROCESS", 0)
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         )
     else:
