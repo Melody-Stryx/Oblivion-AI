@@ -319,6 +319,7 @@ class ExecutionEnvironment:
         })
         successful_inspection = True
         invalid_action_attempts = 0
+        invalid_action_details: list[str] = []
         for step in range(self.MAX_STEPS):
             if cancel is not None and cancel.is_set():
                 raise InferenceInterruptedError("Project execution was cancelled.")
@@ -331,10 +332,15 @@ class ExecutionEnvironment:
                 action = self._parse_action(raw)
             except (ValueError, json.JSONDecodeError) as exc:
                 invalid_action_attempts += 1
+                invalid_action_details.append(
+                    f"Attempt {invalid_action_attempts}: {type(exc).__name__}: {exc}; "
+                    f"output={raw[:700]!r}"
+                )
                 if invalid_action_attempts >= 2:
                     raise RuntimeError(
                         "The model failed to produce a valid tool action twice. "
-                        "Project execution stopped rather than claiming work was completed."
+                        "Project execution stopped rather than claiming work was completed. "
+                        + " | ".join(invalid_action_details)
                     ) from exc
                 transcript.extend([
                     {"role": "assistant", "content": raw[:5000]},
