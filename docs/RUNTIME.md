@@ -44,6 +44,19 @@ This is the lifecycle foundation, not yet the complete autonomous runtime.
 - The desktop application still runs its existing timers and background workers.
 - Conversational source review and autonomous self-improvement now share the project-scoped execution interface. It exposes architecture and runtime-health inspection, bounded project file listing/reading/search, isolated project validation, read-only Git diagnostics, and reversible CodeModEngine changes. The model selects structured actions and receives their actual results. This interface is currently hosted by the desktop application; the independent supervisor does not yet own its scheduling or recovery.
 - The supervisor intentionally does not load another copy of the GGUF model. Running a second model process before inference ownership and resource coordination are designed would waste memory and could interfere with foreground chat.
+
+## Desktop-friendly inference baseline
+
+The desktop application now uses a conservative initial inference profile:
+
+- CPU inference threads are capped at 8, even on high-core-count CPUs.
+- llama.cpp prompt batches are reduced from 512 to 128 to smooth prefill bursts.
+- A 16 GB GPU is no longer treated as having enough headroom for a 12.1 GB GPT-OSS-20B weight set; that model is recommended only when at least 20 GB of VRAM is free.
+- A 16 GB GPU uses an 8K context recommendation rather than 16K.
+- A valid, explicitly configured GGUF model is preserved at startup instead of being silently replaced by a new hardware recommendation.
+
+These are conservative defaults, not a hard GPU utilisation limiter. The model is still fully GPU-offloaded when loaded, and token generation can still saturate GPU compute. The next resource-control increment must measure inference-time pressure and enforce a configurable VRAM/compute budget without starving foreground applications or consuming excessive CPU through unnecessary layer offload.
+
 - Closing the desktop window leaves the supervisor running. Closing Windows or terminating the supervisor process ends it; operating-system startup recovery and service installation are not part of this first increment.
 
 Do not describe the current heartbeat as continuous environmental awareness or autonomous task execution. Those capabilities require the later runtime workstreams.
