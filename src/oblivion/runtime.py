@@ -77,44 +77,66 @@ class RuntimeSupervisor:
         self.started_at: str | None = None
         self._stop_event = threading.Event()
         self._lock_stream = None
+        self._windows_mutex = None
+        self._windows_kernel32 = None
 
     def _acquire_lock(self) -> None:
+        if os.name == "nt":
+            import ctypes
+            import hashlib
+
+            identity = hashlib.sha256(
+                str(self.state_dir.resolve()).casefold().encode("utf-8")
+            ).hexdigest()[:24]
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateMutexW.argtypes = [
+                ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p
+            ]
+            kernel32.CreateMutexW.restype = ctypes.c_void_p
+            handle = kernel32.CreateMutexW(
+                None, True, "Local\\OblivionRuntime-" + identity
+            )
+            if not handle:
+                raise ctypes.WinError(ctypes.get_last_error())
+            if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+                kernel32.CloseHandle(handle)
+                raise RuntimeAlreadyRunning(
+                    "Oblivion's runtime supervisor is already running."
+                )
+            self._windows_mutex = handle
+            self._windows_kernel32 = kernel32
+            return
+
+        import fcntl
+
         stream = self.lock_path.open("a+b")
         try:
-            if os.name == "nt":
-                import msvcrt
-
-                stream.seek(0, os.SEEK_END)
-                if stream.tell() == 0:
-                    stream.write(b"\0")
-                    stream.flush()
-                stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except (OSError, BlockingIOError) as exc:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
             stream.close()
-            raise RuntimeAlreadyRunning("Oblivion's runtime supervisor is already running.") from exc
+            raise RuntimeAlreadyRunning(
+                "Oblivion's runtime supervisor is already running."
+            ) from exc
         self._lock_stream = stream
 
     def _release_lock(self) -> None:
-        stream, self._lock_stream = self._lock_stream, None
-        if stream is None:
+        if self._windows_mutex is not None:
+            handle, self._windows_mutex = self._windows_mutex, None
+            try:
+                self._windows_kernel32.ReleaseMutex(handle)
+            finally:
+                self._windows_kernel32.CloseHandle(handle)
+                self._windows_kernel32 = None
             return
-        try:
-            if os.name == "nt":
-                import msvcrt
 
-                stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
+        stream, self._lock_stream = self._lock_stream, None
+        if stream is not None:
+            try:
                 import fcntl
 
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
-        finally:
-            stream.close()
+            finally:
+                stream.close()
 
     def _write_status(self, state: str, *, error: str = "") -> None:
         previous = _read_json(self.status_path)
