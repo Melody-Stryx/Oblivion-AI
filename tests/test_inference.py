@@ -428,7 +428,9 @@ def test_structured_json_uses_supported_qwen3_thinking_switch_and_schema():
     assert fake.messages[-1]["content"].endswith("\n/no_think")
     assert fake.kwargs["reasoning_budget"] == 0
     assert "chat_template_kwargs" not in fake.kwargs
-    assert fake.kwargs["response_format"]["type"] == "json_schema"
+    assert fake.kwargs["response_format"]["type"] == "json_object"
+    assert "schema" in fake.kwargs["response_format"]
+    assert "json_schema" not in fake.kwargs["response_format"]
 
 def test_reasoning_is_visible_only_when_debug_setting_is_enabled():
     chunks = iter(["Answer ", "<think>private reasoning", "</think>", " done"])
