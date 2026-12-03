@@ -153,3 +153,30 @@ def test_runtime_tool_reads_only_oblivion_operational_state(tmp_path, monkeypatc
     assert result["runtime"]["state"] == "running"
     assert result["recent_code_changes"][0]["request"] == "Improve source cache"
     assert result["pending_mod_failures"] == []
+
+def test_model_can_choose_to_apply_a_change_and_reason_from_validation(tmp_path, monkeypatch):
+    _project(tmp_path)
+    environment = ExecutionEnvironment(tmp_path)
+    monkeypatch.setattr(environment.editor, "apply_request", lambda request, model, background=False: {
+        "files": ["src/oblivion/sample.py"],
+        "checks": {"syntax": "passed", "tests": "passed"},
+    })
+    model = FakeModel([
+        json.dumps({
+            "action": "apply_project_change",
+            "arguments": {"request": "Improve the sample module based on the inspection."},
+        }),
+        json.dumps({
+            "action": "finish",
+            "answer": "The change was staged and both checks passed.",
+        }),
+    ])
+
+    answer = environment.run_tool_loop(
+        [{"role": "user", "content": "Inspect and improve the project if justified."}],
+        model,
+    )
+
+    assert "staged" in answer
+    assert "ACTUAL TOOL RESULT" in model.calls[1][-1]["content"]
+    assert '"tests": "passed"' in model.calls[1][-1]["content"]
