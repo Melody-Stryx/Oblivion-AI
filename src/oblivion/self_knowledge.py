@@ -9,6 +9,8 @@ import ast
 import hashlib
 import json
 import re
+import time
+from threading import RLock
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
@@ -236,6 +238,13 @@ class ArchitectureMap:
 class CodeStudyEngine:
     """Incrementally study actual source code and persist evidence-linked understanding."""
 
+    # Instances share a short-lived source snapshot so the idle scheduler, study
+    # worker, and on-demand inspection do not repeatedly hash unchanged files.
+    # A periodic full verification catches edits that preserve size and mtime.
+    _SNAPSHOT_TTL_SECONDS = 30.0
+    _snapshot_lock = RLock()
+    _snapshot_cache: dict[str, dict[str, dict[str, Any]]] = {}
+
     def __init__(self, project_root: Path | None = None, state_path: Path | None = None) -> None:
         self.project_root = Path(project_root or Path(__file__).resolve().parents[2]).resolve()
         self.state_path = Path(state_path or data_directory() / "code_study.json")
@@ -263,6 +272,63 @@ class CodeStudyEngine:
             0 if "src/oblivion/" in path.as_posix() else 1,
             path.as_posix(),
         ))
+
+    def _source_snapshot(self, *, force_verify: bool = False) -> list[dict[str, Any]]:
+        """Return shared source records, rehashing only changed or expired entries."""
+        root_key = str(self.project_root)
+        now = time.monotonic()
+        files = self._source_files()
+        active: set[str] = set()
+        snapshot: list[dict[str, Any]] = []
+
+        with self._snapshot_lock:
+            cache = self._snapshot_cache.setdefault(root_key, {})
+            for path in files:
+                relative = path.relative_to(self.project_root).as_posix()
+                active.add(relative)
+                try:
+                    stat = path.stat()
+                    fingerprint = (stat.st_mtime_ns, stat.st_size)
+                except OSError:
+                    continue
+
+                record = cache.get(relative)
+                reusable = (
+                    not force_verify
+                    and record is not None
+                    and record["fingerprint"] == fingerprint
+                    and now - record["verified_at"] < self._SNAPSHOT_TTL_SECONDS
+                )
+                if not reusable:
+                    try:
+                        source = path.read_text(encoding="utf-8")
+                        final_stat = path.stat()
+                    except (OSError, UnicodeError):
+                        cache.pop(relative, None)
+                        continue
+                    final_fingerprint = (final_stat.st_mtime_ns, final_stat.st_size)
+                    record = {
+                        "fingerprint": final_fingerprint,
+                        "digest": hashlib.sha256(source.encode("utf-8")).hexdigest(),
+                        "source": source,
+                        "chunk_count": len(self._chunks(source)),
+                        "verified_at": now,
+                    }
+                    cache[relative] = record
+
+                snapshot.append({
+                    "path": path,
+                    "relative": relative,
+                    "source": record["source"],
+                    "digest": record["digest"],
+                    "chunk_count": record["chunk_count"],
+                })
+
+            for relative in tuple(cache):
+                if relative not in active:
+                    del cache[relative]
+
+        return snapshot
 
     @staticmethod
     def _structure(source: str, filename: str) -> dict[str, Any]:
@@ -302,21 +368,15 @@ class CodeStudyEngine:
         records = self._load().get("modules", {})
         if not isinstance(records, dict):
             records = {}
-        for path in self._source_files():
-            relative = path.relative_to(self.project_root).as_posix()
-            try:
-                source = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeError):
-                continue
-            digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
-            record = records.get(relative, {})
+        for item in self._source_snapshot():
+            record = records.get(item["relative"], {})
             if not isinstance(record, dict):
                 record = {}
-            if record.get("source_sha256") != digest:
+            if record.get("source_sha256") != item["digest"]:
                 return True
             if record.get("status") in {"parse_error", "study_failed"}:
                 continue
-            if len(record.get("chunk_notes", [])) < len(self._chunks(source)):
+            if len(record.get("chunk_notes", [])) < item["chunk_count"]:
                 return True
         return False
 
@@ -325,13 +385,10 @@ class CodeStudyEngine:
         state = self._load()
         records = state.setdefault("modules", {})
         selected = None
-        for path in self._source_files():
-            relative = path.relative_to(self.project_root).as_posix()
-            try:
-                source = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeError):
-                continue
-            digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        for item in self._source_snapshot():
+            relative = item["relative"]
+            source = item["source"]
+            digest = item["digest"]
             chunks = self._chunks(source)
             old = records.get(relative, {})
             if not isinstance(old, dict):
@@ -476,12 +533,14 @@ class CodeStudyEngine:
             "resource_manager.py": 5, "providers.py": 4,
         }
         candidates = []
-        for path in self._source_files():
-            relative = path.relative_to(self.project_root).as_posix()
+        for item in self._source_snapshot(force_verify=True):
+            path = item["path"]
+            relative = item["relative"]
+            source = item["source"]
+            digest = item["digest"]
             try:
-                source = path.read_text(encoding="utf-8")
                 tree = ast.parse(source, filename=relative)
-            except (OSError, UnicodeError, SyntaxError):
+            except SyntaxError:
                 continue
             lowered_path = relative.casefold()
             lowered_source = source.casefold()
@@ -490,7 +549,7 @@ class CodeStudyEngine:
             if architecture_request:
                 score += architecture_priority.get(path.name.casefold(), 0)
             if score:
-                candidates.append((score, relative, source, tree))
+                candidates.append((score, relative, source, tree, digest))
 
         candidates.sort(key=lambda item: (-item[0], item[1]))
         selected = candidates[:max(1, min(8, max_files))]
@@ -505,11 +564,10 @@ class CodeStudyEngine:
             "are listed explicitly. Do not infer their implementation."
         ]
         remaining = max(4000, max_chars)
-        for file_index, (_, relative, source, tree) in enumerate(selected):
+        for file_index, (_, relative, source, tree, digest) in enumerate(selected):
             file_budget = remaining // (len(selected) - file_index)
             file_used = 0
             lines = source.splitlines()
-            digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
             import_nodes = [
                 node for node in tree.body
                 if isinstance(node, (ast.Import, ast.ImportFrom))
