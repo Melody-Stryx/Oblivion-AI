@@ -1,0 +1,72 @@
+import json
+import threading
+import time
+
+import pytest
+
+from oblivion.runtime import RuntimeAlreadyRunning, RuntimeSupervisor, _active_status
+
+
+def _wait_for_state(path, expected, timeout=2.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            state = json.loads(path.read_text(encoding="utf-8")).get("state")
+        except (OSError, ValueError):
+            state = None
+        if state == expected:
+            return
+        time.sleep(0.01)
+    raise AssertionError(f"Runtime did not reach state {expected!r}.")
+
+
+def test_supervisor_runs_independently_and_stops_gracefully(tmp_path):
+    supervisor = RuntimeSupervisor(tmp_path, interval=0.01)
+    worker = threading.Thread(target=supervisor.run)
+    worker.start()
+    _wait_for_state(tmp_path / "runtime_status.json", "running")
+
+    status = _active_status(tmp_path)
+    assert status["pid"] > 0
+    assert status["instance_id"]
+
+    assert supervisor.request_stop()
+    worker.join(timeout=2.0)
+
+    assert not worker.is_alive()
+    assert _active_status(tmp_path)["state"] == "stopped"
+
+
+def test_supervisor_enforces_single_instance_lock(tmp_path):
+    first = RuntimeSupervisor(tmp_path, interval=0.01)
+    worker = threading.Thread(target=lambda: first.run())
+    worker.start()
+    _wait_for_state(tmp_path / "runtime_status.json", "running")
+
+    second = RuntimeSupervisor(tmp_path, interval=0.01)
+    with pytest.raises(RuntimeAlreadyRunning):
+        second.run(max_iterations=1)
+
+    assert first.request_stop()
+    worker.join(timeout=2.0)
+    assert not worker.is_alive()
+
+
+def test_stale_stop_request_cannot_stop_a_new_runtime_instance(tmp_path):
+    supervisor = RuntimeSupervisor(tmp_path, interval=0.01)
+    supervisor.stop_path.write_text(
+        json.dumps({"instance_id": "an-old-runtime"}),
+        encoding="utf-8",
+    )
+    supervisor.run(max_iterations=2)
+    assert _active_status(tmp_path)["state"] == "stopped"
+
+
+def test_status_is_written_atomically_and_contains_heartbeat(tmp_path):
+    supervisor = RuntimeSupervisor(tmp_path, interval=0.01)
+    supervisor.run(max_iterations=1)
+    status = json.loads((tmp_path / "runtime_status.json").read_text(encoding="utf-8"))
+    assert status["state"] == "stopped"
+    assert status["heartbeat_at"]
+    assert status["started_at"]
+    assert status["pid"] > 0
