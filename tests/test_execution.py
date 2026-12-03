@@ -9,9 +9,11 @@ class FakeModel:
     def __init__(self, responses):
         self.responses = iter(responses)
         self.calls = []
+        self.call_kwargs = []
 
     def complete(self, messages, **kwargs):
         self.calls.append(messages)
+        self.call_kwargs.append(kwargs)
         return next(self.responses)
 
 
@@ -39,6 +41,7 @@ def test_tool_loop_executes_selected_read_and_returns_actual_result(tmp_path):
 
     assert answer == "The value is 42."
     assert len(model.calls) == 2
+    assert all(call_kwargs.get("structured_json") is True for call_kwargs in model.call_kwargs)
     assert "ACTUAL TOOL RESULT" in model.calls[1][-1]["content"]
     assert "VALUE = 42" in model.calls[1][-1]["content"]
     assert source.is_file()
@@ -180,3 +183,38 @@ def test_model_can_choose_to_apply_a_change_and_reason_from_validation(tmp_path,
     assert "staged" in answer
     assert "ACTUAL TOOL RESULT" in model.calls[1][-1]["content"]
     assert '"tests": "passed"' in model.calls[1][-1]["content"]
+
+
+def test_tool_loop_refuses_to_finish_without_successful_inspection(tmp_path):
+    model = FakeModel([
+        json.dumps({"action": "finish", "answer": "I inspected everything."}),
+    ])
+
+    with pytest.raises(RuntimeError, match="without successfully using an inspection tool"):
+        ExecutionEnvironment(tmp_path).run_tool_loop(
+            [{"role": "user", "content": "Inspect the project."}], model,
+        )
+
+
+def test_tool_loop_stops_after_repeated_invalid_actions(tmp_path):
+    model = FakeModel(["I cannot access files.", "Still unable to use tools."])
+
+    with pytest.raises(RuntimeError, match="failed to produce a valid tool action twice"):
+        ExecutionEnvironment(tmp_path).run_tool_loop(
+            [{"role": "user", "content": "Inspect the project."}], model,
+        )
+    assert len(model.calls) == 2
+
+
+def test_tool_loop_requires_constrained_json_for_every_decision(tmp_path):
+    model = FakeModel([
+        json.dumps({"action": "read_project_file", "arguments": {"path": "src/oblivion/sample.py"}}),
+        json.dumps({"action": "finish", "answer": "Read complete."}),
+    ])
+    _project(tmp_path)
+
+    ExecutionEnvironment(tmp_path).run_tool_loop(
+        [{"role": "user", "content": "Inspect the sample."}], model,
+    )
+
+    assert model.call_kwargs == [{"structured_json": True}, {"structured_json": True}]
