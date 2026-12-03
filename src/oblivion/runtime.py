@@ -268,7 +268,7 @@ def start_runtime(state_dir: Path | None = None) -> bool:
     raise RuntimeError(f"Runtime supervisor did not report healthy startup. See {log_dir / 'runtime.log'}.")
 
 
-def stop_runtime(state_dir: Path | None = None, *, timeout: float = 10.0) -> bool:
+def stop_runtime(state_dir: Path | None = None, *, timeout: float = 15.0) -> bool:
     root = Path(state_dir or data_directory())
     status = _active_status(root)
     if status.get("state") not in {"starting", "running"}:
