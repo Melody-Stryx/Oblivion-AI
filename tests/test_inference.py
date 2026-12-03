@@ -610,7 +610,7 @@ def test_complete_constrains_structured_json_without_unsupported_template_kwargs
     )
 
     assert result == '{"action":"finish","answer":"Done."}'
-    assert fake.messages[-1]["content"].endswith("\\n/no_think")
+    assert fake.messages[-1]["content"].endswith("\n/no_think")
     assert fake.kwargs["reasoning_budget"] == 0
     response_format = fake.kwargs["response_format"]
     assert response_format["type"] == "json_schema"
