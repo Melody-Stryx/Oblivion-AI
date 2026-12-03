@@ -447,8 +447,8 @@ class LocalModel:
             if self._model is None:
                 raise ModelNotConfiguredError("No model is loaded. Select a GGUF model in Settings.")
             bounded_max_tokens = max(64, min(8192, int(max_tokens)))
-            # Do not append Qwen3's /no_think directive: it disables the
-            # model's reasoning mode. Private <think> content is filtered below.
+            # Preserve Qwen3 reasoning for ordinary conversation. The
+            # /no_think switch is reserved for structured execution actions.
             reasoning_budget = self._reasoning_budget(messages)
             if show_thinking and reasoning_budget == 0:
                 # The debug switch is an explicit request to observe a
