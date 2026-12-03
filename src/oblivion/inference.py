@@ -601,6 +601,11 @@ class LocalModel:
                 "stream": True,
             }
             if structured_json:
+                # Qwen3-family templates can emit an analysis channel even when
+                # reasoning_budget is zero. Disable thinking at template level
+                # for protocol-only generations so the JSON action is emitted.
+                # llama-cpp-python forwards this to templates exposing this switch.
+                completion_options["chat_template_kwargs"] = {"enable_thinking": False}
                 # Constrain the model to the execution protocol itself, not just
                 # syntactically valid JSON. This prevents alternate keys and
                 # malformed action envelopes from reaching the dispatcher.
