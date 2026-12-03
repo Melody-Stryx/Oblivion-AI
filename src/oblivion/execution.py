@@ -230,23 +230,32 @@ class ExecutionEnvironment:
         cancel: Event | None = None,
     ) -> str:
         """Let the model select tools, inspect their real results, and continue reasoning."""
-        recent = [
-            {"role": item.get("role", "user"), "content": item.get("content", "")}
-            for item in messages[-10:]
-            if item.get("role") in {"system", "user", "assistant"}
-        ]
-        # Keep the action planner focused and avoid copying image payloads into JSON.
-        compact = []
-        for item in recent:
-            content = item["content"]
-            if not isinstance(content, str):
-                content = "[Multimodal content omitted from project execution context.]"
-            compact.append({"role": item["role"], "content": content[-12000:]})
+        # Preserve factual context supplied by the app, but keep the tool protocol
+        # as the controlling system instruction so a source-review prompt cannot
+        # accidentally demand prose where a structured action is required.
+        system_context = []
+        conversation = []
+        for item in messages[-12:]:
+            role = item.get("role")
+            value = item.get("content", "")
+            if not isinstance(value, str):
+                value = "[Multimodal content omitted from project execution context.]"
+            if role == "system":
+                system_context.append(value[-12000:])
+            elif role in {"user", "assistant"}:
+                conversation.append({"role": role, "content": value[-12000:]})
+        system_prompt = (
+            "PROJECT CONTEXT SUPPLIED BY THE APPLICATION:\\n"
+            + "\\n\\n".join(system_context)[-24000:]
+            + "\\n\\n" + _TOOL_GUIDANCE
+            + "\\nAVAILABLE TOOLS:\\n"
+            + json.dumps(self.tool_catalog(), ensure_ascii=False)
+        )
         transcript: list[dict[str, str]] = [
-            {"role": "system", "content": _TOOL_GUIDANCE + "\nAVAILABLE TOOLS:\n"
-             + json.dumps(self.tool_catalog(), ensure_ascii=False)},
-            *compact,
+            {"role": "system", "content": system_prompt},
+            *conversation[-8:],
         ]
+        compact = conversation[-8:]
         outcomes: list[dict[str, Any]] = []
         for step in range(self.MAX_STEPS):
             if cancel is not None and cancel.is_set():
