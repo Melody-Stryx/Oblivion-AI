@@ -7,10 +7,8 @@ user's machine, credentials, or external accounts.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from threading import Event
 from typing import Any
@@ -18,7 +16,6 @@ from typing import Any
 from oblivion.code_mods import CodeModEngine
 from oblivion.inference import InferenceInterruptedError
 from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
-from oblivion.config import data_directory
 
 
 _TOOL_GUIDANCE = """You have access to real project execution tools. Select actions by returning
@@ -252,6 +249,7 @@ class ExecutionEnvironment:
                 raise InferenceInterruptedError("Project execution was cancelled.")
             raw = model.complete(
                 transcript, max_tokens=1200, temperature=0.0, background=False,
+                cancel=cancel,
             )
             try:
                 action = self._parse_action(raw)
@@ -303,4 +301,4 @@ class ExecutionEnvironment:
                 "tool_outcomes": outcomes,
             }, ensure_ascii=False, default=str)[:14000]},
         ]
-        return model.complete(final_prompt, max_tokens=700, temperature=0.1).strip()
+        return model.complete(final_prompt, max_tokens=700, temperature=0.1, cancel=cancel).strip()
