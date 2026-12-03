@@ -505,7 +505,9 @@ class CodeStudyEngine:
             "are listed explicitly. Do not infer their implementation."
         ]
         remaining = max(4000, max_chars)
-        for _, relative, source, tree in selected:
+        for file_index, (_, relative, source, tree) in enumerate(selected):
+            file_budget = remaining // (len(selected) - file_index)
+            file_used = 0
             lines = source.splitlines()
             digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
             import_nodes = [
@@ -566,20 +568,22 @@ class CodeStudyEngine:
                 f"\n--- {relative} | sha256 {digest} | {len(source)} characters ---"
                 f"\nIMPORTS (original source):\n{imports_text or '[none]'}"
             )
-            if len(header) > remaining:
+            if len(header) > file_budget:
                 sections.append(f"\n{relative}: omitted, context budget exhausted.")
                 continue
             sections.append(header)
-            remaining -= len(header)
+            file_remaining = file_budget - len(header)
+            file_used += len(header)
             included = 0
             omitted: list[str] = []
             for _, _, line_number, name, body in snippets:
                 block = f"\n\n[{relative}:{line_number} {name}]\n{body}"
-                if len(block) > remaining:
+                if len(block) > file_remaining:
                     omitted.append(f"{name} (line {line_number})")
                     continue
                 sections.append(block)
-                remaining -= len(block)
+                file_remaining -= len(block)
+                file_used += len(block)
                 included += 1
             if omitted:
                 sections.append(
@@ -587,7 +591,8 @@ class CodeStudyEngine:
                     + ", ".join(omitted[:30]) + "]"
                 )
             if not included:
-                sections.append("\n[No complete definitions fit in the remaining context budget.]")
+                sections.append("\n[No complete definitions fit in this file's context allocation.]")
+            remaining -= file_used
         return "\n".join(sections)
  
     def context(self, limit: int = 12) -> str:
