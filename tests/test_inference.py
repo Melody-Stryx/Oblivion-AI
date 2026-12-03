@@ -430,6 +430,8 @@ def test_load_configures_native_multimodal_handler(tmp_path, monkeypatch):
 
     assert runtime.supports_vision
     assert captured["mmproj_path"] == str(projector_path)
+    assert captured["n_batch"] == 128
+    assert captured["n_gpu_layers"] == -1
     assert "chat_handler" not in captured
 
 
