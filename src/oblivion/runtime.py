@@ -1,6 +1,5 @@
-"""Independent lifecycle supervisor for Oblivion's persistent runtime.
+"""Independent lifecycle supervisor and lightweight monitor for Oblivion's runtime.
 
-The first version deliberately owns process lifetime and durable health status only.
 Cognitive workers will be moved under this supervisor incrementally, avoiding two
 independent copies of the inference model competing for the same resources.
 """
@@ -82,7 +81,7 @@ class RuntimeSupervisor:
         self._lock_stream = None
         self._windows_mutex = None
         self._windows_kernel32 = None
-        self.monitor = RuntimeMonitor()
+        self.monitor: RuntimeMonitor | None = None
 
     def _acquire_lock(self) -> None:
         if os.name == "nt":
@@ -190,12 +189,15 @@ class RuntimeSupervisor:
         self._write_status("starting")
         iterations = 0
         try:
+            self.monitor = RuntimeMonitor()
             self._write_status("running")
             _LOG.info("Runtime supervisor started (PID %s).", os.getpid())
             while not self._stop_event.is_set():
                 if self._stop_requested():
                     break
                 try:
+                    if self.monitor is None:
+                        raise RuntimeError("Runtime monitor was not initialised.")
                     system = self.monitor.snapshot()
                 except Exception as exc:
                     _LOG.exception("Runtime monitoring sample failed.")
