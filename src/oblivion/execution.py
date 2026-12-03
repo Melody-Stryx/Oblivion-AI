@@ -245,10 +245,10 @@ class ExecutionEnvironment:
             elif role in {"user", "assistant"}:
                 conversation.append({"role": role, "content": value[-12000:]})
         system_prompt = (
-            "PROJECT CONTEXT SUPPLIED BY THE APPLICATION:\\n"
-            + "\\n\\n".join(system_context)[-24000:]
-            + "\\n\\n" + _TOOL_GUIDANCE
-            + "\\nAVAILABLE TOOLS:\\n"
+            "PROJECT CONTEXT SUPPLIED BY THE APPLICATION:\n"
+            + "\n\n".join(system_context)[-24000:]
+            + "\n\n" + _TOOL_GUIDANCE
+            + "\nAVAILABLE TOOLS:\n"
             + json.dumps(self.tool_catalog(), ensure_ascii=False)
         )
         transcript: list[dict[str, str]] = [
