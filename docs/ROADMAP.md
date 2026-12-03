@@ -44,7 +44,8 @@ Acceptance criteria: Oblivion can remain operational without the chat window bei
 
 - [ ] Pluggable model routing
 - [ ] Optional local research and source verification
-- [ ] Tool calling with explicit permissions
+- [x] Project-scoped structured tool calling with enforced capability boundaries (shared by conversation and autonomous self-improvement)
+- [ ] Broader external integrations with separately scoped permissions
 - [ ] Structured reasoning and calculation tools
 
 ## Stage 4: personal companion capabilities
