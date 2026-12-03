@@ -7,9 +7,11 @@ This is a cross-cutting architectural foundation, not a change to Oblivion's int
 - [ ] Establish a persistent runtime supervisor that can operate independently of the desktop chat interface (initial process-lifecycle foundation implemented; target-Windows acceptance pending).
 - [ ] Implement continuous, lightweight monitoring of relevant system and application events, resource availability, active workloads, errors, and runtime health (CPU, RAM, swap, process, desktop-process, NVIDIA utilisation and VRAM telemetry implemented; bounded event history now records desktop-process lifecycle, resource-pressure threshold transitions, and monitor-error transitions; CI and target-Windows validation pending).
 - [ ] Maintain a live operational self-model covering available capabilities, loaded models, connected services, current tasks, resource state, and known limitations.
+  - [ ] Develop an expressive, persistent individual perspective through grounded interests, observations, questions, opinions, and revisions, and allow relevant thoughts to surface naturally in conversation.
 - [ ] Build an event-driven autonomous loop: observe, update context, identify worthwhile goals or tasks, prioritise, plan, act, verify outcomes, and retain relevant experience.
 - [ ] Persist goals, plans, task state, decisions, and execution results so work can resume safely after interruption or restart.
 - [ ] Coordinate foreground conversation, perception, research, memory, learning, and self-improvement through a shared resource-aware scheduler.
+  - [ ] Defer background inference under high CPU or RAM pressure and reduce its CPU thread count when it does run.
   - [x] Add conservative desktop inference defaults: cap CPU threads at 8, reduce prompt batch size to 128, avoid recommending GPT-OSS-20B on 16 GB GPUs, and preserve the configured model at startup.
   - [ ] Enforce a live inference-time GPU/VRAM budget and adapt generation/offload to competing desktop workloads.
 - [ ] Support autonomous initiation of useful research, investigation, maintenance, and development without requiring a user prompt for each activity.
