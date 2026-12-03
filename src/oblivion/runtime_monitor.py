@@ -72,6 +72,8 @@ class RuntimeMonitor:
                     "oblivion.app" in command
                     or "oblivion\\app.py" in command
                     or "oblivion/app.py" in command
+                    or " -m oblivion" in command
+                    or "oblivion/__main__.py" in command
                 ),
             }
         except (psutil.Error, OSError, ValueError, TypeError):
