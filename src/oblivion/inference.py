@@ -575,14 +575,17 @@ class LocalModel:
         max_tokens: int = 512,
         temperature: float = 0.1,
         background: bool = False,
+        cancel: Event | None = None,
     ) -> str:
-        """Run a bounded completion; background requests yield to foreground chat."""
-        cancel = self._background_cancel if background else None
+        """Run a bounded completion; foreground cancellation and background pre-emption are honoured."""
+        background_cancel = self._background_cancel if background else None
         with self._lock:
             if self._model is None:
                 raise ModelNotConfiguredError("No model is loaded.")
-            if cancel is not None and cancel.is_set():
-                raise InferenceInterruptedError("Background inference yielded to foreground chat.")
+            if (cancel is not None and cancel.is_set()) or (
+                background_cancel is not None and background_cancel.is_set()
+            ):
+                raise InferenceInterruptedError("Inference was cancelled or yielded to foreground chat.")
             bounded_max_tokens = max(64, min(2048, int(max_tokens)))
             request_messages = self._fit_messages_to_context(messages, bounded_max_tokens)
             request_messages = self._normalize_chat_messages(request_messages)
@@ -595,8 +598,10 @@ class LocalModel:
             )
             chunks: list[str] = []
             for chunk in stream:
-                if cancel is not None and cancel.is_set():
-                    raise InferenceInterruptedError("Background inference yielded to foreground chat.")
+                if (cancel is not None and cancel.is_set()) or (
+                    background_cancel is not None and background_cancel.is_set()
+                ):
+                    raise InferenceInterruptedError("Inference was cancelled or yielded to foreground chat.")
                 choice = chunk.get("choices", [{}])[0]
                 delta = choice.get("delta", {}).get("content", "")
                 if delta:
