@@ -424,7 +424,7 @@ class LocalModel:
                 mmproj_path=str(projector) if projector else None,
                 n_ctx=max(2048, min(32768, int(context_size))),
                 n_threads=max(1, min(64, int(threads))),
-                n_batch=512,
+                n_batch=128,
                 n_gpu_layers=-1,
                 # Keep llama.cpp's backend and layer-offload diagnostics visible in
                 # the launch console. This is how we verify real CUDA execution.
