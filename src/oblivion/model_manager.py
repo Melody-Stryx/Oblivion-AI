@@ -55,6 +55,68 @@ class ModelManager:
             key=lambda path: path.name.casefold(),
         )
 
+
+    def search_catalogue(self, query: str, limit: int = 30) -> list[RemoteGGUF]:
+        """Search Hugging Face by ordinary text and return matching GGUF files."""
+        from urllib.parse import quote
+
+        query = query.strip()
+        if not query:
+            raise ValueError("Enter a model name, family, or description to search.")
+
+        # Try the complete phrase first, then broaden to its useful terms.
+        searches = [query]
+        terms = [term for term in re.findall(r"[A-Za-z0-9.+_-]+", query) if len(term) > 1]
+        if len(terms) > 1:
+            searches.extend(reversed(terms))
+        seen_repos: set[str] = set()
+        results: list[RemoteGGUF] = []
+
+        for term in searches:
+            url = (
+                "https://huggingface.co/api/models?search=" + quote(term)
+                + "&filter=gguf&sort=downloads&direction=-1&limit=" + str(limit)
+                + "&expand[]=siblings"
+            )
+            request = urllib.request.Request(
+                url, headers={"User-Agent": "Oblivion-AI/0.1", "Accept": "application/json"}
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                raise RuntimeError(f"Hugging Face search failed with HTTP {exc.code}.") from exc
+            except (urllib.error.URLError, TimeoutError) as exc:
+                raise RuntimeError(f"Could not reach Hugging Face: {exc}") from exc
+
+            for repo in payload if isinstance(payload, list) else []:
+                repo_id = repo.get("modelId") or repo.get("id") or ""
+                if not repo_id or repo_id in seen_repos:
+                    continue
+                seen_repos.add(repo_id)
+                siblings = repo.get("siblings") or []
+                for item in siblings:
+                    filename = item.get("rfilename", "")
+                    if not filename.lower().endswith(".gguf"):
+                        continue
+                    size = item.get("size")
+                    if size is None:
+                        size = (item.get("lfs") or {}).get("size")
+                    results.append(RemoteGGUF(
+                        repo_id, filename, int(size) if size is not None else None
+                    ))
+
+            if results:
+                break
+
+        return sorted(
+            results,
+            key=lambda item: (
+                item.size is None, item.size or 0,
+                item.repo_id.casefold(), item.filename.casefold()
+            ),
+        )
+
     def discover(self, repo_id: str) -> list[RemoteGGUF]:
         repo_id = repo_id.strip().strip("/")
         parts = repo_id.split("/")
