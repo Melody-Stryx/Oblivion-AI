@@ -245,13 +245,21 @@ class ExecutionEnvironment:
         if text.startswith("```"):
             text = text.split("\n", 1)[-1]
             if text.endswith("```"):
-                text = text[:-3]
-        start, end = text.find("{"), text.rfind("}")
-        if start < 0 or end <= start:
-            raise ValueError("The model did not return a structured tool action.")
-        value = json.loads(text[start:end + 1])
+                text = text[:-3].strip()
+        value = json.loads(text)
         if not isinstance(value, dict) or not isinstance(value.get("action"), str):
             raise ValueError("The model returned an invalid tool action.")
+        if value["action"] not in {
+            "inspect_project", "inspect_runtime", "list_project_files",
+            "read_project_file", "search_project", "run_project_tests",
+            "run_project_command", "apply_project_change", "finish",
+        }:
+            raise ValueError(f"Unknown execution action: {value['action']}")
+        if value["action"] == "finish":
+            if set(value) != {"action", "answer"} or not isinstance(value.get("answer"), str):
+                raise ValueError("finish requires exactly an action and textual answer.")
+        elif set(value) - {"action", "arguments"} or not isinstance(value.get("arguments", {}), dict):
+            raise ValueError("Tool actions require an arguments JSON object.")
         return value
 
     def run_tool_loop(
@@ -289,12 +297,15 @@ class ExecutionEnvironment:
         ]
         compact = conversation[-8:]
         outcomes: list[dict[str, Any]] = []
+        successful_inspection = False
+        invalid_action_attempts = 0
         for step in range(self.MAX_STEPS):
             if cancel is not None and cancel.is_set():
                 raise InferenceInterruptedError("Project execution was cancelled.")
             raw = model.complete(
                 transcript, max_tokens=1200, temperature=0.0, background=False,
                 cancel=cancel,
+                structured_json=True,
             )
             try:
                 action = self._parse_action(raw)
@@ -315,9 +326,17 @@ class ExecutionEnvironment:
                 answer = action.get("answer", "")
                 if not isinstance(answer, str) or not answer.strip():
                     raise ValueError("The finish action requires a user-facing answer.")
+                if not successful_inspection:
+                    raise RuntimeError(
+                        "Project execution stopped: the model attempted to finish without "
+                        "successfully using an inspection tool. No inspection is being claimed."
+                    )
                 return answer.strip()
             try:
                 result = self.execute(name, arguments, model)
+                if name in {"inspect_project", "inspect_runtime", "list_project_files",
+                            "read_project_file", "search_project"}:
+                    successful_inspection = True
                 record = {"step": step + 1, "tool": name, "status": "completed", "result": result}
             except InferenceInterruptedError:
                 raise
@@ -336,6 +355,12 @@ class ExecutionEnvironment:
 
         if cancel is not None and cancel.is_set():
             raise InferenceInterruptedError("Project execution was cancelled.")
+        if not successful_inspection:
+            raise RuntimeError(
+                "Project execution reached its step limit without completing an inspection. "
+                "No inspection is being claimed. Actual tool outcomes: "
+                + json.dumps(outcomes, ensure_ascii=False, default=str)[-5000:]
+            )
         final_prompt = [
             {"role": "system", "content": (
                 "Write a concise user-facing report based only on the actual tool results. "
