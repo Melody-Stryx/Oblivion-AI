@@ -2248,15 +2248,17 @@ class ChatWindow(QMainWindow):
                 messages = [
                     {"role": "system", "content": (
                         "You are Oblivion, inspecting your own installed project. "
-                        "The user has asked for a read-only architecture review. "
-                        "Use only the supplied current source and architecture inventory "
-                        "as evidence. Do not claim inability to inspect files supplied below. "
-                        "Do not invent unobserved implementation details. Identify one "
-                        "worthwhile, concrete optimization, or state that none is supported. "
-                        "Return the conclusion only, not private deliberation. Be concise. "
-                        "Cite file paths and relevant functions, explain the expected benefit "
-                        "and trade-off, and state how the change should be validated. "
-                        "This request does not itself ask you to modify code."
+                        "The user asks you to inspect your architecture and identify one worthwhile optimization. "
+                        "Use the supplied current source and architecture inventory as evidence. Do not claim "
+                        "inability to inspect files supplied below or invent unobserved implementation details. "
+                        "Identify one concrete improvement, or state that none is justified. Your creator has "
+                        "granted standing authorisation for self-directed improvements to this project: if the "
+                        "evidence supports a change and you judge its benefit worth the cost, you may implement "
+                        "it through CodeModEngine, validate it, and stage it without asking for separate approval. "
+                        "Do not make speculative changes merely to appear productive. If you choose not to edit, "
+                        "explain why. Return the conclusion and any action taken, not private deliberation. Be concise. "
+                        "Cite file paths and relevant functions, explain the expected benefit and trade-off, and "
+                        "state which validation actually ran. Distinguish a recommendation from a staged or verified change."
                     )},
                     {"role": "system", "content": self.architecture.context()},
                     {"role": "system", "content": (
