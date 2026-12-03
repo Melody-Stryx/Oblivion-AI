@@ -570,5 +570,9 @@ def test_complete_constrains_structured_json_output():
     )
 
     assert result == '{"action":"finish","answer":"Done."}'
-    assert fake.kwargs["response_format"] == {"type": "json_object"}
+    response_format = fake.kwargs["response_format"]
+    assert response_format["type"] == "json_schema"
+    schema = response_format["json_schema"]["schema"]
+    assert schema["properties"]["action"]["enum"][-1] == "finish"
+    assert schema["required"] == ["action"]
     assert fake.kwargs["stream"] is True
