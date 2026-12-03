@@ -174,8 +174,6 @@ def test_model_can_choose_to_apply_a_change_and_reason_from_validation(tmp_path,
             "action": "apply_project_change",
             "arguments": {"request": "Improve the sample module based on the inspection."},
         }),
-        json.dumps({
-            "action": "finish",
         json.dumps({"action": "finish"}),
         "The change was staged and both checks passed.",
     ])
