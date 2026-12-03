@@ -63,7 +63,7 @@ class ExecutionEnvironment:
             {"name": "inspect_project", "description": "Refresh the source architecture map and retrieve current code-study notes."},
             {"name": "inspect_runtime", "description": "Inspect Oblivion runtime health, pending mod failures, and recent self-change history."},
             {"name": "list_project_files", "description": "List project files and their source summaries, optionally under a relative prefix."},
-            {"name": "read_project_file", "description": "Read one bounded, non-sensitive project file."},
+            {"name": "read_project_file", "description": "Read one bounded, non-sensitive project file. Supply only path; never supply line-number arrays or ranges."},
             {"name": "search_project", "description": "Search project text files for a literal phrase, optionally under a prefix."},
             {"name": "run_project_tests", "description": "Compile the project and run pytest in CodeModEngine's temporary validation workspace."},
             {"name": "run_project_command", "description": "Run one fixed, read-only diagnostic command: git_status or git_diff_check."},
@@ -216,6 +216,22 @@ class ExecutionEnvironment:
     def execute(self, name: str, arguments: dict[str, Any], model: Any) -> dict[str, Any]:
         if not isinstance(arguments, dict):
             raise ValueError("Tool arguments must be a JSON object.")
+        allowed_arguments = {
+            "inspect_project": set(), "inspect_runtime": set(),
+            "list_project_files": {"prefix"}, "read_project_file": {"path"},
+            "search_project": {"query", "prefix"}, "run_project_tests": set(),
+            "run_project_command": {"command"}, "apply_project_change": {"request"},
+        }
+        allowed = allowed_arguments.get(name)
+        if allowed is None:
+            raise ValueError(f"Unknown execution tool: {name}")
+        unexpected = set(arguments) - allowed
+        if unexpected:
+            names = ", ".join(sorted(str(item) for item in unexpected))
+            raise ValueError(
+                f"Unexpected argument(s) for {name}: {names}. "
+                "read_project_file accepts only path; use search_project for targeted inspection."
+            )
         if name == "inspect_project":
             return self._inspect_project()
         if name == "inspect_runtime":
