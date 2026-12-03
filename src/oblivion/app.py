@@ -832,6 +832,21 @@ class ChatWindow(QMainWindow):
             targets = recommended_model_targets(profile)
             if not targets:
                 raise RuntimeError("No compatible local model recommendation was produced.")
+
+            # Preserve an explicitly configured, working model. Hardware-aware
+            # recommendations are for fresh setup, not permission to replace a
+            # user's selected model whenever the application starts.
+            configured = Path(self.settings.model_path).expanduser() if self.settings.model_path else None
+            if configured is not None and configured.is_file() and configured.suffix.lower() == ".gguf":
+                self.settings.threads = defaults["threads"]
+                self.settings.save()
+                self._set_status(
+                    f"Hardware profile: {profile.summary}. Keeping your configured model "
+                    f"{configured.name}; using the desktop-friendly CPU thread limit."
+                )
+                self._load_model_async(str(configured), self.settings.mmproj_path)
+                return
+
             preferred = targets[0]
             installed = next(
                 (path for path in self.model_manager.installed_models()
