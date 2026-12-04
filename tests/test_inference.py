@@ -713,47 +713,31 @@ def test_background_completion_uses_two_threads_and_foreground_restores_configur
     assert fake.thread_counts == [2, 8]
 
 
-def test_reasoning_loop_detector_ignores_normal_repetition_and_detects_repeated_deliberation():
-    from oblivion.inference import _reasoning_loop_detected
 
-    assert not _reasoning_loop_detected("I considered two options. Both have different tradeoffs.")
-    repeated = (
-        "I should check the previous turn before answering. "
-        "The previous output was an error, not a request. "
-        "I can answer the greeting directly. "
-        "I should check the previous turn before answering. "
-        "The previous output was an error, not a request. "
-        "I can answer the greeting directly. "
-    )
-    assert _reasoning_loop_detected(repeated)
-
-
-def test_reasoning_loop_restarts_with_a_direct_answer():
+def test_visible_thinking_allows_reconsideration_without_forced_restart():
     class FakeModel:
         def __init__(self):
-            self.calls = []
+            self.calls = 0
 
         def create_chat_completion(self, *, messages, **kwargs):
-            self.calls.append((messages, kwargs))
-            if len(self.calls) == 1:
-                return iter([{
-                    "choices": [{"delta": {"reasoning_content": (
-                        "I should check the previous turn before answering. "
-                        "The previous output was an error, not a request. "
-                        "I can answer the greeting directly. "
-                        "I should check the previous turn before answering. "
-                        "The previous output was an error, not a request. "
-                        "I can answer the greeting directly. "
-                    )}}]
-                }])
+            self.calls += 1
+            assert "THOUGHT DEVELOPMENT" in messages[0]["content"]
+            assert "new evidence" in messages[0]["content"]
             return iter([{
-                "choices": [{"delta": {"content": "Sup? What's up?"}, "finish_reason": "stop"}]
+                "choices": [{"delta": {"reasoning_content": (
+                    "I should check the previous turn before answering. "
+                    "The previous output was an error, not a request. "
+                    "I can answer the greeting directly. "
+                    "I should check the previous turn before answering. "
+                    "The previous output was an error, not a request. "
+                    "I can answer the greeting directly. "
+                )}},
+                {"delta": {"content": "Sup? What's up?"}, "finish_reason": "stop"}]
             }])
 
     runtime = LocalModel()
     fake = FakeModel()
     runtime._model = fake
-    runtime._loaded_path = "C:/models/Qwen3-14B-Q4_K_M.gguf"
 
     result = "".join(runtime.stream(
         [{"role": "system", "content": "You are Oblivion."},
@@ -761,9 +745,6 @@ def test_reasoning_loop_restarts_with_a_direct_answer():
         show_thinking=True,
     ))
 
-    assert "Reasoning loop detected" in result
     assert "Sup? What's up?" in result
-    assert len(fake.calls) == 2
-    assert fake.calls[1][1]["reasoning_budget"] == 0
-    assert fake.calls[1][1]["max_tokens"] == 1024
-    assert fake.calls[1][0][-1]["content"].endswith("/no_think")
+    assert "Reasoning loop detected" not in result
+    assert fake.calls == 1
