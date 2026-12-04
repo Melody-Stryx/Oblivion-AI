@@ -71,34 +71,6 @@ def _filter_reasoning_chunks(
         yield buffer
 
 
-def _reasoning_loop_detected(text: str) -> bool:
-    """Detect substantial repeated reasoning rather than ordinary repeated words."""
-    paragraphs = [
-        re.sub(r"\s+", " ", part).strip().casefold()
-        for part in re.split(r"\n\s*\n", text)
-    ]
-    seen_paragraphs: set[str] = set()
-    for paragraph in paragraphs:
-        if len(paragraph) >= 160:
-            if paragraph in seen_paragraphs:
-                return True
-            seen_paragraphs.add(paragraph)
-    sentences = [
-        re.sub(r"[^a-z0-9]+", " ", part.casefold()).strip()
-        for part in re.split(r"(?<=[.!?])\s+|\n+", text)
-    ]
-    sentences = [sentence for sentence in sentences if len(sentence) >= 24]
-    for width in (3, 2):
-        seen_windows: set[tuple[str, ...]] = set()
-        for index in range(len(sentences) - width + 1):
-            window = tuple(sentences[index:index + width])
-            if sum(map(len, window)) < 110:
-                continue
-            if window in seen_windows:
-                return True
-            seen_windows.add(window)
-    return False
-
 
 class LocalModel:
     """Loads one GGUF model and exposes adaptive, latency-instrumented inference."""
@@ -535,13 +507,19 @@ class LocalModel:
                 for item in request_messages:
                     if item.get("role") == "system":
                         item["content"] += (
-                            "\n\nTHINKING DISCIPLINE: Use one purposeful reasoning pass. "
-                            "Do not repeatedly reconsider the same decision, draft several "
-                            "versions of a simple reply, or narrate instructions to yourself. "
-                            "When you notice that a point is already settled, move on. If you "
-                            "find yourself repeating the same reasoning, stop and formulate "
-                            "the best available answer. For a simple greeting, keep deliberation "
-                            "brief and answer naturally."
+                            "\n\nTHOUGHT DEVELOPMENT: Think naturally and purposefully. "
+                            "You may revisit an idea when you have noticed new evidence, a "
+                            "different interpretation, a contradiction, or a meaningful "
+                            "unresolved question. Do not treat repetition itself as progress. "
+                            "If you notice that you are returning to the same point without "
+                            "anything new, pause and identify what is actually unresolved. "
+                            "Either examine it from a genuinely different angle, acknowledge "
+                            "the uncertainty, make a provisional decision, or move on. Do not "
+                            "repeatedly debate how to answer, rehearse near-identical drafts, "
+                            "or recite your instructions to yourself. Match the depth of thought "
+                            "to the importance and complexity of the situation. Simple social "
+                            "exchanges usually need little deliberation; difficult questions can "
+                            "deserve sustained reflection."
                         )
                         break
             request_messages = self._normalize_chat_messages(request_messages)
@@ -571,12 +549,11 @@ class LocalModel:
             first_token_at: float | None = None
             finish_reason: str | None = None
             generated_parts: list[str] = []
-            reasoning_text = ""
             reasoning_header_emitted = False
             answer_header_emitted = False
 
             def text_chunks() -> Iterator[str]:
-                nonlocal first_token_at, finish_reason, reasoning_header_emitted, answer_header_emitted, reasoning_text
+                nonlocal first_token_at, finish_reason, reasoning_header_emitted, answer_header_emitted
                 try:
                     for chunk in stream:
                         if cancel and cancel.is_set():
@@ -604,52 +581,6 @@ class LocalModel:
                                 ) if isinstance(value, str) and value
                             ), "")
                         if reasoning:
-                            reasoning_text += reasoning
-                            if _reasoning_loop_detected(reasoning_text):
-                                logging.getLogger(__name__).warning(
-                                    "Reasoning loop detected; restarting answer generation without a reasoning pass."
-                                )
-                                close_stream = getattr(stream, "close", None)
-                                if callable(close_stream):
-                                    close_stream()
-                                yield "\n\n[Reasoning loop detected. Restarting the answer.]\n\n"
-                                recovery_messages = [dict(item) for item in request_messages]
-                                recovery_instruction = (
-                                    "Your previous deliberation became repetitive. Do not continue it or explain the loop. "
-                                    "Use the conversation and any useful conclusions already available to provide the "
-                                    "clearest direct answer now. Do not start another reasoning pass."
-                                )
-                                if recovery_messages and recovery_messages[-1].get("role") == "user":
-                                    recovery_messages[-1]["content"] += "\n\n" + recovery_instruction
-                                else:
-                                    recovery_messages.append({"role": "user", "content": recovery_instruction})
-                                recovery_model = Path(self._loaded_path or "").name.casefold().replace("_", ".")
-                                if "qwen3" in recovery_model and "qwen3.5" not in recovery_model:
-                                    recovery_messages[-1]["content"] += "\n/no_think"
-                                recovery_stream = self._create_chat_stream(
-                                    recovery_messages,
-                                    max_tokens=bounded_max_tokens,
-                                    **sampling_options,
-                                    reasoning_budget=0,
-                                    stream=True,
-                                )
-                                for recovery_chunk in recovery_stream:
-                                    if cancel and cancel.is_set():
-                                        break
-                                    recovery_choice = recovery_chunk.get("choices", [{}])[0]
-                                    if recovery_choice.get("finish_reason") is not None:
-                                        finish_reason = str(recovery_choice["finish_reason"])
-                                    recovery_delta = recovery_choice.get("delta", {}) or {}
-                                    recovery_content = recovery_delta.get("content", "") if isinstance(recovery_delta, dict) else ""
-                                    if isinstance(recovery_content, list):
-                                        recovery_content = "".join(
-                                            str(part.get("text", "")) for part in recovery_content
-                                            if isinstance(part, dict) and part.get("type") == "text"
-                                        )
-                                    if recovery_content:
-                                        generated_parts.append(str(recovery_content))
-                                        yield str(recovery_content)
-                                break
                             if first_token_at is None:
                                 first_token_at = time.perf_counter()
                                 logging.getLogger(__name__).info(
