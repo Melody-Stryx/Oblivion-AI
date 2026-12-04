@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Iterator, Sequence
 import logging
+import re
 import time
 
 import psutil
@@ -68,6 +69,35 @@ def _filter_reasoning_chunks(
         yield buffer
     elif in_reasoning and include_reasoning and buffer:
         yield buffer
+
+
+def _reasoning_loop_detected(text: str) -> bool:
+    """Detect substantial repeated reasoning rather than ordinary repeated words."""
+    paragraphs = [
+        re.sub(r"\s+", " ", part).strip().casefold()
+        for part in re.split(r"\n\s*\n", text)
+    ]
+    seen_paragraphs: set[str] = set()
+    for paragraph in paragraphs:
+        if len(paragraph) >= 160:
+            if paragraph in seen_paragraphs:
+                return True
+            seen_paragraphs.add(paragraph)
+    sentences = [
+        re.sub(r"[^a-z0-9]+", " ", part.casefold()).strip()
+        for part in re.split(r"(?<=[.!?])\s+|\n+", text)
+    ]
+    sentences = [sentence for sentence in sentences if len(sentence) >= 24]
+    for width in (3, 2):
+        seen_windows: set[tuple[str, ...]] = set()
+        for index in range(len(sentences) - width + 1):
+            window = tuple(sentences[index:index + width])
+            if sum(map(len, window)) < 110:
+                continue
+            if window in seen_windows:
+                return True
+            seen_windows.add(window)
+    return False
 
 
 class LocalModel:
@@ -492,7 +522,7 @@ class LocalModel:
             if reasoning_budget:
                 available_context = max(0, self._context_limit() - bounded_max_tokens - 512)
                 reasoning_reserve = min(
-                    max(1024, reasoning_budget * 8),
+                    max(512, reasoning_budget * 4),
                     available_context,
                 )
             response_limit = bounded_max_tokens + reasoning_reserve
@@ -501,6 +531,19 @@ class LocalModel:
                 messages, response_limit,
                 context_limit_override=prompt_context_limit,
             )
+            if show_thinking and reasoning_budget:
+                for item in request_messages:
+                    if item.get("role") == "system":
+                        item["content"] += (
+                            "\n\nTHINKING DISCIPLINE: Use one purposeful reasoning pass. "
+                            "Do not repeatedly reconsider the same decision, draft several "
+                            "versions of a simple reply, or narrate instructions to yourself. "
+                            "When you notice that a point is already settled, move on. If you "
+                            "find yourself repeating the same reasoning, stop and formulate "
+                            "the best available answer. For a simple greeting, keep deliberation "
+                            "brief and answer naturally."
+                        )
+                        break
             request_messages = self._normalize_chat_messages(request_messages)
             started = time.perf_counter()
             prompt_tokens = sum(self._message_token_count(item) for item in request_messages)
@@ -528,11 +571,12 @@ class LocalModel:
             first_token_at: float | None = None
             finish_reason: str | None = None
             generated_parts: list[str] = []
+            reasoning_text = ""
             reasoning_header_emitted = False
             answer_header_emitted = False
 
             def text_chunks() -> Iterator[str]:
-                nonlocal first_token_at, finish_reason, reasoning_header_emitted, answer_header_emitted
+                nonlocal first_token_at, finish_reason, reasoning_header_emitted, answer_header_emitted, reasoning_text
                 try:
                     for chunk in stream:
                         if cancel and cancel.is_set():
@@ -560,6 +604,52 @@ class LocalModel:
                                 ) if isinstance(value, str) and value
                             ), "")
                         if reasoning:
+                            reasoning_text += reasoning
+                            if _reasoning_loop_detected(reasoning_text):
+                                logging.getLogger(__name__).warning(
+                                    "Reasoning loop detected; restarting answer generation without a reasoning pass."
+                                )
+                                close_stream = getattr(stream, "close", None)
+                                if callable(close_stream):
+                                    close_stream()
+                                yield "\n\n[Reasoning loop detected. Restarting the answer.]\n\n"
+                                recovery_messages = [dict(item) for item in request_messages]
+                                recovery_instruction = (
+                                    "Your previous deliberation became repetitive. Do not continue it or explain the loop. "
+                                    "Use the conversation and any useful conclusions already available to provide the "
+                                    "clearest direct answer now. Do not start another reasoning pass."
+                                )
+                                if recovery_messages and recovery_messages[-1].get("role") == "user":
+                                    recovery_messages[-1]["content"] += "\n\n" + recovery_instruction
+                                else:
+                                    recovery_messages.append({"role": "user", "content": recovery_instruction})
+                                recovery_model = Path(self._loaded_path or "").name.casefold().replace("_", ".")
+                                if "qwen3" in recovery_model and "qwen3.5" not in recovery_model:
+                                    recovery_messages[-1]["content"] += "\n/no_think"
+                                recovery_stream = self._create_chat_stream(
+                                    recovery_messages,
+                                    max_tokens=bounded_max_tokens,
+                                    **sampling_options,
+                                    reasoning_budget=0,
+                                    stream=True,
+                                )
+                                for recovery_chunk in recovery_stream:
+                                    if cancel and cancel.is_set():
+                                        break
+                                    recovery_choice = recovery_chunk.get("choices", [{}])[0]
+                                    if recovery_choice.get("finish_reason") is not None:
+                                        finish_reason = str(recovery_choice["finish_reason"])
+                                    recovery_delta = recovery_choice.get("delta", {}) or {}
+                                    recovery_content = recovery_delta.get("content", "") if isinstance(recovery_delta, dict) else ""
+                                    if isinstance(recovery_content, list):
+                                        recovery_content = "".join(
+                                            str(part.get("text", "")) for part in recovery_content
+                                            if isinstance(part, dict) and part.get("type") == "text"
+                                        )
+                                    if recovery_content:
+                                        generated_parts.append(str(recovery_content))
+                                        yield str(recovery_content)
+                                break
                             if first_token_at is None:
                                 first_token_at = time.perf_counter()
                                 logging.getLogger(__name__).info(
