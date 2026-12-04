@@ -533,7 +533,7 @@ def test_debug_visible_thinking_requests_reasoning_and_displays_reasoning_channe
     ))
 
     assert fake.kwargs["reasoning_budget"] == 128
-    assert fake.kwargs["max_tokens"] == 2048
+    assert fake.kwargs["max_tokens"] == 1536
     assert result == "Thinking:\nLet me compare the options.\n\nThe answer is 42."
 
 
@@ -554,9 +554,8 @@ def test_debug_visible_thinking_does_not_change_adaptive_budget_when_already_dee
         show_thinking=True,
     ))
     assert fake.kwargs["reasoning_budget"] == 384
-    # The answer allowance (1024) remains available after up to 3072
-    # reasoning tokens; the two no longer share a 1024-token ceiling.
-    assert fake.kwargs["max_tokens"] == 4096
+    # Deep reasoning gets a bounded reserve while preserving the answer budget.
+    assert fake.kwargs["max_tokens"] == 2560
 
 def test_template_system_order_error_retries_with_instructions_in_user_message():
     class FakeModel:
@@ -712,3 +711,59 @@ def test_background_completion_uses_two_threads_and_foreground_restores_configur
         [{"role": "user", "content": "Foreground chat"}]
     )) == "done"
     assert fake.thread_counts == [2, 8]
+
+
+def test_reasoning_loop_detector_ignores_normal_repetition_and_detects_repeated_deliberation():
+    from oblivion.inference import _reasoning_loop_detected
+
+    assert not _reasoning_loop_detected("I considered two options. Both have different tradeoffs.")
+    repeated = (
+        "I should check the previous turn before answering. "
+        "The previous output was an error, not a request. "
+        "I can answer the greeting directly. "
+        "I should check the previous turn before answering. "
+        "The previous output was an error, not a request. "
+        "I can answer the greeting directly. "
+    )
+    assert _reasoning_loop_detected(repeated)
+
+
+def test_reasoning_loop_restarts_with_a_direct_answer():
+    class FakeModel:
+        def __init__(self):
+            self.calls = []
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.calls.append((messages, kwargs))
+            if len(self.calls) == 1:
+                return iter([{
+                    "choices": [{"delta": {"reasoning_content": (
+                        "I should check the previous turn before answering. "
+                        "The previous output was an error, not a request. "
+                        "I can answer the greeting directly. "
+                        "I should check the previous turn before answering. "
+                        "The previous output was an error, not a request. "
+                        "I can answer the greeting directly. "
+                    )}}]
+                }])
+            return iter([{
+                "choices": [{"delta": {"content": "Sup? What's up?"}, "finish_reason": "stop"}]
+            }])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._loaded_path = "C:/models/Qwen3-14B-Q4_K_M.gguf"
+
+    result = "".join(runtime.stream(
+        [{"role": "system", "content": "You are Oblivion."},
+         {"role": "user", "content": "Sup?"}],
+        show_thinking=True,
+    ))
+
+    assert "Reasoning loop detected" in result
+    assert "Sup? What's up?" in result
+    assert len(fake.calls) == 2
+    assert fake.calls[1][1]["reasoning_budget"] == 0
+    assert fake.calls[1][1]["max_tokens"] == 1024
+    assert fake.calls[1][0][-1]["content"].endswith("/no_think")
