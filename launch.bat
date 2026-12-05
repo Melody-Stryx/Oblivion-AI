@@ -106,9 +106,8 @@ if errorlevel 1 goto :failed
 :engine_ready
 "%PYTHON%" -c "import fastapi, uvicorn, llama_cpp; print('Dependencies ready. llama-cpp-python', llama_cpp.__version__)"
 if errorlevel 1 goto :failed
-start "" "http://127.0.0.1:8000"
-echo Starting chatbot at http://127.0.0.1:8000
-"%PYTHON%" -m uvicorn app:app --app-dir "%~dp0" --host 127.0.0.1 --port 8000
+echo Starting Oblivion AI in its own window...
+"%PYTHON%" "%~dp0desktop.py"
 goto :finished
 
 :failed
