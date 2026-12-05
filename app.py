@@ -203,7 +203,25 @@ def preload_model():
     try:
         load_model()
     except Exception:
-        pass
+        logger.exception("Language model preload failed")
+    # Start voice initialization only after the language model has claimed its
+    # GPU memory. The work happens in a daemon thread, never on the UI thread.
+    def prepare_voice():
+        try:
+            with inference_lock:
+                speech_engine._load()
+            speech_engine._status = "ready"
+        except Exception as exc:
+            speech_engine._error = str(exc)
+            speech_engine._status = "error"
+            logger.exception("Voice preload failed")
+
+    speech_engine._status = "loading"
+    threading.Thread(
+        target=prepare_voice,
+        name="oblivion-voice-preload",
+        daemon=True,
+    ).start()
 
 
 class ChatRequest(BaseModel):
@@ -297,6 +315,11 @@ def restore_forgotten_memory(log_id: int):
     if not core.restore_forgotten_memory(log_id):
         raise HTTPException(status_code=404, detail="Forgotten memory is no longer available to restore.")
     return {"success": True}
+
+
+@app.get("/api/speech/status")
+def speech_status():
+    return speech_engine.status
 
 
 @app.post("/api/speech")
