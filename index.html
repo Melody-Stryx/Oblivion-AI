@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Oblivion</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c0d13;
+      --panel: #12141d;
+      --panel-2: #191b27;
+      --line: #292b3a;
+      --text: #f0eef5;
+      --muted: #9a98a8;
+      --accent: #c58ceb;
+      --user: #312641;
+      --assistant: #1e202c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(ellipse at 50% -20%, #282039 0%, var(--bg) 48%);
+      color: var(--text);
+      font: 14px/1.55 "Segoe UI", system-ui, sans-serif;
+    }
+    .app {
+      width: min(980px, calc(100% - 32px));
+      height: 100vh;
+      min-height: 520px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      padding: 22px 0 18px;
+    }
+    header {
+      min-height: 62px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px 14px;
+    }
+    .brand { font-size: 18px; font-weight: 700; letter-spacing: .18em; }
+    .subtitle { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #d6a34a; }
+    .dot.online { background: #5abe85; }
+    .chat {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      background: rgba(17,19,28,.88);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 22px;
+      scrollbar-color: #454154 transparent;
+    }
+    .welcome { height: 100%; display: grid; place-content: center; text-align: center; color: var(--muted); }
+    .welcome strong { display: block; color: var(--text); font-size: 20px; font-weight: 500; margin-bottom: 8px; }
+    .message { display: flex; flex-direction: column; max-width: min(760px, 88%); margin: 0 0 16px; }
+    .message.user { margin-left: auto; align-items: flex-end; }
+    .message.assistant { margin-right: auto; align-items: flex-start; }
+    .meta { font-size: 10px; font-weight: 700; letter-spacing: .12em; color: #b291cf; margin: 0 5px 6px; }
+    .message.user .meta { color: #c8a9e3; }
+    .bubble {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      padding: 12px 16px;
+      border: 1px solid #303143;
+      border-radius: 14px;
+      background: var(--assistant);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .message.user .bubble { background: var(--user); }
+    .composer-wrap { padding-top: 14px; }
+    .composer {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 10px;
+    }
+    textarea {
+      flex: 1;
+      min-height: 48px;
+      max-height: 140px;
+      resize: vertical;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      padding: 11px 9px;
+    }
+    textarea::placeholder { color: #777586; }
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 11px 18px;
+      min-width: 76px;
+      font: 600 13px "Segoe UI", system-ui, sans-serif;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .45; cursor: default; }
+    #send { color: #17121d; background: var(--accent); }
+    #stop { color: var(--text); background: #303141; }
+    #new-chat { color: var(--muted); background: transparent; padding: 8px 10px; min-width: auto; font-weight: 500; }
+    .hint { text-align: center; color: var(--muted); font-size: 11px; margin-top: 8px; }
+    @media (max-width: 620px) {
+      .app { width: calc(100% - 18px); padding: 10px 0; }
+      .chat { padding: 14px; }
+      .message { max-width: 96%; }
+      button { min-width: 60px; padding: 10px 12px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div>
+        <div class="brand">OBLIVION</div>
+        <div class="subtitle">A digital companion</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px">
+        <button id="new-chat" type="button">New chat</button>
+        <div class="status"><span id="status-dot" class="dot"></span><span id="status-text">Connecting</span></div>
+      </div>
+    </header>
+
+    <section id="chat" class="chat" aria-live="polite">
+      <div id="welcome" class="welcome">
+        <div><strong>What are we thinking about?</strong>Your conversation stays on this computer.</div>
+      </div>
+      <div id="messages"></div>
+    </section>
+
+    <div class="composer-wrap">
+      <div class="composer">
+        <textarea id="input" rows="1" placeholder="Message Oblivion..." aria-label="Message Oblivion"></textarea>
+        <button id="stop" type="button" hidden>Stop</button>
+        <button id="send" type="button">Send</button>
+      </div>
+      <div class="hint">Enter to send · Shift+Enter for a new line</div>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      const API = "https://oblivion-chat-api.melodystryx.workers.dev";
+      const STORAGE_KEY = "oblivion.chat.v1";
+      const history = [];
+      const chat = document.getElementById("chat");
+      const messages = document.getElementById("messages");
+      const welcome = document.getElementById("welcome");
+      const input = document.getElementById("input");
+      const sendButton = document.getElementById("send");
+      const stopButton = document.getElementById("stop");
+      const statusText = document.getElementById("status-text");
+      const statusDot = document.getElementById("status-dot");
+      let controller = null;
+      let sending = false;
+
+      function setStatus(label, online) {
+        statusText.textContent = label;
+        statusDot.classList.toggle("online", !!online);
+      }
+
+      function renderMessage(role, content) {
+        welcome.hidden = true;
+        const item = document.createElement("article");
+        item.className = "message " + role;
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = role === "user" ? "MELODY" : "OBLIVION";
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
+        bubble.textContent = content;
+        item.append(meta, bubble);
+        messages.appendChild(item);
+        chat.scrollTop = chat.scrollHeight;
+        return bubble;
+      }
+
+      function saveHistory() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+        } catch {
+          setStatus("History storage unavailable", false);
+        }
+      }
+
+      function loadHistory() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+          if (!Array.isArray(saved)) return;
+          for (const item of saved) {
+            if (!item || !["user", "assistant"].includes(item.role) || typeof item.content !== "string") continue;
+            history.push({ role: item.role, content: item.content });
+            renderMessage(item.role, item.content);
+          }
+        } catch {
+          setStatus("History could not be read", false);
+        }
+      }
+
+      function buildContext() {
+        const selected = [];
+        let total = 0;
+        for (const message of history.slice(-20).reverse()) {
+          if (message.content.length > 8000 || total + message.content.length > 11000) break;
+          selected.unshift({ role: message.role, content: message.content });
+          total += message.content.length;
+        }
+        return selected;
+      }
+
+      function extractText(data) {
+        try {
+          const item = JSON.parse(data);
+          if (typeof item.response === "string") return item.response;
+          const delta = item.choices && item.choices[0] && item.choices[0].delta;
+          if (delta && typeof delta.content === "string") return delta.content;
+        } catch { }
+        return "";
+      }
+
+      async function sendMessage() {
+        if (sending) return;
+        const text = input.value.trim();
+        if (!text) return;
+        if (text.length > 8000) {
+          renderMessage("assistant", "That message is too long. Please keep a single message under 8,000 characters.");
+          return;
+        }
+
+        input.value = "";
+        history.push({ role: "user", content: text });
+        saveHistory();
+        renderMessage("user", text);
+        const answerBubble = renderMessage("assistant", "");
+        let answer = "";
+        sending = true;
+        controller = new AbortController();
+        sendButton.disabled = true;
+        stopButton.hidden = false;
+        setStatus("Thinking", true);
+
+        try {
+          const response = await fetch(API + "/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ messages: buildContext() }),
+            signal: controller.signal
+          });
+
+          if (!response.ok) {
+            let message = "The chat service returned an error (" + response.status + ").";
+            try {
+              const data = await response.json();
+              if (typeof data.error === "string") message = data.error;
+            } catch { }
+            answerBubble.textContent = message;
+            setStatus("Service unavailable", false);
+            return;
+          }
+
+          if (!response.body) throw new Error("Streaming is not supported by this browser.");
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let finished = false;
+
+          while (!finished) {
+            const result = await reader.read();
+            if (result.done) break;
+            buffer += decoder.decode(result.value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || "";
+            for (const line of lines) {
+              if (!line.startsWith("data:")) continue;
+              const data = line.slice(5).trim();
+              if (data === "[DONE]") { finished = true; break; }
+              const delta = extractText(data);
+              if (!delta) continue;
+              answer += delta;
+              answerBubble.textContent = answer;
+              chat.scrollTop = chat.scrollHeight;
+            }
+          }
+
+          if (buffer.startsWith("data:")) {
+            const data = buffer.slice(5).trim();
+            const delta = extractText(data);
+            if (delta) answer += delta;
+          }
+
+          if (answer) {
+            answerBubble.textContent = answer;
+            history.push({ role: "assistant", content: answer });
+            saveHistory();
+          } else {
+            answerBubble.textContent = "I didn't receive a response. Please try again.";
+          }
+          setStatus("Online", true);
+        } catch (error) {
+          if (error.name === "AbortError") {
+            answerBubble.textContent = answer ? answer + "\n\n[Response stopped]" : "Response stopped.";
+            if (answer) {
+              history.push({ role: "assistant", content: answer });
+              saveHistory();
+            }
+            setStatus("Online", true);
+          } else {
+            answerBubble.textContent = "I couldn't reach the chat service. Check your internet connection and try again.";
+            setStatus("Connection problem", false);
+          }
+        } finally {
+          controller = null;
+          sending = false;
+          sendButton.disabled = false;
+          stopButton.hidden = true;
+          input.focus();
+          chat.scrollTop = chat.scrollHeight;
+        }
+      }
+
+      sendButton.addEventListener("click", sendMessage);
+      stopButton.addEventListener("click", () => controller && controller.abort());
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          sendMessage();
+        }
+      });
+      document.getElementById("new-chat").addEventListener("click", () => {
+        if (sending || !confirm("Start a new conversation? The saved conversation will be cleared.")) return;
+        history.length = 0;
+        saveHistory();
+        messages.replaceChildren();
+        welcome.hidden = false;
+        setStatus("Online", true);
+        input.focus();
+      });
+
+      loadHistory();
+      fetch(API + "/health")
+        .then(response => { if (!response.ok) throw new Error(); return response.json(); })
+        .then(data => setStatus(data.status === "ok" ? "Online" : "Unavailable", data.status === "ok"))
+        .catch(() => setStatus("Offline", false));
+      input.focus();
+    })();
+  </script>
+</body>
+</html>
