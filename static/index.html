@@ -43,7 +43,7 @@
     .muted { color: #9999aa; }
     #messages { flex: 1; min-height: 0; padding: 22px 2px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
     .message { flex: 0 0 auto; max-width: 85%; padding: 12px 15px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-    .message-label { display: block; margin-bottom: 5px; color: #aaa7c2; font-size: 11px; font-weight: 600; }
+    .message-label { display: block; margin-top: 7px; color: #aaa7c2; font-size: 11px; font-weight: 600; }
     .user { align-self: flex-end; background: #34304b; }
     .assistant { align-self: flex-start; background: #20202b; }
     .error { color: #ff9a9a; }
@@ -269,11 +269,13 @@
       node.className = "message " + role + (isError ? " error" : "");
       const label = document.createElement("span");
       label.className = "message-label";
-      label.textContent = `[${timestamp(createdAt)}] ${role === "assistant" ? "Oblivion" : "You"}:`;
+      label.textContent = createdAt || role === "user"
+        ? `[${timestamp(createdAt)}] ${role === "assistant" ? "Oblivion" : "You"}`
+        : "";
       const content = document.createElement("span");
       content.className = "message-text";
       content.textContent = text;
-      node.append(label, content);
+      node.append(content, label);
       messagesEl.appendChild(node);
       scrollToLatestMessage();
       return node;
@@ -549,7 +551,7 @@
       send.disabled = true;
       const waiting = addMessage("assistant", "");
       const messageText = waiting.querySelector(".message-text");
-      waiting.querySelector(".message-label").textContent = "[" + timestamp() + "] Oblivion:";
+      const messageTimestamp = waiting.querySelector(".message-label");
 
       try {
         const response = await fetch("/api/chat/stream", {
@@ -614,6 +616,7 @@
         waiting.classList.add("error");
         voiceStop.disabled = true;
       } finally {
+        messageTimestamp.textContent = "[" + timestamp() + "] Oblivion";
         voiceStreamActive = false;
         if (speechSources.size === 0) {
           voiceStop.disabled = true;
