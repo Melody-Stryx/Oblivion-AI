@@ -48,7 +48,7 @@ def test_user_interaction_always_receives_foreground_response_priority(tmp_path)
     assert attended is not None
     assert attended["id"] == "hello"
     assert attended["action"] == "respond"
-    assert attended["status"] == "pending"  # Returned record reflects its pre-transition state.
+    assert attended["status"] == "attended"
     assert runtime.state()["focus"]["event_id"] == "hello"
 
 
