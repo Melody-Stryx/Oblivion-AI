@@ -40,6 +40,7 @@ from oblivion.providers import LocalVisionAnalyzer
 from oblivion.resource_manager import ResourceManager, ResourceSnapshot
 from oblivion.mod_health import ModHealth
 from oblivion.self_improvement import SelfImprovementEngine
+from oblivion.cognition import CognitiveEvent, CognitiveRuntime
 
 
 class MessageComposer(QTextEdit):
@@ -64,6 +65,7 @@ class GenerationWorker(QObject):
         cancel: Event, store: ConversationStore, assistant_message_id: int,
         image_paths: list[str] | None = None, user_message_id: int | None = None,
         request_started_at: float | None = None,
+        cognition: CognitiveRuntime | None = None,
     ):
         super().__init__()
         self.model, self.messages, self.settings, self.cancel = model, messages, settings, cancel
@@ -71,6 +73,7 @@ class GenerationWorker(QObject):
         self.image_paths = list(image_paths or [])
         self.user_message_id = user_message_id
         self.request_started_at = request_started_at
+        self.cognition = cognition
 
     def run(self) -> None:
         worker_started = time.perf_counter()
@@ -85,6 +88,28 @@ class GenerationWorker(QObject):
                  if item.get("role") == "user"),
                 "",
             )
+            if self.cognition is not None and latest_user.strip():
+                event_id = f"chat:{self.assistant_message_id}"
+                self.cognition.publish(CognitiveEvent(
+                    id=event_id,
+                    kind="conversation",
+                    content=latest_user,
+                    source="desktop_chat",
+                    relevance=1.0,
+                    urgency=0.2,
+                    novelty=0.5,
+                    significance=0.8,
+                ))
+                attended = self.cognition.attend_next()
+                if attended is not None and attended["id"] == event_id:
+                    self.messages.insert(1 if self.messages and self.messages[0].get("role") == "system" else 0, {
+                        "role": "system",
+                        "content": (
+                            "COGNITIVE EXECUTIVE DECISION: This is a direct conversation with the user. "
+                            "Give the current message foreground attention and respond to its actual intent. "
+                            "Do not divert into unrelated runtime observations."
+                        ),
+                    })
             if self.image_paths and self.user_message_id is not None:
                 self.store.save_message_attachments(self.user_message_id, self.image_paths)
 
@@ -753,6 +778,7 @@ class ChatWindow(QMainWindow):
         self.settings = Settings.load()
         self.store = ConversationStore()
         self.core = OblivionCore(self.store.path)
+        self.cognition = CognitiveRuntime(self.store.path)
         self.architecture = ArchitectureMap()
         self.architecture.refresh()
         self.code_study = CodeStudyEngine()
@@ -2367,6 +2393,7 @@ class ChatWindow(QMainWindow):
                 self.store, assistant_message_id, image_paths,
                 source_message_id if image_paths else None,
                 request_started_at=send_started_at,
+                cognition=self.cognition,
             )
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
