@@ -155,14 +155,14 @@ def chat(request: ChatRequest):
 
         # Hide reasoning blocks if a model/template still emits them.
         answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.IGNORECASE | re.DOTALL)
-        answer = re.sub(r"^.*?</think>\\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
-        answer = re.sub(r"<\\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
+        answer = re.sub(r"^.*?</think>\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
+        answer = re.sub(r"<\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
         answer = answer.strip()
 
         # Some instruct models can imitate a reasoning transcript as ordinary
         # prose rather than using special reasoning tokens. Never show that as
         # the answer; fail closed instead of exposing an internal monologue.
-        if re.match(r"^(?:thinking process|chain of thought|analysis|reasoning)\\s*:", answer, re.IGNORECASE):
+        if re.match(r"^(?:thinking process|chain of thought|analysis|reasoning)\s*:", answer, re.IGNORECASE):
             answer = ""
 
         if not answer:
