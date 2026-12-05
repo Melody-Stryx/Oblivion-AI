@@ -4,15 +4,18 @@ Oblivion is intended to become a capable, persistent digital companion. Developm
 
 ## First release
 
-The first release is planned as a self-contained Windows application:
+The first release is planned as a lightweight Windows application:
 
 - Download one installer.
 - Install and launch.
 - Start chatting immediately.
 - No separate runtime, Python, Ollama, API key or manual model setup.
-- Local inference after installation; ordinary chat works offline.
+- The early version uses hosted inference and therefore requires an internet connection.
+- The desktop client handles the interface and local conversation history; the hosted service handles model inference.
 
-The installer will include the model and runtime, so the download will be several gigabytes.
+A later milestone will add local inference and offline operation. Keeping inference behind a replaceable interface means the chat application does not need to be rebuilt around a different provider.
+
+Hosted inference requires operating a secure backend and incurs service and model-usage costs. Those costs must be accounted for before public release.
 
 ## Development
 
