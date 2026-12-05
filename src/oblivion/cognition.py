@@ -177,6 +177,7 @@ class CognitiveRuntime:
                 "UPDATE cognitive_events SET status='attended' WHERE id=?",
                 (event["id"],),
             )
+            event["status"] = "attended"
             state = {
                 "event_id": event["id"],
                 "kind": event["kind"],
