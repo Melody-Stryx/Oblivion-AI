@@ -535,6 +535,7 @@ def test_debug_visible_thinking_does_not_force_reasoning_for_greetings():
 
     assert fake.kwargs["reasoning_budget"] == 0
     assert fake.kwargs["max_tokens"] == 1024
+    assert fake.messages[-1]["content"].endswith("\n/no_think")
     assert "THOUGHT DEVELOPMENT" not in fake.messages[0]["content"]
     assert result == "Not much. You?"
 
