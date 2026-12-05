@@ -91,10 +91,6 @@ def chat(request: ChatRequest):
                 n_ctx=int(os.environ.get("OBLIVION_CONTEXT", "8192")),
                 n_gpu_layers=-1,
                 n_threads=int(os.environ.get("OBLIVION_THREADS", "8")),
-                chat_handler_kwargs={
-                    "extra_template_arguments": {"enable_thinking": False},
-                    "verbose": False,
-                },
                 verbose=False,
             )
         except Exception as exc:
@@ -112,6 +108,7 @@ def chat(request: ChatRequest):
             messages=messages,
             temperature=0.7,
             max_tokens=512,
+            reasoning_budget=0,
         )
         answer = result["choices"][0]["message"]["content"] or ""
 
