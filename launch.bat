@@ -25,9 +25,11 @@ if not defined REPO_ROOT (
     goto :failed
 )
 
-robocopy "%REPO_ROOT%" "%~dp0" /E /R:2 /W:1 /XF launch.bat >nul
-if errorlevel 8 (
-    echo ERROR: Could not update the local project files.
+set "OBLIVION_SOURCE=%REPO_ROOT%"
+set "OBLIVION_TARGET=%~dp0"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; Get-ChildItem -LiteralPath $env:OBLIVION_SOURCE -Force | Where-Object { $_.Name -ne 'launch.bat' } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $env:OBLIVION_TARGET -Recurse -Force -ErrorAction Stop }"
+if errorlevel 1 (
+    echo ERROR: Could not update the local project files. See the PowerShell error above.
     goto :failed
 )
 echo Repository files are up to date.
