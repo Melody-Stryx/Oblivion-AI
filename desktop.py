@@ -1,5 +1,7 @@
 import threading
 import time
+import traceback
+from pathlib import Path
 
 import uvicorn
 import webview
@@ -21,7 +23,7 @@ def main():
         time.sleep(0.1)
 
     if not server.started:
-        raise RuntimeError("The local chatbot server did not start.")
+        raise RuntimeError("The local chatbot server did not start within 30 seconds.")
 
     try:
         webview.create_window(
@@ -39,4 +41,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        raise
