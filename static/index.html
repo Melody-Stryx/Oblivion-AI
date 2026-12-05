@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Local Chatbot</title>
+  <title>Oblivion AI</title>
   <style>
     :root { color-scheme: dark; font-family: Segoe UI, sans-serif; background: #000; color: #eeeef4; }
     * { box-sizing: border-box; }
@@ -24,9 +24,9 @@
       background-size: auto;
       background-attachment: fixed;
     }
-    main { width: min(850px, 100%); height: 100vh; min-height: 0; display: flex; flex-direction: column; padding: 24px 18px 16px; }
+    main { width: min(850px, 100%); height: 100vh; min-height: 0; display: flex; flex-direction: column; padding: 0 18px 16px; }
     @supports (height: 100dvh) { main { height: 100dvh; } }
-    header { padding: 4px 2px 18px; border-bottom: 1px solid #292936; }
+    header { position: sticky; top: 0; z-index: 5; flex: 0 0 auto; padding: 24px 14px 14px; border: 1px solid rgba(75, 70, 100, .55); border-top: 0; border-radius: 0 0 14px 14px; background: rgba(8, 8, 14, .9); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 8px 24px rgba(0, 0, 0, .28); }
     h1 { font-size: 18px; font-weight: 600; margin: 0 0 5px; }
     #status { color: #9999aa; font-size: 12px; }
     .header-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
@@ -56,7 +56,7 @@
 <body>
   <main>
     <header>
-      <h1>Local Chatbot</h1>
+      <h1>Oblivion AI</h1>
       <div id="status">Connecting...</div>
       <div class="header-actions">
         <button id="new-chat" class="small-button" type="button">New chat</button>
@@ -81,6 +81,50 @@
     const learningSummary = document.getElementById("learning-summary");
     const learningContent = document.getElementById("learning-content");
     let conversationId = localStorage.getItem("oblivionConversationId") || "";
+    let knownPendingMemoryIds = null;
+    let learningPollInFlight = false;
+    let notificationAudio = null;
+
+    function unlockNotificationAudio() {
+      if (!notificationAudio) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) notificationAudio = new AudioContextClass();
+      }
+      if (notificationAudio && notificationAudio.state === "suspended") {
+        notificationAudio.resume().catch(() => {});
+      }
+    }
+
+    function playLearningPing() {
+      if (!notificationAudio || notificationAudio.state !== "running") return;
+      const now = notificationAudio.currentTime;
+      [880, 1174.66].forEach((frequency, index) => {
+        const oscillator = notificationAudio.createOscillator();
+        const gain = notificationAudio.createGain();
+        const start = now + index * 0.14;
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(frequency, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.11, start + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
+        oscillator.connect(gain);
+        gain.connect(notificationAudio.destination);
+        oscillator.start(start);
+        oscillator.stop(start + 0.25);
+      });
+    }
+
+    function trackPendingMemories(pending) {
+      const currentIds = new Set(pending.map(item => String(item.id)));
+      if (knownPendingMemoryIds !== null) {
+        const hasNewMemory = [...currentIds].some(id => !knownPendingMemoryIds.has(id));
+        if (hasNewMemory) playLearningPing();
+      }
+      knownPendingMemoryIds = currentIds;
+    }
+
+    document.addEventListener("pointerdown", unlockNotificationAudio, { once: true });
+    document.addEventListener("keydown", unlockNotificationAudio, { once: true });
 
     function timestamp(value = null) {
       const date = value ? new Date(value) : new Date();
@@ -213,6 +257,7 @@
         const response = await fetch("/api/learning", { cache: "no-store" });
         if (!response.ok) throw new Error("Learning data unavailable.");
         const data = await response.json();
+        trackPendingMemories(data.pending);
         learningSummary.textContent = `Learning · ${data.active.length} learned · ${data.pending.length} to review · ${data.queued} queued`;
         learningContent.replaceChildren();
 
@@ -243,6 +288,22 @@
         }
       } catch (error) {
         learningContent.textContent = error.message;
+      }
+    }
+
+    async function pollLearningStatus() {
+      if (learningPollInFlight) return;
+      learningPollInFlight = true;
+      try {
+        const response = await fetch("/api/learning", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = await response.json();
+        trackPendingMemories(data.pending);
+        learningSummary.textContent = `Learning · ${data.active.length} learned · ${data.pending.length} to review · ${data.queued} queued`;
+      } catch {
+        // Notification polling is optional; chat remains usable if it fails.
+      } finally {
+        learningPollInFlight = false;
       }
     }
 
@@ -306,6 +367,8 @@
         statusEl.classList.add("error");
       }
       checkStatus();
+      pollLearningStatus();
+      window.setInterval(pollLearningStatus, 8000);
     }
 
     initialize();
