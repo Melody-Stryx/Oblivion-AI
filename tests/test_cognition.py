@@ -55,8 +55,8 @@ def test_user_interaction_always_receives_foreground_response_priority(tmp_path)
 def test_urgent_events_are_attended_before_low_salience_background_events(tmp_path):
     runtime = CognitiveRuntime(tmp_path / "cognition.sqlite3")
     runtime.publish(_event(
-        "background", kind="system_event", relevance=0.5, urgency=0.0,
-        novelty=0.2, significance=0.2,
+        "background", kind="system_event", relevance=0.8, urgency=0.0,
+        novelty=0.5, significance=0.5,
     ))
     runtime.publish(_event(
         "urgent", kind="system_alert", relevance=0.9, urgency=1.0,
