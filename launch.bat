@@ -9,6 +9,10 @@ set "TEMP_DIR=%TEMP%\OblivionBootstrap-%RANDOM%-%RANDOM%"
 set "ARCHIVE=%TEMP_DIR%\repository.zip"
 set "EXTRACT_DIR=%TEMP_DIR%\extracted"
 set "ARCHIVE_URL=https://codeload.github.com/%REPOSITORY%/zip/refs/heads/%BRANCH%"
+set "LOG_DIR=%LOCALAPPDATA%\Oblivion\logs"
+if not exist "%LOG_DIR%" mkdir "%LOG_DIR%" 2>nul
+set "LOG_FILE=%LOG_DIR%\launcher.log"
+>"%LOG_FILE%" echo Oblivion launcher started %DATE% %TIME%
 
 echo.
 echo Updating Oblivion AI from GitHub...
@@ -104,18 +108,30 @@ if not defined WHEEL_FILE (
 if errorlevel 1 goto :failed
 
 :engine_ready
-"%PYTHON%" -c "import fastapi, uvicorn, llama_cpp; print('Dependencies ready. llama-cpp-python', llama_cpp.__version__)"
+"%PYTHON%" -c "import fastapi, uvicorn, llama_cpp, webview; print('Dependencies ready. llama-cpp-python', llama_cpp.__version__)"
 if errorlevel 1 goto :failed
-echo Starting Oblivion AI in its own window...
-"%PYTHON%" "%~dp0desktop.py"
+echo Starting Oblivion AI...
+echo Starting desktop application %DATE% %TIME%>>"%LOG_FILE%"
+"%PYTHON%" "%~dp0desktop.py" >>"%LOG_FILE%" 2>&1
+if errorlevel 1 goto :runtime_failed
 
-rem The launcher waits for the desktop process. When the window closes,
-rem desktop.py exits and this CMD session ends automatically.
+goto :cleanup
+
+:runtime_failed
+echo.
+echo ERROR: Oblivion stopped during startup or while running.
+echo Diagnostic output:
+echo %LOG_FILE%
+echo.
+type "%LOG_FILE%"
+echo.
+pause
 goto :cleanup
 
 :failed
 echo.
 echo Oblivion AI could not be started. Review the error above.
+echo Launcher log: %LOG_FILE%
 pause
 
 :cleanup
