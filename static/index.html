@@ -24,7 +24,8 @@
       background-size: auto;
       background-attachment: fixed;
     }
-    main { width: min(850px, 100%); min-height: 100vh; display: flex; flex-direction: column; padding: 24px 18px 16px; }
+    main { width: min(850px, 100%); height: 100vh; min-height: 0; display: flex; flex-direction: column; padding: 24px 18px 16px; }
+    @supports (height: 100dvh) { main { height: 100dvh; } }
     header { padding: 4px 2px 18px; border-bottom: 1px solid #292936; }
     h1 { font-size: 18px; font-weight: 600; margin: 0 0 5px; }
     #status { color: #9999aa; font-size: 12px; }
@@ -39,7 +40,7 @@
     .learning-actions { display: flex; gap: 7px; margin-top: 7px; }
     .learning-actions button { padding: 5px 8px; min-width: 0; font-size: 11px; }
     .muted { color: #9999aa; }
-    #messages { flex: 1; padding: 22px 2px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    #messages { flex: 1; min-height: 0; padding: 22px 2px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
     .message { max-width: 85%; padding: 12px 15px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
     .message-label { display: block; margin-bottom: 5px; color: #aaa7c2; font-size: 11px; font-weight: 600; }
     .user { align-self: flex-end; background: #34304b; }
@@ -86,6 +87,12 @@
       return date.toLocaleTimeString("en-GB", { hour12: false });
     }
 
+    function scrollToLatestMessage() {
+      requestAnimationFrame(() => {
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      });
+    }
+
     function addMessage(role, text, isError = false, createdAt = null) {
       const node = document.createElement("div");
       node.className = "message " + role + (isError ? " error" : "");
@@ -97,7 +104,7 @@
       content.textContent = text;
       node.append(label, content);
       messagesEl.appendChild(node);
-      messagesEl.scrollTop = messagesEl.scrollHeight;
+      scrollToLatestMessage();
       return node;
     }
 
@@ -139,6 +146,7 @@
       for (const message of data.messages) {
         addMessage(message.role, message.content, false, message.created_at);
       }
+      scrollToLatestMessage();
     }
 
     async function newConversation() {
@@ -278,7 +286,7 @@
       } finally {
         send.disabled = false;
         input.focus();
-        messagesEl.scrollTop = messagesEl.scrollHeight;
+        scrollToLatestMessage();
         checkStatus();
       }
     });
