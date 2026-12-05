@@ -208,8 +208,10 @@ def preload_model():
     # GPU memory. The work happens in a daemon thread, never on the UI thread.
     def prepare_voice():
         try:
-            with inference_lock:
-                speech_engine._load()
+            # Load in the background without blocking chat generation. If the
+            # GPU cannot fit Kokoro alongside the chat model, _load falls back
+            # to CPU. Actual speech synthesis is serialized with chat inference.
+            speech_engine._load()
             speech_engine._status = "ready"
         except Exception as exc:
             speech_engine._error = str(exc)
