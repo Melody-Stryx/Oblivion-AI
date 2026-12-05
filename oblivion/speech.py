@@ -4,6 +4,7 @@ import io
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 
 import soundfile as sf
@@ -113,17 +114,28 @@ class SpeechEngine:
 
         with self._lock:
             self._load()
+            generation_started = time.perf_counter()
             wavs, sample_rate = self._model.generate_voice_design(
                 text=clean_text,
                 language="English",
                 instruct=VOICE_DESCRIPTION,
             )
+            generation_time = time.perf_counter() - generation_started
             if not wavs or wavs[0] is None:
                 raise RuntimeError("Qwen3-TTS did not produce any speech audio.")
 
+            audio_duration = len(wavs[0]) / sample_rate
+            encoding_started = time.perf_counter()
             output = io.BytesIO()
             sf.write(output, wavs[0], sample_rate, format="WAV", subtype="PCM_16")
-            return output.getvalue()
+            audio_bytes = output.getvalue()
+            logger.info(
+                "TTS generated chars=%d words=%d generation=%.3fs audio=%.3fs rtf=%.3f encoding=%.3fs",
+                len(clean_text), len(clean_text.split()), generation_time,
+                audio_duration, generation_time / max(audio_duration, 0.001),
+                time.perf_counter() - encoding_started,
+            )
+            return audio_bytes
 
 
 speech_engine = SpeechEngine()
