@@ -8,6 +8,7 @@
 - [x] Persistent SQLite conversations
 - [x] Restore the active conversation when the app restarts
 - [x] Persistent identity and structured experience records
+- [ ] Optional local Piper speech output for assistant replies
 
 ## Interaction learning
 
