@@ -21,17 +21,15 @@ function Copy-RepositoryContent {
 
     Get-ChildItem -LiteralPath $Source -Force | ForEach-Object {
         # Keep the bootstrapper running from its original location.
-        if ($Root -and -not $_.PSIsContainer -and $_.Name -ieq "Launcher.ps1") {
-            return
-        }
+        if (-not ($Root -and -not $_.PSIsContainer -and $_.Name -ieq "Launcher.ps1")) {
+            $targetPath = Join-Path $Target $_.Name
 
-        $targetPath = Join-Path $Target $_.Name
-
-        if ($_.PSIsContainer) {
-            Copy-RepositoryContent -Source $_.FullName -Target $targetPath
-        }
-        else {
-            Copy-Item -LiteralPath $_.FullName -Destination $targetPath -Force
+            if ($_.PSIsContainer) {
+                Copy-RepositoryContent -Source $_.FullName -Target $targetPath
+            }
+            else {
+                Copy-Item -LiteralPath $_.FullName -Destination $targetPath -Force
+            }
         }
     }
 }
