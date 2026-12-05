@@ -101,3 +101,5 @@ finally {
         Remove-Item -LiteralPath $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
+Read-Host "Press Enter to close" | Out-Null
