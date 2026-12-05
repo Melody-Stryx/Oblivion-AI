@@ -92,12 +92,11 @@ if errorlevel 1 goto :failed
 
 :venv_ready
 set "PYTHON=%~dp0.venv\Scripts\python.exe"
-rem Kokoro uses PyTorch. Install the CUDA 12.6 build so speech can use the
-rem NVIDIA GPU; its 82M model is small and falls back to CPU if CUDA is busy.
-"%PYTHON%" -c "import torch; raise SystemExit(0 if torch.cuda.is_available() else 1)" >nul 2>nul
+rem Qwen3-TTS requires matching CUDA builds of PyTorch and torchaudio.
+"%PYTHON%" -c "import torch, torchaudio; raise SystemExit(0 if torch.cuda.is_available() else 1)" >nul 2>nul
 if errorlevel 1 (
-    echo Installing PyTorch with CUDA 12.6 support for Kokoro...
-    "%PYTHON%" -m pip install --no-warn-script-location torch==2.7.1 --index-url https://download.pytorch.org/whl/cu126
+    echo Installing PyTorch and torchaudio with CUDA 12.6 support for Qwen3-TTS...
+    "%PYTHON%" -m pip install --no-warn-script-location torch==2.7.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu126
     if errorlevel 1 goto :failed
 )
 
