@@ -19,7 +19,7 @@ This is a cross-cutting architectural foundation, not a change to Oblivion's int
   - [ ] Enforce a live inference-time GPU/VRAM budget and adapt generation/offload to competing desktop workloads.
 - [ ] Support autonomous initiation of useful research, investigation, maintenance, and development without requiring a user prompt for each activity.
 - [ ] Let the runtime adapt its reasoning depth and workload to task importance, uncertainty, deadlines, and available resources. Continuous operation must not require continuous large-model inference.
-- [x] Improve visible-thinking guidance so reconsideration is driven by new evidence, changed interpretations, or unresolved questions rather than repetitive self-instruction; allow natural reflection instead of forcibly restarting thought.
+- [x] Improve visible-thinking behaviour: expose reasoning only when the task warrants it, keep routine greetings on the fast path even when thought display is enabled, and guide deeper reconsideration through new evidence or interpretations rather than repetitive self-instruction.
 - [ ] Provide observable status, diagnostics, and an auditable history of autonomous decisions and actions.
 - [ ] Validate actions and their outcomes; distinguish completed work from attempted, failed, interrupted, or merely planned work.
 - [ ] Preserve recovery paths for self-modification and persistent-state changes, with appropriate permission boundaries for consequential external actions.
