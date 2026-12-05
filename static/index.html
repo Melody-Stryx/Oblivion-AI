@@ -28,6 +28,17 @@
     header { padding: 4px 2px 18px; border-bottom: 1px solid #292936; }
     h1 { font-size: 18px; font-weight: 600; margin: 0 0 5px; }
     #status { color: #9999aa; font-size: 12px; }
+    .header-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+    .small-button { min-width: 0; padding: 7px 11px; font-size: 12px; }
+    #learning-panel { margin-top: 12px; border: 1px solid #373746; border-radius: 9px; background: rgba(15, 15, 24, .92); }
+    #learning-panel summary { cursor: pointer; padding: 10px 12px; color: #c9c4df; font-size: 13px; }
+    #learning-content { padding: 0 12px 12px; max-height: 340px; overflow-y: auto; font-size: 12px; }
+    .learning-section { margin: 10px 0 6px; color: #aaa7c2; font-weight: 600; }
+    .learning-item { padding: 9px 0; border-top: 1px solid #292936; }
+    .learning-meta { color: #9999aa; font-size: 11px; margin: 4px 0; }
+    .learning-actions { display: flex; gap: 7px; margin-top: 7px; }
+    .learning-actions button { padding: 5px 8px; min-width: 0; font-size: 11px; }
+    .muted { color: #9999aa; }
     #messages { flex: 1; padding: 22px 2px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
     .message { max-width: 85%; padding: 12px 15px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
     .message-label { display: block; margin-bottom: 5px; color: #aaa7c2; font-size: 11px; font-weight: 600; }
@@ -46,6 +57,13 @@
     <header>
       <h1>Local Chatbot</h1>
       <div id="status">Connecting...</div>
+      <div class="header-actions">
+        <button id="new-chat" class="small-button" type="button">New chat</button>
+      </div>
+      <details id="learning-panel">
+        <summary id="learning-summary">Learning</summary>
+        <div id="learning-content"><span class="muted">Open to view what Oblivion has learned.</span></div>
+      </details>
     </header>
     <section id="messages" aria-live="polite"></section>
     <form id="form">
@@ -58,18 +76,22 @@
     const input = document.getElementById("input");
     const send = document.getElementById("send");
     const statusEl = document.getElementById("status");
-    const history = [];
+    const learningPanel = document.getElementById("learning-panel");
+    const learningSummary = document.getElementById("learning-summary");
+    const learningContent = document.getElementById("learning-content");
+    let conversationId = localStorage.getItem("oblivionConversationId") || "";
 
-    function timestamp() {
-      return new Date().toLocaleTimeString("en-GB", { hour12: false });
+    function timestamp(value = null) {
+      const date = value ? new Date(value) : new Date();
+      return date.toLocaleTimeString("en-GB", { hour12: false });
     }
 
-    function addMessage(role, text, isError = false, includeTimestamp = true) {
+    function addMessage(role, text, isError = false, createdAt = null) {
       const node = document.createElement("div");
       node.className = "message " + role + (isError ? " error" : "");
       const label = document.createElement("span");
       label.className = "message-label";
-      label.textContent = includeTimestamp ? `[${timestamp()}] ${role === "assistant" ? "Oblivion" : "You"}:` : (role === "assistant" ? "Oblivion:" : "You:");
+      label.textContent = `[${timestamp(createdAt)}] ${role === "assistant" ? "Oblivion" : "You"}:`;
       const content = document.createElement("span");
       content.className = "message-text";
       content.textContent = text;
@@ -98,37 +120,166 @@
       }
     }
 
+    async function ensureConversation() {
+      if (!conversationId) {
+        const response = await fetch("/api/conversations", { method: "POST" });
+        if (!response.ok) throw new Error("Could not create a conversation.");
+        const data = await response.json();
+        conversationId = data.conversation_id;
+        localStorage.setItem("oblivionConversationId", conversationId);
+      }
+      const response = await fetch("/api/conversations/" + encodeURIComponent(conversationId));
+      if (response.status === 404) {
+        conversationId = "";
+        return ensureConversation();
+      }
+      if (!response.ok) throw new Error("Could not load conversation history.");
+      const data = await response.json();
+      messagesEl.replaceChildren();
+      for (const message of data.messages) {
+        addMessage(message.role, message.content, false, message.created_at);
+      }
+    }
+
+    async function newConversation() {
+      const response = await fetch("/api/conversations", { method: "POST" });
+      if (!response.ok) throw new Error("Could not create a new conversation.");
+      const data = await response.json();
+      conversationId = data.conversation_id;
+      localStorage.setItem("oblivionConversationId", conversationId);
+      messagesEl.replaceChildren();
+      input.focus();
+    }
+
+    function appendLearningItem(container, item, pending) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "learning-item";
+      const content = document.createElement("div");
+      content.textContent = item.content;
+      wrapper.appendChild(content);
+
+      const meta = document.createElement("div");
+      meta.className = "learning-meta";
+      meta.textContent = item.category + " · confidence " +
+        Number(item.confidence).toFixed(2) + " · " +
+        (item.occurrence_count || 1) + " observation(s)";
+      wrapper.appendChild(meta);
+
+      const evidence = document.createElement("div");
+      evidence.className = "muted";
+      evidence.textContent = "Evidence: “" + item.evidence + "”";
+      wrapper.appendChild(evidence);
+
+      const actions = document.createElement("div");
+      actions.className = "learning-actions";
+      if (pending) {
+        const approve = document.createElement("button");
+        approve.textContent = "Approve";
+        approve.addEventListener("click", async () => {
+          await fetch("/api/learning/" + encodeURIComponent(item.id) + "/approve", { method: "POST" });
+          loadLearning();
+        });
+        const dismiss = document.createElement("button");
+        dismiss.textContent = "Dismiss";
+        dismiss.addEventListener("click", async () => {
+          await fetch("/api/learning/" + encodeURIComponent(item.id) + "/dismiss", { method: "POST" });
+          loadLearning();
+        });
+        actions.append(approve, dismiss);
+      } else {
+        const forget = document.createElement("button");
+        forget.textContent = "Forget";
+        forget.addEventListener("click", async () => {
+          await fetch("/api/learning/" + encodeURIComponent(item.id) + "/forget", { method: "POST" });
+          loadLearning();
+        });
+        actions.appendChild(forget);
+      }
+      wrapper.appendChild(actions);
+      container.appendChild(wrapper);
+    }
+
+    async function loadLearning() {
+      learningContent.textContent = "Loading...";
+      try {
+        const response = await fetch("/api/learning", { cache: "no-store" });
+        if (!response.ok) throw new Error("Learning data unavailable.");
+        const data = await response.json();
+        learningSummary.textContent = `Learning · ${data.active.length} learned · ${data.pending.length} to review`;
+        learningContent.replaceChildren();
+
+        const pendingHeading = document.createElement("div");
+        pendingHeading.className = "learning-section";
+        pendingHeading.textContent = "Awaiting review";
+        learningContent.appendChild(pendingHeading);
+        if (!data.pending.length) {
+          const empty = document.createElement("div");
+          empty.className = "muted";
+          empty.textContent = "Nothing needs your approval.";
+          learningContent.appendChild(empty);
+        } else {
+          data.pending.forEach(item => appendLearningItem(learningContent, item, true));
+        }
+
+        const activeHeading = document.createElement("div");
+        activeHeading.className = "learning-section";
+        activeHeading.textContent = "Learned";
+        learningContent.appendChild(activeHeading);
+        if (!data.active.length) {
+          const empty = document.createElement("div");
+          empty.className = "muted";
+          empty.textContent = "No durable memories yet. Learning runs after the conversation has been idle for a short time.";
+          learningContent.appendChild(empty);
+        } else {
+          data.active.forEach(item => appendLearningItem(learningContent, item, false));
+        }
+      } catch (error) {
+        learningContent.textContent = error.message;
+      }
+    }
+
+    learningPanel.addEventListener("toggle", () => {
+      if (learningPanel.open) loadLearning();
+    });
+
+    document.getElementById("new-chat").addEventListener("click", async () => {
+      try {
+        await newConversation();
+      } catch (error) {
+        addMessage("assistant", error.message, true);
+      }
+    });
+
     document.getElementById("form").addEventListener("submit", async (event) => {
       event.preventDefault();
       const text = input.value.trim();
       if (!text || send.disabled) return;
 
-      history.push({ role: "user", content: text });
       addMessage("user", text);
       input.value = "";
       send.disabled = true;
-      const waiting = addMessage("assistant", "Thinking...", false, false);
+      const waiting = addMessage("assistant", "Thinking...");
 
       try {
         const response = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: history })
+          body: JSON.stringify({ conversation_id: conversationId, message: text })
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "Request failed");
         waiting.querySelector(".message-label").textContent = `[${timestamp()}] Oblivion:`;
         waiting.querySelector(".message-text").textContent = data.reply;
-        history.push({ role: "assistant", content: data.reply });
+        if (learningPanel.open) loadLearning();
       } catch (error) {
         waiting.querySelector(".message-label").textContent = `[${timestamp()}] Oblivion:`;
         waiting.querySelector(".message-text").textContent = error.message;
         waiting.classList.add("error");
-        history.pop();
       } finally {
         send.disabled = false;
         input.focus();
         messagesEl.scrollTop = messagesEl.scrollHeight;
+        checkStatus();
       }
     });
 
@@ -139,7 +290,17 @@
       }
     });
 
-    checkStatus();
-  </script>
+    async function initialize() {
+      try {
+        await ensureConversation();
+      } catch (error) {
+        statusEl.textContent = error.message;
+        statusEl.classList.add("error");
+      }
+      checkStatus();
+    }
+
+    initialize();
+  </script>t>
 </body>
 </html>
