@@ -6,54 +6,48 @@ Target machine: Windows 11, Intel Core i9-14900HX, 64 GB RAM, NVIDIA RTX 4090 La
 
 ### Current architecture
 
-- Windows Presentation Foundation desktop client, published as a self-contained win-x64 executable.
-- Hosted inference through Cloudflare Workers AI. The desktop does not load a local language model or CUDA runtime.
+- Single-file browser client in `index.html`; no framework, build step or runtime installation.
+- PowerShell installer downloads the page from GitHub and opens it in the default browser.
+- Hosted inference through Cloudflare Workers AI. The computer does not load a local language model or CUDA runtime.
 - Model: `@cf/openai/gpt-oss-20b`, using low reasoning effort, streaming output and a 512-token response ceiling.
 - Worker endpoint: `https://oblivion-chat-api.melodystryx.workers.dev`.
-- Local chat history: `%LOCALAPPDATA%\Oblivion\conversation.json`.
+- Conversation history is stored locally in browser localStorage.
 - The Worker adds its own system instruction; the client may send only user and assistant messages.
 - The Worker limits message count and input size, and applies per-IP and account-wide request rate limits.
 - The model provider is behind a simple HTTP boundary so a local llama.cpp backend can replace it later.
 
 ### User experience
 
-- One PowerShell command downloads the latest published Windows build from GitHub Releases.
-- No Python, Git, Ollama, local model download, API key, or manual model configuration.
-- The app opens directly into chat.
+- One PowerShell command downloads and opens Oblivion.
+- No Python, Git, Ollama, local model download, API key, .NET runtime or manual model configuration.
+- The app opens directly into a chat page in the default browser.
 - Responses stream into the conversation. The user can stop generation.
-- Conversation history is saved locally and restored on the next launch.
+- Conversation history is saved locally in the browser.
 - Network and service errors are shown in the chat instead of crashing the app.
 
 ### Resource policy
 
 - No local LLM, CUDA runtime, background agent, screen capture, or autonomous process in this first version.
 - Inference happens remotely, so the RTX 4090 is not occupied by Oblivion.
-- Keep the desktop client lightweight and avoid duplicate requests.
+- The browser client is a static HTML/CSS/JavaScript page with no framework dependencies.
 - Bound the history sent to the model and the maximum response length.
-- Keep provider credentials out of the desktop executable.
+- Keep provider credentials out of the client.
 
 ### Hosted inference cost and limits
 
-The selected model's published Workers AI price is currently $0.20 per million input tokens and $0.30 per million output tokens. Cloudflare account billing and free allowances apply according to the account's plan and current terms. The Worker has conservative rate limits and request-size limits; these are abuse controls, not a guarantee of a fixed monthly bill. Recheck pricing before changing models or exposing the service more broadly.
-
-### Build and distribution
-
-- GitHub Actions builds the WPF application on Windows using the .NET 10 SDK.
-- Publish self-contained for win-x64 as a single-file executable.
-- Each successful main-branch build is packaged as `Oblivion-win-x64.zip` and published as the latest GitHub Release.
-- `install.ps1` downloads that release and starts the app.
+The selected model's published Workers AI price is currently $0.20 per million input tokens and $0.30 per million output tokens. Cloudflare account billing and free allowances apply according to the account's plan and current terms. The Worker has conservative rate limits and request-size limits; these are abuse controls, not a guarantee of a fixed monthly bill. The Worker endpoint is publicly reachable and rate-limited, but is not yet protected by user authentication. Add proper authentication before broader distribution.
 
 ### Acceptance checks
 
-Do not mark the first checklist item complete until the application has been installed and used on the target Windows machine. Verify:
+Do not mark the first checklist item complete until the application has been opened and used on the target Windows machine. Verify:
 
-1. A clean install works with the single PowerShell command.
-2. The app opens without developer tools or manual configuration.
+1. The single PowerShell command downloads and opens the chat page.
+2. The page opens without developer tools or manual configuration.
 3. The service health check succeeds.
 4. A real user message receives a streamed model response.
 5. Stop generation works.
-6. The app remains responsive and uses modest CPU/RAM/GPU resources.
-7. Conversation history survives closing and reopening.
-8. Network and service errors do not crash the app or corrupt history.
+6. The browser remains responsive and local resource use stays modest.
+7. Conversation history survives closing and reopening the page.
+8. Network and service errors do not break the page or corrupt history.
 
-Automated compilation and a passing CI run are necessary, but do not replace testing on the target laptop.
+Automated checks and a successful direct model request are necessary, but do not replace testing on the target laptop.
