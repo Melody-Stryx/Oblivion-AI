@@ -30,7 +30,8 @@ class SpeechEngine:
 
     def _download(self, filename: str, destination: Path) -> None:
         destination.parent.mkdir(parents=True, exist_ok=True)
-        if destination.is_file() and destination.stat().st_size > 1024:
+        minimum_size = 10 * 1024 * 1024 if destination.suffix == ".onnx" else 1024
+        if destination.is_file() and destination.stat().st_size >= minimum_size:
             return
 
         url = f"{VOICE_BASE_URL}/{filename}?download=true"
@@ -47,7 +48,7 @@ class SpeechEngine:
                         if not chunk:
                             break
                         output.write(chunk)
-            if temporary.stat().st_size <= 1024:
+            if temporary.stat().st_size < minimum_size:
                 raise RuntimeError(f"Downloaded voice file is incomplete: {filename}")
             temporary.replace(destination)
         finally:
