@@ -1,0 +1,74 @@
+@echo off
+setlocal EnableExtensions
+title Oblivion AI Launcher
+cd /d "%~dp0"
+
+set "REPOSITORY=Melody-Stryx/Oblivion-AI"
+set "BRANCH=main"
+set "TEMP_DIR=%TEMP%\OblivionBootstrap-%RANDOM%-%RANDOM%"
+set "ARCHIVE=%TEMP_DIR%\repository.zip"
+set "EXTRACT_DIR=%TEMP_DIR%\extracted"
+set "ARCHIVE_URL=https://codeload.github.com/%REPOSITORY%/zip/refs/heads/%BRANCH%"
+
+echo.
+echo Updating Oblivion AI from GitHub...
+mkdir "%EXTRACT_DIR%" 2>nul
+if errorlevel 1 goto :failed
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; Invoke-WebRequest -Uri '%ARCHIVE_URL%' -OutFile '%ARCHIVE%' -UseBasicParsing; Expand-Archive -LiteralPath '%ARCHIVE%' -DestinationPath '%EXTRACT_DIR%' -Force"
+if errorlevel 1 goto :failed
+
+set "REPO_ROOT="
+for /d %%D in ("%EXTRACT_DIR%\*") do set "REPO_ROOT=%%~fD"
+if not defined REPO_ROOT (
+    echo ERROR: The downloaded repository archive is empty.
+    goto :failed
+)
+
+robocopy "%REPO_ROOT%" "%~dp0" /E /R:2 /W:1 /XF launch.bat >nul
+if errorlevel 8 (
+    echo ERROR: Could not update the local project files.
+    goto :failed
+)
+echo Repository files are up to date.
+
+where py >nul 2>nul
+if not errorlevel 1 (
+    py -3.11 -c "import fastapi, uvicorn, llama_cpp" >nul 2>nul
+    if errorlevel 1 (
+        echo Installing chatbot dependencies...
+        py -3.11 -m pip install -r "%~dp0requirements.txt"
+        if errorlevel 1 goto :failed
+    )
+    start "" "http://127.0.0.1:8000"
+    echo Starting chatbot at http://127.0.0.1:8000
+    py -3.11 -m uvicorn app:app --app-dir "%~dp0" --host 127.0.0.1 --port 8000
+    goto :finished
+)
+
+where python >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: Python 3.11 is required. Install Python 3.11 and run launch.bat again.
+    goto :failed
+)
+
+python -c "import fastapi, uvicorn, llama_cpp" >nul 2>nul
+if errorlevel 1 (
+    echo Installing chatbot dependencies...
+    python -m pip install -r "%~dp0requirements.txt"
+    if errorlevel 1 goto :failed
+)
+start "" "http://127.0.0.1:8000"
+echo Starting chatbot at http://127.0.0.1:8000
+python -m uvicorn app:app --app-dir "%~dp0" --host 127.0.0.1 --port 8000
+goto :finished
+
+:failed
+echo.
+echo Oblivion AI could not be started. Review the error above.
+
+:finished
+if exist "%TEMP_DIR%" rmdir /s /q "%TEMP_DIR%" >nul 2>nul
+echo.
+pause
+endlocal
