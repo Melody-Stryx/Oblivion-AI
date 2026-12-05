@@ -1,6 +1,7 @@
 from pathlib import Path
 import os
 import queue
+import logging
 import re
 import threading
 import time
@@ -58,6 +59,8 @@ Never reveal hidden reasoning, internal analysis, or step-by-step deliberation.
 Only provide the user-facing answer. Do not output <think> tags or reasoning transcripts."""
 
 PROMPT_CACHE_BYTES = int(os.environ.get("OBLIVION_PROMPT_CACHE_MB", "2048")) * 1024 * 1024
+
+logger = logging.getLogger("oblivion.learning")
 
 app = FastAPI(title="Oblivion")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
@@ -154,26 +157,30 @@ def _learning_loop():
                         break
                     wait_for = max(1.0, min(5.0, 20.0 - idle_for))
                     activity_condition.wait(timeout=wait_for)
-            if model is not None:
-                learner.reflect_on_previous_exchange(
-                    model=learning_model,
-                    core=core,
-                    store=store,
-                    conversation_id=conversation_id,
-                    message_id=message_id,
-                    user_text=user_text,
-                )
-                learner.learn_from_message(
-                    model=learning_model,
-                    core=core,
-                    store=store,
-                    conversation_id=conversation_id,
-                    message_id=message_id,
-                    user_text=user_text,
-                )
+            # The adapter loads the model on demand if startup preload failed.
+            # Reflection performs a cheap text prefilter before using inference.
+            learner.reflect_on_previous_exchange(
+                model=learning_model,
+                core=core,
+                store=store,
+                conversation_id=conversation_id,
+                message_id=message_id,
+                user_text=user_text,
+            )
+            learner.learn_from_message(
+                model=learning_model,
+                core=core,
+                store=store,
+                conversation_id=conversation_id,
+                message_id=message_id,
+                user_text=user_text,
+            )
         except Exception:
-            # A learning failure must never take down the chat service.
-            pass
+            # Preserve chat availability, but never hide a lost learning job.
+            logger.exception(
+                "Learning job failed for conversation=%s message=%s",
+                conversation_id, message_id,
+            )
         finally:
             learning_queue.task_done()
 
