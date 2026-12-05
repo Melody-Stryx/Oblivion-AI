@@ -22,4 +22,4 @@ This is the main checklist for what Oblivion should be able to do. Work through 
 - Mark an item complete only when the capability works in the actual application and its relevant tests have passed. A module existing is not enough.
 - If an existing capability is broken, fix it before building on top of it.
 - Keep implementation details, architecture, dependencies and test procedures in [IMPLEMENTATION.md](IMPLEMENTATION.md).
-- Preserve the longer-term identity and personhood vision in [OBLIVION_IDENTITY_AND_DEVELOPMENT.md](OBLIVION_IDENTITY_AND_DEVELOPMENT.md).
+- Keep technical implementation details in [IMPLEMENTATION.md](IMPLEMENTATION.md); keep this checklist focused on capabilities.
