@@ -108,14 +108,16 @@ if errorlevel 1 goto :failed
 if errorlevel 1 goto :failed
 echo Starting Oblivion AI in its own window...
 "%PYTHON%" "%~dp0desktop.py"
-goto :finished
+
+rem The launcher waits for the desktop process. When the window closes,
+rem desktop.py exits and this CMD session ends automatically.
+goto :cleanup
 
 :failed
 echo.
 echo Oblivion AI could not be started. Review the error above.
-
-:finished
-if exist "%TEMP_DIR%" rmdir /s /q "%TEMP_DIR%" >nul 2>nul
-echo.
 pause
+
+:cleanup
+if exist "%TEMP_DIR%" rmdir /s /q "%TEMP_DIR%" >nul 2>nul
 endlocal
