@@ -65,33 +65,48 @@ echo Repository files are up to date.
 
 where py >nul 2>nul
 if not errorlevel 1 (
-    py -3.11 -c "import fastapi, uvicorn, llama_cpp" >nul 2>nul
-    if errorlevel 1 (
-        echo Installing chatbot dependencies...
-        py -3.11 -m pip install -r "%~dp0requirements.txt"
-        if errorlevel 1 goto :failed
-    )
-    start "" "http://127.0.0.1:8000"
-    echo Starting chatbot at http://127.0.0.1:8000
-    py -3.11 -m uvicorn app:app --app-dir "%~dp0" --host 127.0.0.1 --port 8000
-    goto :finished
+    set "PYTHON=py -3.11"
+    goto :python_ready
 )
-
 where python >nul 2>nul
 if errorlevel 1 (
     echo ERROR: Python 3.11 is required. Install Python 3.11 and run launch.bat again.
     goto :failed
 )
+set "PYTHON=python"
 
-python -c "import fastapi, uvicorn, llama_cpp" >nul 2>nul
+:python_ready
+echo Installing chatbot dependencies...
+%PYTHON% -m pip install -r "%~dp0requirements.txt"
+if errorlevel 1 goto :failed
+
+%PYTHON% -c "import llama_cpp" >nul 2>nul
 if errorlevel 1 (
-    echo Installing chatbot dependencies...
-    python -m pip install -r "%~dp0requirements.txt"
+    echo Installing the prebuilt CUDA 12.6 engine for your RTX GPU...
+    set "WHEEL_DIR=%TEMP_DIR%\\wheels"
+    mkdir "%TEMP_DIR%\\wheels" 2>nul
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $headers=@{'User-Agent'='Oblivion-AI'}; $releases=Invoke-RestMethod -Headers $headers -Uri 'https://api.github.com/repos/JamePeng/llama-cpp-python/releases?per_page=100'; $asset=$releases | Where-Object { -not $_.draft -and -not $_.prerelease } | ForEach-Object { $_.assets } | Where-Object { $_.name -match '\\+cu126-cp311-cp311-win_amd64\\.whl
+
+:failed
+echo.
+echo Oblivion AI could not be started. Review the error above.
+
+:finished
+if exist "%TEMP_DIR%" rmdir /s /q "%TEMP_DIR%" >nul 2>nul
+echo.
+pause
+endlocal
+ } | Select-Object -First 1; if (-not $asset) { throw 'No Python 3.11 CUDA 12.6 wheel was found.' }; Write-Host ('Downloading ' + $asset.name); Invoke-WebRequest -Headers $headers -Uri $asset.browser_download_url -OutFile (Join-Path $env:WHEEL_DIR $asset.name)"
+    if errorlevel 1 goto :failed
+    %PYTHON% -m pip install --no-deps "%TEMP_DIR%\\wheels\\*.whl"
     if errorlevel 1 goto :failed
 )
+
+%PYTHON% -c "import fastapi, uvicorn, llama_cpp; print('Dependencies ready. llama-cpp-python', llama_cpp.__version__)"
+if errorlevel 1 goto :failed
 start "" "http://127.0.0.1:8000"
 echo Starting chatbot at http://127.0.0.1:8000
-python -m uvicorn app:app --app-dir "%~dp0" --host 127.0.0.1 --port 8000
+%PYTHON% -m uvicorn app:app --app-dir "%~dp0" --host 127.0.0.1 --port 8000
 goto :finished
 
 :failed
