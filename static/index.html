@@ -149,11 +149,17 @@
         if (status.state === "error") throw new Error(status.error || "Voice initialization failed.");
         voiceStatus.textContent = status.state === "loading" ? "Preparing voice in background..." : "Voice is not initialized";
         await new Promise((resolve, reject) => {
-          const timer = window.setTimeout(resolve, 1200);
-          signal.addEventListener("abort", () => {
+          const finish = () => {
+            signal.removeEventListener("abort", abort);
+            resolve();
+          };
+          const timer = window.setTimeout(finish, 1200);
+          const abort = () => {
             window.clearTimeout(timer);
+            signal.removeEventListener("abort", abort);
             reject(new DOMException("Aborted", "AbortError"));
-          }, { once: true });
+          };
+          signal.addEventListener("abort", abort, { once: true });
         });
       }
       throw new DOMException("Aborted", "AbortError");
