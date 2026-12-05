@@ -36,24 +36,29 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
     },
     "self_model": {
         "implemented_capabilities": [
-            "Local language-model inference",
-            "Persistent conversation history",
-            "Local lexical and semantic retrieval of previous conversations",
-            "Local GGUF model selection and management",
-            "Automatic source-grounded memory extraction using the active local model",
-            "Project-wide reversible self-editing with source inspection, dependency analysis, staged validation, and regression testing",
-            "Autonomous evidence-gated self-review and reversible code improvement during idle time",
+            "Local GGUF language-model inference with startup preload and GPU offload",
+            "Persistent SQLite conversation history",
+            "Persistent identity and experience records",
+            "Source-grounded long-term memory extraction from conversations",
+            "Background reflection on explicit user corrections and confirmed outcomes",
+            "Confidence-based memory review with user approval",
+            "Recurrence tracking and reinforcement across conversations",
+            "Lexical retrieval of relevant learned memories",
         ],
         "not_yet_implemented": [
+            "Semantic retrieval across previous conversations",
             "Independent background research",
+            "Source-code study",
             "Screen and application awareness",
             "Voice interaction",
             "Autonomous task execution",
+            "Autonomous self-modification",
         ],
         "operating_constraints": [
             "Inference remains local; no cloud inference providers or API keys.",
             "The active language model is replaceable and is not the source of identity.",
             "Do not claim a capability unless it is actually available.",
+            "Background learning must not delay foreground conversation.",
         ],
     },
 }
@@ -184,54 +189,22 @@ class OblivionCore:
                     "INSERT OR IGNORE INTO core_state(key,value,updated_at) VALUES(?,?,?)",
                     (key, json.dumps(value, ensure_ascii=False), now),
                 )
-            # Add newly implemented capabilities without overwriting user-edited identity.
+            # Reconcile the model's self-description with capabilities actually
+            # present in this lightweight runtime. Preserve identity and goals.
             row = db.execute(
                 "SELECT value FROM core_state WHERE key='self_model'"
             ).fetchone()
             if row:
                 current = json.loads(row[0])
-                implemented = current.setdefault("implemented_capabilities", [])
-                not_yet = current.setdefault("not_yet_implemented", [])
-                capability = (
-                    "Automatic source-grounded memory extraction using the active local model"
+                current["implemented_capabilities"] = list(
+                    _DEFAULT_STATE["self_model"]["implemented_capabilities"]
                 )
-                if capability not in implemented:
-                    implemented.append(capability)
-                old_capability = "Automatic fact extraction into structured memories"
-                if old_capability in not_yet:
-                    not_yet.remove(old_capability)
-                reflection_capability = (
-                    "Evidence-grounded reflection on explicit user feedback about prior responses"
+                current["not_yet_implemented"] = list(
+                    _DEFAULT_STATE["self_model"]["not_yet_implemented"]
                 )
-                if reflection_capability not in implemented:
-                    implemented.append(reflection_capability)
-                obsolete_capabilities = {
-                    "Evidence-grounded generation and persistent tracking of reviewable self-development proposals",
-                    "Human-reviewed baseline, observation, and evidence-backed evaluation of self-development experiments",
-                    "Constrained local generation and syntax validation of reversible UI code mods",
-                }
-                implemented[:] = [item for item in implemented if item not in obsolete_capabilities]
-                implemented_capability = (
-                    "Project-wide reversible self-editing with source inspection, dependency analysis, "
-                    "staged validation, and regression testing"
+                current["operating_constraints"] = list(
+                    _DEFAULT_STATE["self_model"]["operating_constraints"]
                 )
-                if implemented_capability not in implemented:
-                    implemented.append(implemented_capability)
-                autonomous_capability = (
-                    "Autonomous evidence-gated self-review and reversible code improvement during idle time"
-                )
-                if autonomous_capability not in implemented:
-                    implemented.append(autonomous_capability)
-                pending_code_editing = "Self-modification and autonomous software development"
-                if pending_code_editing in not_yet:
-                    not_yet.remove(pending_code_editing)
-                not_yet[:] = [
-                    item for item in not_yet
-                    if item not in {
-                        "Autonomous experiment execution; independent outcome verification",
-                        "Autonomous self-improvement and independent outcome verification",
-                    }
-                ]
                 db.execute(
                     "UPDATE core_state SET value=?,updated_at=? WHERE key='self_model'",
                     (json.dumps(current, ensure_ascii=False), now),
@@ -549,6 +522,27 @@ class OblivionCore:
                 (self._now(), memory_id),
             )
         return cursor.rowcount > 0
+
+    def forget_memory(self, memory_id: str) -> bool:
+        """Remove a memory from retrieval while preserving its audit record."""
+        with self._connect() as db:
+            cursor = db.execute(
+                """
+                UPDATE core_memories SET status='superseded', updated_at=?
+                WHERE id=? AND status='active'
+                """,
+                (self._now(), memory_id),
+            )
+        if cursor.rowcount:
+            self.record_experience(
+                "memory_forgotten",
+                "A stored memory was removed from active recall at the user's request.",
+                details=f"Memory record: {memory_id}",
+                source=f"settings_memory_forget:{memory_id}",
+                confidence=1.0,
+            )
+            return True
+        return False
 
     def deactivate_memory(self, memory_id: str) -> bool:
         """Stop retrieving a mistaken memory without erasing its audit history."""
