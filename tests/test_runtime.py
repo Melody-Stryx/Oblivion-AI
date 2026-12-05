@@ -210,3 +210,37 @@ def test_status_is_written_atomically_and_contains_heartbeat(tmp_path):
     assert status["heartbeat_at"]
     assert status["started_at"]
     assert status["pid"] > 0
+
+
+def test_supervisor_routes_runtime_events_through_persistent_cognitive_attention(tmp_path, monkeypatch):
+    from oblivion import runtime
+    from oblivion.cognition import CognitiveRuntime
+
+    event_time = "2026-12-05T06:00:00+00:00"
+
+    class EventMonitor:
+        def snapshot(self):
+            return {
+                "captured_at": time.time(),
+                "events": [{
+                    "timestamp": event_time,
+                    "type": "cpu_pressure",
+                    "state": "active",
+                    "severity": "warning",
+                    "message": "CPU utilisation exceeded the pressure threshold.",
+                }],
+                "monitor_errors": [],
+            }
+
+    monkeypatch.setattr(runtime, "RuntimeMonitor", EventMonitor)
+    supervisor = RuntimeSupervisor(tmp_path, interval=0.01)
+    supervisor.run(max_iterations=1)
+
+    status = _active_status(tmp_path)
+    cognition = status["system"]["cognition"]
+    assert cognition["event_counts"]["attended"] == 1
+    assert cognition["focus"]["kind"] == "system_alert"
+    assert cognition["last_decision"]["action"] == "investigate"
+
+    persisted = CognitiveRuntime(tmp_path / "conversations.sqlite3").state()
+    assert persisted["focus"]["event_id"] == "cpu_pressure:active:" + event_time
