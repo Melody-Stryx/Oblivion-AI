@@ -515,8 +515,10 @@ def test_debug_visible_thinking_exposes_reasoning_without_forcing_it_for_greetin
     class FakeModel:
         def __init__(self):
             self.kwargs = None
+            self.messages = None
 
         def create_chat_completion(self, *, messages, **kwargs):
+            self.messages = messages
             self.kwargs = kwargs
             return iter([{
                 "choices": [{"delta": {"content": "Not much. You?"}}]
@@ -533,7 +535,7 @@ def test_debug_visible_thinking_exposes_reasoning_without_forcing_it_for_greetin
 
     assert fake.kwargs["reasoning_budget"] == 0
     assert fake.kwargs["max_tokens"] == 1024
-    assert "THOUGHT DEVELOPMENT" not in fake.messages[0]["content"] if hasattr(fake, "messages") else True
+    assert "THOUGHT DEVELOPMENT" not in fake.messages[0]["content"]
     assert result == "Not much. You?"
 
 
