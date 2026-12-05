@@ -1,6 +1,7 @@
 from pathlib import Path
 import os
 import re
+import threading
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -59,6 +60,49 @@ PROMPT_CACHE_BYTES = int(os.environ.get("OBLIVION_PROMPT_CACHE_MB", "2048")) * 1
 app = FastAPI(title="Local Chatbot")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 model = None
+model_error = None
+model_lock = threading.Lock()
+
+
+def load_model():
+    global model, model_error
+
+    if model is not None:
+        return model
+    with model_lock:
+        if model is not None:
+            return model
+        if not MODEL_PATH.is_file():
+            model_error = (
+                f"No model GGUF found. Place the main model file (not an mmproj file) "
+                f"inside {MODEL_ROOT}\\\\<model name>\\\\."
+            )
+            raise RuntimeError(model_error)
+        try:
+            loaded = Llama(
+                model_path=str(MODEL_PATH),
+                n_ctx=int(os.environ.get("OBLIVION_CONTEXT", "8192")),
+                n_gpu_layers=-1,
+                n_threads=int(os.environ.get("OBLIVION_THREADS", "8")),
+                verbose=False,
+            )
+            loaded.set_cache(LlamaRAMCache(capacity_bytes=PROMPT_CACHE_BYTES))
+            model = loaded
+            model_error = None
+            return model
+        except Exception as exc:
+            model_error = f"Could not load model: {exc}"
+            raise RuntimeError(model_error) from exc
+
+
+@app.on_event("startup")
+def preload_model():
+    # Load weights into RAM/VRAM before showing the chat window.
+    try:
+        load_model()
+    except Exception:
+        # Keep the UI available so the user can see the model-loading error.
+        pass
 
 
 class ChatRequest(BaseModel):
@@ -77,31 +121,16 @@ def status():
         "model": MODEL_PATH.name if MODEL_PATH.is_file() else "No model found",
         "model_path": str(MODEL_PATH),
         "model_exists": MODEL_PATH.is_file(),
+        "error": model_error,
     }
 
 
 @app.post("/api/chat")
 def chat(request: ChatRequest):
-    global model
-
-    if model is None:
-        if not MODEL_PATH.is_file():
-            raise HTTPException(
-                status_code=503,
-                detail=f"No model GGUF found. Place the main model file (not an mmproj file) inside {MODEL_ROOT}\\<model name>\\.",
-            )
-        try:
-            model = Llama(
-                model_path=str(MODEL_PATH),
-                n_ctx=int(os.environ.get("OBLIVION_CONTEXT", "8192")),
-                n_gpu_layers=-1,
-                n_threads=int(os.environ.get("OBLIVION_THREADS", "8")),
-                verbose=False,
-            )
-            model.set_cache(LlamaRAMCache(capacity_bytes=PROMPT_CACHE_BYTES))
-        except Exception as exc:
-            model = None
-            raise HTTPException(status_code=500, detail=f"Could not load model: {exc}") from exc
+    try:
+        active_model = load_model()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     for item in request.messages[-40:]:
@@ -111,7 +140,7 @@ def chat(request: ChatRequest):
             messages.append({"role": role, "content": content})
 
     try:
-        result = model.create_chat_completion(
+        result = active_model.create_chat_completion(
             messages=messages,
             temperature=0.7,
             max_tokens=512,
