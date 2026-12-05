@@ -84,6 +84,8 @@ class RuntimeSupervisor:
         self.monitor: RuntimeMonitor | None = None
         self.monitor_state = "not_started"
         self.monitor_error = ""
+        self.cognition: CognitiveRuntime | None = None
+        self.cognition_error = ""
 
     def _acquire_lock(self) -> None:
         if os.name == "nt":
@@ -200,6 +202,14 @@ class RuntimeSupervisor:
             self.stop_path.unlink(missing_ok=True)
             self.monitor_state = "initializing"
             self.monitor_error = ""
+            try:
+                self.cognition = CognitiveRuntime(self.state_dir / "conversations.sqlite3")
+                self.cognition_error = ""
+                _LOG.info("Cognitive coordination layer initialised.")
+            except Exception as exc:
+                self.cognition = None
+                self.cognition_error = f"{type(exc).__name__}: {exc}"[:240]
+                _LOG.exception("Cognitive coordination initialisation failed; supervisor remains available.")
             self._write_status(
                 "running",
                 system={
@@ -260,6 +270,40 @@ class RuntimeSupervisor:
                             "events": [],
                             "monitor_errors": [self.monitor_error],
                         }
+
+                if self.cognition is not None:
+                    try:
+                        for event in system.get("events", []):
+                            event_id = ":".join((
+                                str(event.get("type", "event")),
+                                str(event.get("state", "unknown")),
+                                str(event.get("timestamp", "")),
+                            ))
+                            active = event.get("state") == "active"
+                            severity = event.get("severity", "info")
+                            self.cognition.publish(CognitiveEvent(
+                                id=event_id,
+                                kind="system_alert" if severity == "warning" else "system_event",
+                                content=str(event.get("message", "Runtime event")),
+                                source="runtime_monitor",
+                                relevance=0.8 if active else 0.35,
+                                urgency=0.85 if active and severity == "warning" else 0.15,
+                                novelty=0.7,
+                                significance=0.8 if active and severity == "warning" else 0.35,
+                            ))
+                        # The supervisor makes lightweight control decisions only.
+                        # Model deliberation stays in the foreground application path.
+                        attended = self.cognition.attend_next()
+                        system["cognition"] = self.cognition.state()
+                        if attended is not None:
+                            system["cognition"]["last_attended_event"] = attended["id"]
+                    except Exception as exc:
+                        self.cognition_error = f"{type(exc).__name__}: {exc}"[:240]
+                        system["cognition_error"] = self.cognition_error
+                        _LOG.exception("Cognitive coordination cycle failed.")
+                elif self.cognition_error:
+                    system["cognition_state"] = "degraded"
+                    system["cognition_error"] = self.cognition_error
 
                 self._write_status("running", system=system)
                 iterations += 1
