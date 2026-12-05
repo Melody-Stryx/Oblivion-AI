@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import io
 import logging
 import os
@@ -68,6 +69,7 @@ class SpeechEngine:
             self._device = None
             self._status = "not_started"
             self._error = None
+            gc.collect()
             try:
                 import torch
                 if torch.cuda.is_available():
