@@ -21,7 +21,7 @@ function Copy-RepositoryContent {
 
     Get-ChildItem -LiteralPath $Source -Force | ForEach-Object {
         # Keep the bootstrapper running from its original location.
-        if (-not ($Root -and -not $_.PSIsContainer -and $_.Name -in @("Launcher.ps1", "launch.ps1"))) {
+        if (-not ($Root -and -not $_.PSIsContainer -and $_.Name -in @("launch.ps1"))) {
             $targetPath = Join-Path $Target $_.Name
 
             if ($_.PSIsContainer) {
@@ -40,7 +40,7 @@ $failed = $false
 
 try {
     if ([string]::IsNullOrWhiteSpace($Destination)) {
-        throw "Destination could not be determined. Run Launcher.ps1 from its containing folder or provide -Destination."
+        throw "Destination could not be determined. Run launch.ps1 from its containing folder or provide -Destination."
     }
 
     $Destination = [System.IO.Path]::GetFullPath($Destination)
@@ -78,7 +78,7 @@ try {
     }
     else {
         $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
-        if (-not $pythonCommand) { throw "Python 3.11 is required. Install Python 3.11 and run Launcher.ps1 again." }
+        if (-not $pythonCommand) { throw "Python 3.11 is required. Install Python 3.11 and run launch.ps1 again." }
         & python -c "import fastapi, uvicorn, llama_cpp" 2>$null
         if ($LASTEXITCODE -ne 0) {
             Write-Host "Installing chatbot dependencies..."
