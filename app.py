@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field
 from llama_cpp import Llama
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_MODEL_PATH = Path(
+MODEL_ROOT = ROOT / "models"
+LEGACY_MODEL_PATH = Path(
     os.environ.get(
         "OBLIVION_MODEL_PATH",
         str(Path(os.environ.get("LOCALAPPDATA", ROOT)) / "Oblivion" / "models" / "Qwen3-14B-Q4_K_M.gguf"),
@@ -17,20 +18,28 @@ DEFAULT_MODEL_PATH = Path(
 
 
 def locate_model() -> Path:
-    if DEFAULT_MODEL_PATH.is_file():
-        return DEFAULT_MODEL_PATH
+    # Prefer project models and never mistake a vision projector for the model.
+    if MODEL_ROOT.is_dir():
+        candidates = [
+            path for path in MODEL_ROOT.rglob("*.gguf")
+            if "mmproj" not in path.name.lower()
+        ]
+        if candidates:
+            return max(candidates, key=lambda path: path.stat().st_size)
 
-    # Check the project and the existing Oblivion data directory before giving up.
-    search_roots = [
-        ROOT / "models",
-        Path(os.environ.get("LOCALAPPDATA", ROOT)) / "Oblivion",
-    ]
-    for directory in search_roots:
-        if directory.is_dir():
-            matches = sorted(directory.rglob("*.gguf"))
-            if matches:
-                return matches[0]
-    return DEFAULT_MODEL_PATH
+    if LEGACY_MODEL_PATH.is_file() and "mmproj" not in LEGACY_MODEL_PATH.name.lower():
+        return LEGACY_MODEL_PATH
+
+    legacy_root = Path(os.environ.get("LOCALAPPDATA", ROOT)) / "Oblivion" / "models"
+    if legacy_root.is_dir():
+        candidates = [
+            path for path in legacy_root.rglob("*.gguf")
+            if "mmproj" not in path.name.lower()
+        ]
+        if candidates:
+            return max(candidates, key=lambda path: path.stat().st_size)
+
+    return MODEL_ROOT
 
 
 MODEL_PATH = locate_model()
@@ -55,7 +64,8 @@ def home():
 def status():
     return {
         "ready": model is not None,
-        "model": MODEL_PATH.name,
+        "model": MODEL_PATH.name if MODEL_PATH.is_file() else "No model found",
+        "model_path": str(MODEL_PATH),
         "model_exists": MODEL_PATH.is_file(),
     }
 
@@ -68,7 +78,7 @@ def chat(request: ChatRequest):
         if not MODEL_PATH.is_file():
             raise HTTPException(
                 status_code=503,
-                detail=f"Model file not found: {MODEL_PATH}. Set OBLIVION_MODEL_PATH to your GGUF model file.",
+                detail=f"No model GGUF found. Place the main model file (not an mmproj file) inside {MODEL_ROOT}\\<model name>\\.",
             )
         try:
             model = Llama(
