@@ -28,6 +28,34 @@ class SpeechEngine:
         self._voice_pack = None
         self._device = None
         self._lock = threading.Lock()
+        self._preload_thread = None
+        self._status = "not_started"
+        self._error = None
+
+    @property
+    def status(self) -> dict:
+        return {"state": self._status, "device": self.device, "error": self._error}
+
+    def start_preload(self) -> None:
+        """Initialize Kokoro once in the background without blocking app startup."""
+        if self._status in {"loading", "ready"}:
+            return
+        self._status = "loading"
+        self._preload_thread = threading.Thread(
+            target=self._preload_worker,
+            name="oblivion-voice-preload",
+            daemon=True,
+        )
+        self._preload_thread.start()
+
+    def _preload_worker(self) -> None:
+        try:
+            self._load()
+            self._status = "ready"
+        except Exception as exc:
+            self._error = str(exc)
+            self._status = "error"
+            logger.exception("Kokoro preload failed")
 
     @property
     def device(self) -> str:
