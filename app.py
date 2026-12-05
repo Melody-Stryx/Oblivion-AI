@@ -310,15 +310,27 @@ def speech_status():
 
 @app.post("/api/speech")
 def speech(request: SpeechRequest):
+    request_started = time.perf_counter()
+    lock_started = request_started
+    lock_wait = 0.0
+    synthesis_time = 0.0
     try:
         # Keep TTS and the language model from competing for GPU memory.
         with inference_lock:
+            synthesis_started = time.perf_counter()
+            lock_wait = synthesis_started - lock_started
             audio = speech_engine.synthesize(request.text)
+            synthesis_time = time.perf_counter() - synthesis_started
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("Speech synthesis failed")
         raise HTTPException(status_code=503, detail=f"Speech synthesis failed: {exc}") from exc
+    logger.info(
+        "Speech request complete chars=%d lock_wait=%.3fs synthesis=%.3fs total=%.3fs",
+        len(request.text), lock_wait, synthesis_time,
+        time.perf_counter() - request_started,
+    )
     return Response(
         content=audio,
         media_type="audio/wav",
