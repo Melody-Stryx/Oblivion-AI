@@ -7,7 +7,7 @@ import threading
 import time
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from llama_cpp import Llama, LlamaRAMCache
@@ -15,6 +15,7 @@ from llama_cpp import Llama, LlamaRAMCache
 from oblivion.core import OblivionCore
 from oblivion.learning import MemoryLearner
 from oblivion.storage import ConversationStore
+from oblivion.speech import speech_engine
 
 ROOT = Path(__file__).resolve().parent
 MODEL_ROOT = ROOT / "models"
@@ -209,6 +210,10 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
 
 
+class SpeechRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=12000)
+
+
 @app.get("/")
 def home():
     return FileResponse(ROOT / "static" / "index.html")
@@ -291,6 +296,22 @@ def restore_forgotten_memory(log_id: int):
     if not core.restore_forgotten_memory(log_id):
         raise HTTPException(status_code=404, detail="Forgotten memory is no longer available to restore.")
     return {"success": True}
+
+
+@app.post("/api/speech")
+def speech(request: SpeechRequest):
+    try:
+        audio = speech_engine.synthesize(request.text)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Speech synthesis failed")
+        raise HTTPException(status_code=503, detail=f"Speech synthesis failed: {exc}") from exc
+    return Response(
+        content=audio,
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.post("/api/chat")
