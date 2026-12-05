@@ -80,7 +80,7 @@ if errorlevel 1 goto :failed
 :venv_ready
 set "PYTHON=%~dp0.venv\Scripts\python.exe"
 echo Installing chatbot dependencies into the project folder...
-""%PYTHON%"" -m pip install --no-warn-script-location -r "%~dp0requirements.txt"
+"%PYTHON%" -m pip install --no-warn-script-location -r "%~dp0requirements.txt"
 if errorlevel 1 goto :failed
 
 "%PYTHON%" -c "import llama_cpp" >nul 2>nul
