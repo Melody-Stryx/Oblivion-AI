@@ -67,6 +67,11 @@ if errorlevel 1 (
 )
 echo Repository files are up to date.
 
+rem Remove the retired benchmark runner from installations updated in place.
+if exist "%~dp0benchmark_voice.bat" del /q "%~dp0benchmark_voice.bat"
+if exist "%~dp0tools\benchmark_qwen_tts.py" del /q "%~dp0tools\benchmark_qwen_tts.py"
+if exist "%LOCALAPPDATA%\Oblivion\venvs\qwen-tts" rmdir /s /q "%LOCALAPPDATA%\Oblivion\venvs\qwen-tts"
+
 rem Ensure a usable main GGUF exists before starting the application.
 echo Checking for the local language model...
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\ensure_model.ps1"
