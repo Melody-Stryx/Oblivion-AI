@@ -1,24 +1,30 @@
 # Oblivion AI
 
-Oblivion is intended to become a capable, persistent digital companion. Development starts with one requirement: a reliable chatbot that is easy to install and does not monopolize the computer.
+Oblivion is being rebuilt from a clean starting point. The first target is a simple, reliable Windows chatbot that does not consume the computer's GPU or run a local language model.
 
-## First release
+## First working version
 
-The first release is planned as a lightweight Windows application:
+- Windows desktop chat application.
+- Hosted model inference, so the laptop remains free for other work.
+- Streaming responses and a Stop button.
+- Local conversation history.
+- No Python, Ollama, model download, API key or manual model configuration.
+- Internet connection required.
+- One PowerShell command installs and launches the latest published Windows build.
 
-- Download one installer.
-- Install and launch.
-- Start chatting immediately.
-- No separate runtime, Python, Ollama, API key or manual model setup.
-- The early version uses hosted inference and therefore requires an internet connection.
-- The desktop client handles the interface and local conversation history; the hosted service handles model inference.
+The current hosted model is Cloudflare Workers AI `@cf/openai/gpt-oss-20b`. Usage is billed to the connected Cloudflare account according to its current Workers AI pricing. The service has request-size and rate limits.
 
-A later milestone will add local inference and offline operation. Keeping inference behind a replaceable interface means the chat application does not need to be rebuilt around a different provider.
+## Install
 
-Hosted inference requires operating a secure backend and incurs service and model-usage costs. Those costs must be accounted for before public release.
+After the first Windows build has been published, run this single command in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/Melody-Stryx/Oblivion-AI/main/install.ps1 | iex
+```
+
+The installer downloads the latest Windows release, installs it under your local Programs folder, and starts Oblivion. No developer tools are required.
 
 ## Development
 
-The capability priorities are tracked in [docs/ROADMAP.md](docs/ROADMAP.md). The first milestone's technical approach and acceptance tests are in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
-
-The first unchecked roadmap item is reliable, natural conversation.
+- [Capability checklist](docs/ROADMAP.md): the single source of feature priorities.
+- [Implementation plan](docs/IMPLEMENTATION.md): technical decisions and acceptance tests.
