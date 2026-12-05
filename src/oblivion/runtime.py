@@ -23,7 +23,7 @@ from typing import Any
 import psutil
 
 from oblivion.config import data_directory
-from oblivion.runtime_monitor import RuntimeMonitor
+from oblivion.runtime_monitor import RuntimeMonitor\nfrom oblivion.cognition import CognitiveEvent, CognitiveRuntime
 
 _LOG = logging.getLogger("oblivion.runtime")
 
