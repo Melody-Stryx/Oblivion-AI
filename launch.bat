@@ -25,6 +25,31 @@ if not defined REPO_ROOT (
     goto :failed
 )
 
+rem Update this launcher itself before syncing the rest of the repository.
+if not exist "%REPO_ROOT%\\launch.bat" (
+    echo ERROR: The downloaded repository does not contain launch.bat.
+    goto :failed
+)
+copy /y "%REPO_ROOT%\\launch.bat" "%TEMP_DIR%\\launch.new.bat" >nul
+if errorlevel 1 goto :failed
+fc /b "%~f0" "%TEMP_DIR%\\launch.new.bat" >nul
+if errorlevel 1 (
+    >"%TEMP_DIR%\\apply-update.cmd" (
+        echo @echo off
+        echo timeout /t 2 /nobreak ^>nul
+        echo copy /y "%TEMP_DIR%\\launch.new.bat" "%~f0" ^>nul
+        echo if errorlevel 1 pause ^& exit /b 1
+        echo start "" "%~f0"
+        echo timeout /t 2 /nobreak ^>nul
+        echo del "%TEMP_DIR%\\launch.new.bat" ^>nul 2^>^&1
+        echo del "%%~f0" ^>nul 2^>^&1
+        echo rmdir /s /q "%TEMP_DIR%" ^>nul 2^>^&1
+    )
+    start "" /min cmd.exe /c ""%TEMP_DIR%\\apply-update.cmd""
+    echo Launcher update found. Restarting with the latest version...
+    exit /b
+)
+
 set "OBLIVION_SOURCE=%REPO_ROOT%"
 set "OBLIVION_TARGET=%~dp0"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; Get-ChildItem -LiteralPath $env:OBLIVION_SOURCE -Force | Where-Object { $_.Name -ne 'launch.bat' } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $env:OBLIVION_TARGET -Recurse -Force -ErrorAction Stop }"
