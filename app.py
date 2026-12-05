@@ -116,10 +116,10 @@ def _generate(active_model, messages, *, max_tokens=512, temperature=0.7):
         )
     answer = result["choices"][0]["message"].get("content") or ""
     answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.IGNORECASE | re.DOTALL)
-    answer = re.sub(r"^.*?</think>\\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
-    answer = re.sub(r"<\\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
+    answer = re.sub(r"^.*?</think>\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
+    answer = re.sub(r"<\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
     answer = answer.strip()
-    if re.match(r"^(?:thinking process|chain of thought|analysis|reasoning)\\s*:", answer, re.IGNORECASE):
+    if re.match(r"^(?:thinking process|chain of thought|analysis|reasoning)\s*:", answer, re.IGNORECASE):
         answer = ""
     return answer or "I couldn't form a concise response. Please try again."
 
