@@ -29,6 +29,13 @@ jobs:
           $health = Invoke-RestMethod -Uri 'https://oblivion-chat-api.melodystryx.workers.dev/health' -TimeoutSec 20
           if ($health.status -ne 'ok') { throw "Hosted chat service health check failed." }
 
+      - name: Smoke-test model response
+        shell: pwsh
+        run: |
+          $payload = @{ messages = @(@{ role = 'user'; content = 'Reply with exactly OBLIVION_CHAT_SMOKE_OK.' }) } | ConvertTo-Json -Depth 5 -Compress
+          $response = Invoke-WebRequest -Uri 'https://oblivion-chat-api.melodystryx.workers.dev/chat' -Method Post -ContentType 'application/json' -Body $payload -TimeoutSec 90
+          if ($response.Content -notmatch 'OBLIVION_CHAT_SMOKE_OK') { throw "Hosted model smoke test did not return the expected text." }
+
       - name: Package application
         shell: pwsh
         run: Compress-Archive -Path publish/Oblivion.exe -DestinationPath Oblivion-win-x64.zip -Force
