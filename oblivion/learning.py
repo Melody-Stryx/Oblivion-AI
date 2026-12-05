@@ -16,6 +16,19 @@ _CATEGORIES = {
 def _normalise(value: str) -> str:
     return " ".join(value.casefold().split())
 
+def _may_contain_response_feedback(value: str) -> bool:
+    """Cheaply skip the reflection inference when a message has no feedback cue."""
+    text = _normalise(value)
+    return bool(re.search(
+        r"^(?:no\b|wrong\b|incorrect\b|not quite\b)"
+        r"|\b(?:you are right|you're right|that is correct|that's correct|"
+        r"exactly|correct|that's it|that is it|there it is|"
+        r"that worked|it worked|works now|fixed it|that fixed it|"
+        r"problem solved|did the trick|you missed|you misunderstood|"
+        r"you misread|that's wrong|that is wrong|not what i said)\b",
+        text,
+    ))
+
 
 def _has_explicit_feedback_signal(outcome: str, quote: str) -> bool:
     text = " ".join(quote.casefold().split())
@@ -84,6 +97,8 @@ class MemoryLearner:
         conversation_id: str, message_id: int, user_text: str,
     ) -> bool:
         """Learn only from explicit feedback about the immediately preceding answer."""
+        if not _may_contain_response_feedback(user_text):
+            return False
         messages = store.messages_with_ids(conversation_id)
         source_index = next(
             (index for index, item in enumerate(messages) if item["id"] == message_id),
@@ -192,7 +207,7 @@ class MemoryLearner:
         ):
             return 0
 
-        prior = core.active_memories(limit=40)
+        prior = core.active_memories(limit=20)
         prior_context = [
             {"id": item["id"], "category": item["category"], "content": item["content"]}
             for item in prior
