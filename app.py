@@ -30,6 +30,7 @@ TTS_PYTHON = (
 )
 tts_process = None
 tts_process_lock = threading.Lock()
+tts_start_attempted = False
 active_speech_cancel = threading.Event()
 MODEL_ROOT = ROOT / "models"
 LEGACY_MODEL_PATH = Path(
@@ -347,12 +348,15 @@ def _tts_health(timeout: float = 0.5):
 
 
 def _start_tts_server():
-    global tts_process
+    global tts_process, tts_start_attempted
     with tts_process_lock:
         if _tts_health():
             return
         if tts_process is not None and tts_process.poll() is None:
             return
+        if tts_start_attempted:
+            return
+        tts_start_attempted = True
         if not TTS_PYTHON.is_file():
             logger.error("Native speech environment is missing: %s. Run launch.bat to install it.", TTS_PYTHON)
             return
