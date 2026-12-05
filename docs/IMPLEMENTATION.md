@@ -13,7 +13,7 @@ Target machine: Windows 11, Intel Core i9-14900HX, 64 GB RAM, NVIDIA RTX 4090 La
 - Worker endpoint: `https://oblivion-chat-api.melodystryx.workers.dev`.
 - Conversation history is stored locally in browser localStorage.
 - The Worker adds its own system instruction; the client may send only user and assistant messages.
-- The Worker limits message count and input size, and applies per-IP and account-wide request rate limits.
+- The Worker limits message count and input size, and applies per-IP and approximate per-Cloudflare-location rate limits.
 - The model provider is behind a simple HTTP boundary so a local llama.cpp backend can replace it later.
 
 ### User experience
