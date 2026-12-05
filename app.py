@@ -302,7 +302,9 @@ def restore_forgotten_memory(log_id: int):
 @app.post("/api/speech")
 def speech(request: SpeechRequest):
     try:
-        audio = speech_engine.synthesize(request.text)
+        # Keep TTS and the language model from competing for GPU memory.
+        with inference_lock:
+            audio = speech_engine.synthesize(request.text)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
