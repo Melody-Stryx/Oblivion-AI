@@ -44,7 +44,12 @@ def locate_model() -> Path:
 
 MODEL_PATH = locate_model()
 
-SYSTEM_PROMPT = "You are a helpful local chatbot. Answer clearly and directly."
+SYSTEM_PROMPT = """You are a conversational assistant.
+Answer the user's message directly and naturally.
+Keep ordinary replies brief, usually one or two sentences.
+Do not write out your reasoning, analysis, plans, drafts, alternatives, or internal deliberation.
+Do not narrate how you decide what to say. Only provide the answer.
+Use more detail only when the user asks for it or the task genuinely requires it."""
 
 app = FastAPI(title="Local Chatbot")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
@@ -86,6 +91,10 @@ def chat(request: ChatRequest):
                 n_ctx=int(os.environ.get("OBLIVION_CONTEXT", "8192")),
                 n_gpu_layers=-1,
                 n_threads=int(os.environ.get("OBLIVION_THREADS", "8")),
+                chat_handler_kwargs={
+                    "extra_template_arguments": {"enable_thinking": False},
+                    "verbose": False,
+                },
                 verbose=False,
             )
         except Exception as exc:
@@ -102,9 +111,18 @@ def chat(request: ChatRequest):
         result = model.create_chat_completion(
             messages=messages,
             temperature=0.7,
-            max_tokens=1024,
+            max_tokens=512,
         )
         answer = result["choices"][0]["message"]["content"] or ""
-        return {"reply": answer.strip()}
+
+        # Hide any reasoning blocks emitted by models that ignore the disabled-thinking setting.
+        import re
+        answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.IGNORECASE | re.DOTALL)
+        answer = re.sub(r"^.*?</think>\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
+        answer = re.sub(r"<\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
+        answer = answer.strip()
+        if not answer:
+            answer = "I couldn't form a concise response. Please try again."
+        return {"reply": answer}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Generation failed: {exc}") from exc
