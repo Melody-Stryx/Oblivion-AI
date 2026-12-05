@@ -1,0 +1,45 @@
+name: Build Oblivion for Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish self-contained Windows application
+        run: dotnet publish src/Oblivion/Oblivion.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
+
+      - name: Package application
+        shell: pwsh
+        run: Compress-Archive -Path publish/Oblivion.exe -DestinationPath Oblivion-win-x64.zip -Force
+
+      - name: Verify package
+        shell: pwsh
+        run: |
+          if (-not (Test-Path Oblivion-win-x64.zip)) { throw "Windows package was not created." }
+          if ((Get-Item Oblivion-win-x64.zip).Length -lt 1000000) { throw "Windows package is unexpectedly small." }
+
+      - name: Publish downloadable build
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: Oblivion v0.1.${{ github.run_number }}
+          files: Oblivion-win-x64.zip
+          make_latest: true
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
