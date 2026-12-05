@@ -118,9 +118,8 @@ rem Remove kernels left over from the previous Transformers 5.x setup.
 rem Transformers 4.57.3 does not use this package.
 "%PYTHON%" -m pip uninstall -y kernels >nul 2>nul
 
-rem Qwen3-TTS 0.1.1 applies check_model_inputs as a decorator factory, but
-rem Transformers 4.57.3 exposes it as a direct decorator. Remove the unused
-rem validation decorator and verify that the Qwen package imports.
+rem Verify the installed Qwen3-TTS package imports cleanly before startup.
+rem Do not rewrite or patch files inside the third-party package.
 "%PYTHON%" "%~dp0tools\patch_qwen_tts.py"
 if errorlevel 1 goto :failed
 
