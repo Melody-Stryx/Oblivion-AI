@@ -207,7 +207,7 @@ class MemoryLearner:
         ):
             return 0
 
-        prior = core.active_memories(limit=20)
+        prior = core.active_memories(limit=40)
         prior_context = [
             {"id": item["id"], "category": item["category"], "content": item["content"]}
             for item in prior
