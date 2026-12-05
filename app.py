@@ -324,6 +324,21 @@ def speech_status():
     return speech_engine.status
 
 
+@app.post("/api/speech/release")
+def release_speech():
+    # The benchmark swaps Kokoro out temporarily so Qwen is tested alongside
+    # the chat model, not alongside a second speech model.
+    with inference_lock:
+        speech_engine.release()
+    return speech_engine.status
+
+
+@app.post("/api/speech/preload")
+def preload_speech():
+    speech_engine.start_preload()
+    return speech_engine.status
+
+
 @app.post("/api/speech")
 def speech(request: SpeechRequest):
     try:
