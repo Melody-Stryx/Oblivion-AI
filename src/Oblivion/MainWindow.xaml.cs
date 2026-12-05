@@ -143,6 +143,11 @@ public partial class MainWindow : Window
         if (_isSending) return;
         var text = MessageInput.Text.Trim();
         if (text.Length == 0) return;
+        if (text.Length > 8000)
+        {
+            AddBubble("assistant", "That message is too long. Please keep a single message under 8,000 characters.");
+            return;
+        }
 
         MessageInput.Clear();
         _history.Add(new ChatMessage("user", text));
@@ -159,9 +164,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var recent = _history.TakeLast(16)
-                .Select(message => new { role = message.Role, content = message.Content })
-                .ToArray();
+            var recent = BuildContext();
             var payload = JsonSerializer.Serialize(new { messages = recent });
             using var request = new HttpRequestMessage(HttpMethod.Post, $"{ApiBase}/chat")
             {
@@ -230,6 +233,20 @@ public partial class MainWindow : Window
             StopButton.Visibility = Visibility.Collapsed;
             MessageInput.Focus();
         }
+    }
+
+    private object[] BuildContext()
+    {
+        var selected = new List<ChatMessage>();
+        var totalCharacters = 0;
+        foreach (var message in _history.AsEnumerable().Reverse().Take(20))
+        {
+            if (totalCharacters + message.Content.Length > 11000) break;
+            selected.Add(message);
+            totalCharacters += message.Content.Length;
+        }
+        selected.Reverse();
+        return selected.Select(message => (object)new { role = message.Role, content = message.Content }).ToArray();
     }
 
     private static string ExtractText(string data)
