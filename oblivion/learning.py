@@ -221,7 +221,7 @@ class MemoryLearner:
             "A candidate must be meaningful and independently understandable without "
             "hidden chat context. Never store dangling fragments such as 'It's more "
             "avoidance therapy' when the subject is not present in the source message. "
-            "Resolve pronouns only when the source message itself identifies their referent. "
+            "Resolve pronouns using the conversational roles and stable identities, not only the wording inside the source sentence. In this chat, direct unquoted "you/your/yours" normally refers to Oblivion, because the user is speaking to Oblivion; "I/me/my/mine" refers to the user. "We/us/our" refers to the user and Oblivion together when context supports that reading. Override these defaults when the user is clearly quoting someone, discussing a third party, or explicitly addressing someone else. The source message remains the sole evidence for the learned fact; conversation roles clarify who its words refer to. "
             "Do not extract credentials, passwords, authentication tokens, government or "
             "account identifiers, financial account details, or highly sensitive personal "
             "information. Prefer a small number of high-value memories over completeness.\n\n"
