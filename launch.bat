@@ -114,10 +114,6 @@ rem compatible Transformers and Hub versions are pinned in requirements.txt.
 "%PYTHON%" -m pip install --no-warn-script-location --no-deps qwen-tts==0.1.1
 if errorlevel 1 goto :failed
 
-rem Gradio is not used by Oblivion; remove stale installs that conflict with
-rem the Hub version required by the supported Transformers 4.57.3 stack.
-"%PYTHON%" -m pip uninstall -y gradio gradio-client >nul 2>nul
-
 rem Qwen3-TTS 0.1.1 applies check_model_inputs as a decorator factory, but
 rem Transformers 4.57.3 exposes it as a direct decorator. Remove the unused
 rem validation decorator and verify that the Qwen package imports.
