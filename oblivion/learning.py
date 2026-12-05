@@ -222,6 +222,7 @@ class MemoryLearner:
             "hidden chat context. Never store dangling fragments such as 'It's more "
             "avoidance therapy' when the subject is not present in the source message. "
             "Resolve pronouns using conversational roles and stable identities, not only the wording inside the source sentence. "
+            "The user is Melody, a woman who uses she/her pronouns. When referring to Melody in the third person, use she/her, never they/them. "
             "In this chat, direct unquoted \"you/your/yours\" normally refers to Oblivion, because the user is speaking to Oblivion; "
             "\"I/me/my/mine\" refers to the user. \"We/us/our\" refers to the user and Oblivion together when context supports that reading. "
             "Override these defaults when the user is clearly quoting someone, discussing a third party, or explicitly addressing someone else. "
