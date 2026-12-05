@@ -377,6 +377,7 @@ class OblivionCore:
         confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
         if evidence_type == "inferred":
             confidence = min(confidence, 0.55)
+        status = "active" if evidence_type == "explicit" and confidence >= 0.70 else "needs_review"
         memory_id = str(uuid.uuid4())
         now = self._now()
         with self._connect() as db:
@@ -452,12 +453,12 @@ class OblivionCore:
                     source_conversation_id,source_conversation_title,
                     source_message_id,source_created_at,status,created_at,updated_at,
                     occurrence_count,conversation_count,first_observed_at,last_observed_at
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,'active',?,?,1,1,?,?)
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?, ?,1,1,?,?)
                 """,
                 (
                     memory_id, category, content, evidence, evidence_type,
                     confidence, source_conversation_id, source_conversation_title,
-                    int(source_message_id), source_created_at, now, now,
+                    int(source_message_id), source_created_at, status, now, now,
                     source_created_at or now, source_created_at or now,
                 ),
             )
@@ -497,6 +498,53 @@ class OblivionCore:
             )
             return True
         return False
+
+    def review_memories(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Return lower-confidence learning candidates awaiting user review."""
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT id,category,content,evidence,evidence_type,confidence,
+                       source_conversation_id,source_conversation_title,
+                       source_message_id,source_created_at,status,created_at,updated_at,
+                       occurrence_count,conversation_count,first_observed_at,last_observed_at
+                FROM core_memories WHERE status='needs_review'
+                ORDER BY confidence DESC, updated_at DESC LIMIT ?
+                """,
+                (max(1, min(int(limit), 500)),),
+            ).fetchall()
+        keys = (
+            "id", "category", "content", "evidence", "evidence_type", "confidence",
+            "source_conversation_id", "source_conversation_title",
+            "source_message_id", "source_created_at", "status", "created_at", "updated_at",
+            "occurrence_count", "conversation_count", "first_observed_at", "last_observed_at",
+        )
+        return [dict(zip(keys, row)) for row in rows]
+
+    def approve_memory(self, memory_id: str) -> bool:
+        """Promote a reviewed candidate into active memory."""
+        with self._connect() as db:
+            cursor = db.execute(
+                """
+                UPDATE core_memories
+                SET status='active', confidence=MAX(confidence,0.70), updated_at=?
+                WHERE id=? AND status='needs_review'
+                """,
+                (self._now(), memory_id),
+            )
+        return cursor.rowcount > 0
+
+    def dismiss_memory(self, memory_id: str) -> bool:
+        """Dismiss a candidate while retaining its evidence and audit trail."""
+        with self._connect() as db:
+            cursor = db.execute(
+                """
+                UPDATE core_memories SET status='superseded', updated_at=?
+                WHERE id=? AND status='needs_review'
+                """,
+                (self._now(), memory_id),
+            )
+        return cursor.rowcount > 0
 
     def deactivate_memory(self, memory_id: str) -> bool:
         """Stop retrieving a mistaken memory without erasing its audit history."""
