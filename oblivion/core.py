@@ -147,6 +147,15 @@ class OblivionCore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_core_reflections_created
                     ON core_reflections(created_at DESC);
+                CREATE TABLE IF NOT EXISTS core_forgotten_memories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    memory_id TEXT NOT NULL,
+                    snapshot_json TEXT NOT NULL,
+                    forgotten_at TEXT NOT NULL,
+                    restored_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_core_forgotten_recent
+                    ON core_forgotten_memories(forgotten_at DESC);
                 """
             )
             memory_columns = {
@@ -524,25 +533,114 @@ class OblivionCore:
         return cursor.rowcount > 0
 
     def forget_memory(self, memory_id: str) -> bool:
-        """Remove a memory from retrieval while preserving its audit record."""
+        """Remove a memory from recall and keep it in a five-entry undo log."""
+        now = self._now()
         with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM core_memories WHERE id=? AND status='active'",
+                (memory_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            columns = [item[1] for item in db.execute(
+                "PRAGMA table_info(core_memories)"
+            ).fetchall()]
+            snapshot = dict(zip(columns, row))
             cursor = db.execute(
                 """
                 UPDATE core_memories SET status='superseded', updated_at=?
                 WHERE id=? AND status='active'
                 """,
-                (self._now(), memory_id),
+                (now, memory_id),
             )
-        if cursor.rowcount:
-            self.record_experience(
-                "memory_forgotten",
-                "A stored memory was removed from active recall at the user's request.",
-                details=f"Memory record: {memory_id}",
-                source=f"settings_memory_forget:{memory_id}",
-                confidence=1.0,
+            if cursor.rowcount != 1:
+                return False
+            db.execute(
+                """
+                INSERT INTO core_forgotten_memories(memory_id,snapshot_json,forgotten_at)
+                VALUES(?,?,?)
+                """,
+                (memory_id, json.dumps(snapshot, ensure_ascii=False), now),
             )
-            return True
-        return False
+            db.execute(
+                """
+                DELETE FROM core_forgotten_memories
+                WHERE id NOT IN (
+                    SELECT id FROM core_forgotten_memories
+                    ORDER BY forgotten_at DESC, id DESC LIMIT 5
+                )
+                """
+            )
+        self.record_experience(
+            "memory_forgotten",
+            "A stored memory was removed from active recall at the user's request.",
+            details=f"Memory record: {memory_id}",
+            source=f"settings_memory_forget:{memory_id}",
+            confidence=1.0,
+        )
+        return True
+
+    def forgotten_memories(self, limit: int = 5) -> list[dict[str, Any]]:
+        """Return the most recent forgotten memories, including undo metadata."""
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT id,memory_id,snapshot_json,forgotten_at,restored_at
+                FROM core_forgotten_memories
+                ORDER BY forgotten_at DESC,id DESC LIMIT ?
+                """,
+                (max(1, min(int(limit), 5)),),
+            ).fetchall()
+        result = []
+        for log_id, memory_id, snapshot_json, forgotten_at, restored_at in rows:
+            try:
+                snapshot = json.loads(snapshot_json)
+            except (TypeError, json.JSONDecodeError):
+                snapshot = {}
+            result.append({
+                "id": log_id,
+                "memory_id": memory_id,
+                "content": snapshot.get("content", "Unavailable memory"),
+                "category": snapshot.get("category", "other"),
+                "forgotten_at": forgotten_at,
+                "restored_at": restored_at,
+                "restorable": restored_at is None,
+            })
+        return result
+
+    def restore_forgotten_memory(self, log_id: int) -> bool:
+        """Undo a forget action while retaining the event in the recent log."""
+        with self._connect() as db:
+            row = db.execute(
+                """
+                SELECT memory_id,restored_at FROM core_forgotten_memories
+                WHERE id=?
+                """,
+                (int(log_id),),
+            ).fetchone()
+            if row is None or row[1] is not None:
+                return False
+            cursor = db.execute(
+                """
+                UPDATE core_memories SET status='active',updated_at=?
+                WHERE id=? AND status='superseded'
+                """,
+                (self._now(), row[0]),
+            )
+            if cursor.rowcount != 1:
+                return False
+            db.execute(
+                "UPDATE core_forgotten_memories SET restored_at=? WHERE id=?",
+                (self._now(), int(log_id)),
+            )
+        self.record_experience(
+            "memory_restored",
+            "A recently forgotten memory was restored at the user's request.",
+            details=f"Memory record: {row[0]}",
+            source=f"settings_memory_restore:{row[0]}",
+            confidence=1.0,
+        )
+        return True
 
     def deactivate_memory(self, memory_id: str) -> bool:
         """Stop retrieving a mistaken memory without erasing its audit history."""
