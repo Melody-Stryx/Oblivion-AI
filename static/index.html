@@ -269,7 +269,7 @@
       node.className = "message " + role + (isError ? " error" : "");
       const label = document.createElement("span");
       label.className = "message-label";
-      label.textContent = createdAt || role === "user"
+      label.textContent = createdAt || role === "user" || isError
         ? `[${timestamp(createdAt)}] ${role === "assistant" ? "Oblivion" : "You"}`
         : "";
       const content = document.createElement("span");
