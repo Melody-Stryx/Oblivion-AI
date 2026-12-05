@@ -93,6 +93,7 @@ class LocalModel:
     _ROUTINE_PATTERNS = (
         r"^(hi|hello|hey|morning|afternoon|evening|good night|thanks|thank you|okay|ok|got it)[.!? ]*$",
         r"^(yes|no|yep|nope|sure|right|exactly|understood)[.!? ]*$",
+        r"^(sup|yo|howdy|hey there|what'?s up|how'?s it going)[.!? ]*$",
     )
 
     @staticmethod
@@ -482,10 +483,8 @@ class LocalModel:
             # Preserve Qwen3 reasoning for ordinary conversation. The
             # /no_think switch is reserved for structured execution actions.
             reasoning_budget = self._reasoning_budget(messages)
-            if show_thinking and reasoning_budget == 0:
-                # The debug switch is an explicit request to observe a
-                # reasoning pass, even when the normal adaptive path is fast.
-                reasoning_budget = 128
+            # show_thinking controls visibility only. It must not turn a
+            # routine exchange into a reasoning task.
             fast_path = reasoning_budget == 0
             # llama.cpp's max_tokens covers both reasoning and answer tokens.
             # Keep the configured answer allowance intact and add a separate
