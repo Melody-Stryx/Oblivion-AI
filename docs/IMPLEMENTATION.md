@@ -2,64 +2,85 @@
 
 ## Product constraint
 
-The first release must be usable by a non-technical user immediately after installing it.
+The first working version should be usable immediately, with minimal setup by the user. Internet access is acceptable during this early stage. Offline operation and local inference can come later.
 
 - One Windows download and a normal installer.
-- No separate Python, CUDA Toolkit, Git, Ollama, model runner, API account, API key, terminal command or manual configuration.
-- Bundle the application, compatible inference runtime and selected model in the release package.
-- First launch opens directly into a working chat. Hardware detection and safe defaults happen automatically.
-- Internet is not required for normal conversation after installation.
-- Do not put private provider credentials in the desktop application.
+- No Python, Git, Ollama, model runner, terminal commands, manual model configuration or API-key entry by the user.
+- The desktop app is a lightweight chat client. Model inference initially runs through a hosted API, so it does not consume the laptop's GPU and RAM running a large model.
+- Keep the model-provider integration behind a small, replaceable interface. Do not tie Oblivion's identity, memory or conversation format to one provider.
+- Provider credentials must stay server-side. Never embed a private API key in the desktop application.
+- The app must explain clearly when internet access is unavailable.
+- Design the inference layer so a local model can replace the hosted API later without rewriting the chat UI or core conversation logic.
+
+A hosted API without user setup requires a service we operate to hold credentials and relay requests. That introduces hosting and model-usage costs. These costs and the selected provider must be understood before enabling a public service; they must not be hidden or represented as free.
 
 ## First milestone: reliable, resource-conscious chat
 
-Target hardware: Windows 11, Intel Core i9-14900HX, 64 GB RAM, NVIDIA RTX 4090 Laptop GPU with 16 GB VRAM.
+Target client: Windows 11 on the user's Intel Core i9-14900HX, 64 GB RAM and NVIDIA RTX 4090 Laptop GPU with 16 GB VRAM.
 
-### Runtime
+### Chat client
 
-- Use a bundled llama.cpp-based GGUF inference runtime with a CUDA build compatible with the target NVIDIA driver.
-- Keep the runtime inside the application package. Do not depend on a separately installed runtime.
-- Start by evaluating the existing Qwen3-14B Q4_K_M model. Do not assume it is the final choice until it passes quality, memory and speed tests.
-- Keep model loading lazy: load when the chat starts and release resources cleanly on exit.
-- Detect available VRAM and system RAM at startup. Select a safe GPU offload level rather than blindly offloading every layer.
-- Prefer GPU inference while preserving a meaningful VRAM reserve for Windows, the display and other applications.
-- Bound CPU thread usage; do not occupy every logical processor.
-- Begin with an 8,192-token context and a bounded response length. Avoid silently increasing context and memory use.
-- Expose only a small number of understandable settings. Automatic defaults must work without touching them.
+- Build a small Windows desktop app with a clean chat interface.
+- Stream responses as they arrive.
+- Support stop generation, retry and editing the user's last message.
+- Persist conversations locally and reopen them after restarting the app.
+- Keep the client responsive; network requests must not block the interface.
+- Provide clear connection, timeout and service-error messages.
+- Do not start background agents, screen capture, vision or autonomous tasks in this milestone.
 
-### Initial resource policy
+### Hosted inference service
 
-These are starting targets to measure and tune, not claims of guaranteed usage:
+- Start with a provider-neutral API adapter and a single hosted model provider.
+- Keep provider selection, model name, limits and credentials in server-side configuration.
+- Use a server-side proxy so no provider secret is shipped to the desktop client.
+- Set sensible limits for input size, output length, request duration and concurrent requests.
+- Stream tokens to the client and handle cancellation.
+- Add bounded retries for transient failures; never duplicate a completed user request silently.
+- Log operational errors without storing conversation content by default.
+- Keep the service interface compatible with a future local llama.cpp backend.
 
-- Preserve approximately 4 GB of VRAM where feasible.
-- Preserve system responsiveness by limiting inference CPU threads to a measured subset of available physical cores.
-- Avoid background generation, speculative agents, screen capture and vision models in this milestone.
-- Do not load duplicate model instances.
-- Stop generation promptly when requested and release temporary generation state.
-- Report actual model memory, VRAM use, RAM use, CPU use and generation speed in diagnostic logs.
+### Model selection
 
-If the 14B model cannot meet the resource and responsiveness targets reliably, benchmark a smaller quantized model and choose the best quality-to-resource trade-off. Do not sacrifice conversational quality merely to claim lower resource use.
+- Choose the initial hosted model by testing response quality, latency, reliability and price. Do not select solely by benchmark scores or marketing claims.
+- Keep the model configurable on the service, not hard-coded into the client.
+- Evaluate the existing Qwen3-14B Q4_K_M model later as a local inference option. It is not required for the first functional prototype.
 
-### Installer and first launch
+### Resource policy
 
-- Build a signed or clearly attributable Windows installer when release infrastructure is ready.
-- Bundle the application, runtime libraries and chosen model. Do not make the user download components separately.
-- Detect unsupported hardware and explain the limitation in plain language.
-- Verify bundled files before launch and provide a useful recovery path if installation is incomplete.
+- The desktop should use modest CPU, RAM and GPU resources because inference is remote.
+- Do not load a local language model or CUDA runtime in the first API-backed build.
+- Bound local conversation-history storage and network buffering.
+- Measure client CPU and memory use during long conversations.
+- Avoid duplicate requests and duplicate model sessions.
+
+### Installation and first launch
+
+- Package the desktop client as a normal Windows installer.
+- First launch should open directly into chat without asking the user to install developer tools or configure a model.
+- The service endpoint should be preconfigured in the release.
+- Do not request an API key from the user.
 - Store user data and settings separately from application binaries so updates do not erase conversations.
-- No telemetry or remote service is required for local chat.
+- Clearly disclose that the early version requires internet and that hosted inference has operating costs.
+
+### Later transition to local/offline inference
+
+- Add a bundled llama.cpp-based GGUF runtime and a suitable quantized model.
+- Evaluate Qwen3-14B Q4_K_M on the target RTX 4090 Laptop GPU.
+- Detect available VRAM and RAM, select a safe GPU offload level and preserve resources for Windows and other applications.
+- Bound CPU thread usage and begin with an 8,192-token context.
+- Keep hosted and local inference behind the same interface, allowing a later offline mode without replacing the application.
 
 ### Acceptance tests
 
-The milestone is complete only when a clean Windows installation can:
+The first milestone is complete only when a clean Windows installation can:
 
-1. Install from the single release package without developer tools.
-2. Launch without asking for model paths, API credentials or runtime setup.
-3. Start a conversation offline.
-4. Stream coherent responses and stop generation on demand.
-5. Remain responsive during inference.
-6. Stay within measured memory and CPU targets on the target laptop.
-7. Close and reopen without losing conversations.
-8. Recover cleanly from a failed model load without corrupting user data.
+1. Install from one package without developer tools.
+2. Launch directly into a usable chat without API-key or model setup.
+3. Connect to the hosted service and stream coherent responses.
+4. Stop generation promptly and handle network interruptions cleanly.
+5. Remain responsive and use modest local resources during inference.
+6. Close and reopen without losing local conversation history.
+7. Recover from service errors without corrupting conversation data.
+8. Keep provider credentials out of the installed client package.
 
-Record model version, quantization, runtime version, hardware measurements, tokens per second, and test prompts for every benchmark.
+Record provider/model version, latency, approximate usage cost, client CPU/RAM use, and test prompts for each benchmark.
