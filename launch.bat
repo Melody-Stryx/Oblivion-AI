@@ -67,6 +67,11 @@ if errorlevel 1 (
 )
 echo Repository files are up to date.
 
+rem Ensure a usable main GGUF exists before starting the application.
+echo Checking for the local language model...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\ensure_model.ps1"
+if errorlevel 1 goto :failed
+
 rem Reuse the existing environment. Recreating it on every launch can fail
 rem because Windows may lock the environment's python.exe.
 if exist "%~dp0.venv\Scripts\python.exe" goto :venv_ready
