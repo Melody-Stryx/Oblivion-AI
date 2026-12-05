@@ -400,6 +400,9 @@ def speech_status():
             "model": health.get("model", "Qwen3-TTS VoiceDesign"),
             "error": None,
         }
+    # Let the main chat model claim GPU memory before loading speech.
+    if model is None and not model_error:
+        return {"state": "loading", "device": "waiting for chat model", "error": None}
     _start_tts_server()
     if tts_process is not None and tts_process.poll() is None:
         return {"state": "loading", "device": "CUDA native", "error": None}
