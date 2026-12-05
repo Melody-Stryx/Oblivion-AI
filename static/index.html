@@ -140,6 +140,25 @@
       voiceStatus.textContent = voiceEnabled ? "Ready" : "Voice disabled";
     }
 
+    async function waitForVoiceReady(signal) {
+      while (!signal.aborted) {
+        const response = await fetch("/api/speech/status", { cache: "no-store", signal });
+        if (!response.ok) throw new Error("Could not check voice status.");
+        const status = await response.json();
+        if (status.state === "ready") return status;
+        if (status.state === "error") throw new Error(status.error || "Voice initialization failed.");
+        voiceStatus.textContent = status.state === "loading" ? "Preparing voice in background..." : "Voice is not initialized";
+        await new Promise((resolve, reject) => {
+          const timer = window.setTimeout(resolve, 1200);
+          signal.addEventListener("abort", () => {
+            window.clearTimeout(timer);
+            reject(new DOMException("Aborted", "AbortError"));
+          }, { once: true });
+        });
+      }
+      throw new DOMException("Aborted", "AbortError");
+    }
+
     async function speakText(text) {
       if (!voiceEnabled || !text) return;
       stopSpeech();
@@ -148,6 +167,7 @@
       voiceStatus.textContent = "Preparing voice...";
       voiceStop.disabled = false;
       try {
+        await waitForVoiceReady(controller.signal);
         const response = await fetch("/api/speech", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -187,7 +207,23 @@
 
     function updateVoiceControls() {
       voiceToggle.textContent = voiceEnabled ? "Voice: On" : "Voice: Off";
-      voiceStatus.textContent = voiceEnabled ? "Will speak new replies" : "Voice disabled";
+      voiceStatus.textContent = voiceEnabled ? "Checking voice..." : "Voice disabled";
+      if (voiceEnabled) refreshVoiceStatus();
+    }
+
+    async function refreshVoiceStatus() {
+      try {
+        const response = await fetch("/api/speech/status", { cache: "no-store" });
+        if (!response.ok) return;
+        const status = await response.json();
+        if (!voiceEnabled || speechRequestController || speechSource) return;
+        if (status.state === "ready") voiceStatus.textContent = "Ready · " + status.device;
+        else if (status.state === "loading") voiceStatus.textContent = "Preparing voice in background...";
+        else if (status.state === "error") voiceStatus.textContent = "Voice unavailable: " + status.error;
+        else voiceStatus.textContent = "Voice will initialize shortly";
+      } catch {
+        if (voiceEnabled && !speechRequestController) voiceStatus.textContent = "Voice status unavailable";
+      }
     }
 
     voiceToggle.addEventListener("click", () => {
@@ -573,6 +609,8 @@
       checkStatus();
       pollLearningStatus();
       window.setInterval(pollLearningStatus, 8000);
+      refreshVoiceStatus();
+      window.setInterval(refreshVoiceStatus, 2500);
     }
 
     initialize();
