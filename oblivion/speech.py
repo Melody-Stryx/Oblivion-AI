@@ -8,10 +8,10 @@ import wave
 from pathlib import Path
 
 
-VOICE_NAME = "en_US-ryan-medium"
+VOICE_NAME = "en_US-amy-medium"
 VOICE_BASE_URL = (
     "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/"
-    "en/en_US/ryan/medium"
+    "en/en_US/amy/medium"
 )
 
 
