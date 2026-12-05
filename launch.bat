@@ -81,19 +81,22 @@ echo Installing chatbot dependencies...
 if errorlevel 1 goto :failed
 
 %PYTHON% -c "import llama_cpp" >nul 2>nul
-if errorlevel 1 (
-    echo Installing the prebuilt CUDA 12.6 engine for your RTX GPU...
-    set "WHEEL_DIR=%TEMP_DIR%\wheels"
-    mkdir "%TEMP_DIR%\wheels" 2>nul
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $h=@{'User-Agent'='Oblivion-AI'}; $r=Invoke-RestMethod -Headers $h -Uri 'https://api.github.com/repos/JamePeng/llama-cpp-python/releases?per_page=100'; $a=$r | Where-Object { -not $_.draft -and -not $_.prerelease } | ForEach-Object { $_.assets } | Where-Object { $_.name.Contains('+cu126-cp311-cp311-win_amd64.whl') } | Select-Object -First 1; if ($null -eq $a) { throw 'No Python 3.11 CUDA 12.6 wheel found.' }; Write-Host ('Downloading ' + $a.name); Invoke-WebRequest -Headers $h -Uri $a.browser_download_url -OutFile (Join-Path $env:WHEEL_DIR $a.name)"
-    if errorlevel 1 goto :failed
-    for %%W in ("%TEMP_DIR%\wheels\*.whl") do set "WHEEL_FILE=%%~fW"
-    if not defined WHEEL_FILE (echo ERROR: The CUDA wheel download produced no file.& goto :failed)
-    %PYTHON% -m pip install --no-deps "%WHEEL_FILE%"
-    if errorlevel 1 goto :failed
+if not errorlevel 1 goto :engine_ready
 
+echo Installing the prebuilt CUDA 12.6 engine for your RTX GPU...
+set "WHEEL_DIR=%TEMP_DIR%\wheels"
+mkdir "%TEMP_DIR%\wheels" 2>nul
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $h=@{'User-Agent'='Oblivion-AI'}; $r=Invoke-RestMethod -Headers $h -Uri 'https://api.github.com/repos/JamePeng/llama-cpp-python/releases?per_page=100'; $a=$r | Where-Object { -not $_.draft -and -not $_.prerelease } | ForEach-Object { $_.assets } | Where-Object { $_.name.Contains('+cu126-cp311-cp311-win_amd64.whl') } | Select-Object -First 1; if ($null -eq $a) { throw 'No Python 3.11 CUDA 12.6 wheel found.' }; Write-Host ('Downloading ' + $a.name); Invoke-WebRequest -Headers $h -Uri $a.browser_download_url -OutFile (Join-Path $env:WHEEL_DIR $a.name)"
+if errorlevel 1 goto :failed
+for %%W in ("%TEMP_DIR%\wheels\*.whl") do set "WHEEL_FILE=%%~fW"
+if not defined WHEEL_FILE (
+    echo ERROR: The CUDA wheel download produced no file.
+    goto :failed
 )
+%PYTHON% -m pip install --no-deps "%WHEEL_FILE%"
+if errorlevel 1 goto :failed
 
+:engine_ready
 %PYTHON% -c "import fastapi, uvicorn, llama_cpp; print('Dependencies ready. llama-cpp-python', llama_cpp.__version__)"
 if errorlevel 1 goto :failed
 start "" "http://127.0.0.1:8000"
