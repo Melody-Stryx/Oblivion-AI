@@ -94,7 +94,7 @@ try {
     & $pythonExecutable @pythonArgs
 }
 catch {
-    Write-Error ("Repository download failed: " + $_.Exception.Message)
+    Write-Host ("ERROR: " + $_.Exception.Message) -ForegroundColor Red
     $failed = $true
 }
 finally {
@@ -104,4 +104,4 @@ finally {
 }
 
 Read-Host "Press Enter to close" | Out-Null
-if ($failed) { exit 1 }
+if ($failed) { Write-Host "Launcher stopped because of an error." -ForegroundColor Red }
