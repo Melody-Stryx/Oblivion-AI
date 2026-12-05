@@ -106,7 +106,10 @@
     let voiceEnabled = localStorage.getItem("oblivionVoiceEnabled") === "true";
     let speechAudioContext = null;
     let speechSources = new Set();
-    let speechRequestController = null;
+    let speechNextStartTime = 0;
+    let speechPlaybackStopped = true;
+    let voiceStreamActive = false;
+    let voiceStreamError = false;
     const learningPanel = document.getElementById("learning-panel");
     const learningSummary = document.getElementById("learning-summary");
     const learningContent = document.getElementById("learning-content");
@@ -128,126 +131,49 @@
     }
 
     function stopSpeech() {
-      if (speechRequestController) {
-        speechRequestController.abort();
-        speechRequestController = null;
-      }
+      const wasActive = voiceStreamActive || speechSources.size > 0;
+      speechPlaybackStopped = true;
+      voiceStreamActive = false;
+      voiceStreamError = false;
       for (const source of speechSources) {
         try { source.stop(); } catch {}
       }
       speechSources.clear();
+      speechNextStartTime = 0;
       voiceStop.disabled = true;
-      voiceStatus.textContent = voiceEnabled ? "Ready" : "Voice disabled";
+      voiceStatus.textContent = voiceEnabled ? "Stopped" : "Voice disabled";
+      if (wasActive) fetch("/api/speech/stop", { method: "POST" }).catch(() => {});
     }
 
-    async function waitForVoiceReady(signal) {
-      while (!signal.aborted) {
-        const response = await fetch("/api/speech/status", { cache: "no-store", signal });
-        if (!response.ok) throw new Error("Could not check voice status.");
-        const status = await response.json();
-        if (status.state === "ready") return status;
-        if (status.state === "error") throw new Error(status.error || "Voice initialization failed.");
-        voiceStatus.textContent = status.state === "loading" ? "Preparing voice in background..." : "Voice is not initialized";
-        await new Promise((resolve, reject) => {
-          const finish = () => {
-            signal.removeEventListener("abort", abort);
-            resolve();
-          };
-          const timer = window.setTimeout(finish, 1200);
-          const abort = () => {
-            window.clearTimeout(timer);
-            signal.removeEventListener("abort", abort);
-            reject(new DOMException("Aborted", "AbortError"));
-          };
-          signal.addEventListener("abort", abort, { once: true });
-        });
-      }
-      throw new DOMException("Aborted", "AbortError");
-    }
+    function playPcmChunk(encoded, sampleRate = 24000) {
+      if (!voiceEnabled || speechPlaybackStopped) return;
+      unlockSpeechAudio();
+      if (!speechAudioContext) return;
+      const binary = atob(encoded);
+      const sampleCount = Math.floor(binary.length / 2);
+      if (!sampleCount) return;
+      const bytes = new Uint8Array(sampleCount * 2);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+      const view = new DataView(bytes.buffer);
+      const audioBuffer = speechAudioContext.createBuffer(1, sampleCount, sampleRate);
+      const channel = audioBuffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) channel[i] = view.getInt16(i * 2, true) / 32768;
 
-    function splitSpeechText(text) {
-      const normalized = text.trim().replace(/\s+/g, " ");
-      const sentences = typeof Intl.Segmenter === "function"
-        ? [...new Intl.Segmenter("en", { granularity: "sentence" }).segment(normalized)].map(item => item.segment.trim()).filter(Boolean)
-        : (normalized.match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || [normalized]).map(item => item.trim()).filter(Boolean);
-      const chunks = [];
-      const maxChunkLength = 120;
-
-      // Keep every sentence independent so the first audio request stays small.
-      for (const sentence of sentences) {
-        if (sentence.length <= maxChunkLength) {
-          chunks.push(sentence);
-          continue;
-        }
-
-        // Split unusually long sentences at word boundaries.
-        let part = "";
-        for (const word of sentence.split(/\s+/)) {
-          if (part && (part + " " + word).length > maxChunkLength) {
-            chunks.push(part);
-            part = word;
-          } else {
-            part += (part ? " " : "") + word;
-          }
-        }
-        if (part) chunks.push(part);
-      }
-
-      return chunks.length ? chunks : [normalized];
-    }
-
-    async function speakText(text) {
-      if (!voiceEnabled || !text) return;
-      stopSpeech();
-      const controller = new AbortController();
-      speechRequestController = controller;
-      const chunks = splitSpeechText(text);
-      voiceStatus.textContent = "Preparing first audio...";
-      voiceStop.disabled = false;
-      let nextStartTime = 0;
-      try {
-        await waitForVoiceReady(controller.signal);
-        unlockSpeechAudio();
-        if (speechAudioContext.state === "suspended") await speechAudioContext.resume();
-        for (let index = 0; index < chunks.length; index++) {
-          if (!voiceEnabled || controller.signal.aborted) break;
-          voiceStatus.textContent = index === 0 ? "Preparing first audio..." : "Preparing next part...";
-          const response = await fetch("/api/speech", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: chunks[index] }),
-            signal: controller.signal
-          });
-          const data = response.ok ? null : await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error(data.detail || "Speech synthesis failed.");
-          const audioData = await response.arrayBuffer();
-          const audioBuffer = await speechAudioContext.decodeAudioData(audioData);
-          if (!voiceEnabled || controller.signal.aborted) break;
-          const source = speechAudioContext.createBufferSource();
-          source.buffer = audioBuffer;
-          source.connect(speechAudioContext.destination);
-          speechSources.add(source);
-          source.onended = () => {
-            speechSources.delete(source);
-            if (!speechRequestController && speechSources.size === 0) {
-              voiceStop.disabled = true;
-              voiceStatus.textContent = voiceEnabled ? "Ready" : "Voice disabled";
-            }
-          };
-          const startAt = Math.max(speechAudioContext.currentTime + 0.025, nextStartTime);
-          source.start(startAt);
-          nextStartTime = startAt + audioBuffer.duration;
-          voiceStatus.textContent = "Speaking";
-        }
-      } catch (error) {
-        if (error.name !== "AbortError") voiceStatus.textContent = "Voice unavailable: " + error.message;
-      } finally {
-        if (speechRequestController === controller) speechRequestController = null;
-        if (speechSources.size === 0 && voiceEnabled) {
+      const source = speechAudioContext.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(speechAudioContext.destination);
+      speechSources.add(source);
+      source.onended = () => {
+        speechSources.delete(source);
+        if (!voiceStreamActive && speechSources.size === 0) {
           voiceStop.disabled = true;
-          if (!controller.signal.aborted && !voiceStatus.textContent.startsWith("Voice unavailable:")) voiceStatus.textContent = "Ready";
+          if (!voiceStreamError) voiceStatus.textContent = voiceEnabled ? "Ready" : "Voice disabled";
         }
-      }
+      };
+      const startAt = Math.max(speechAudioContext.currentTime + 0.025, speechNextStartTime);
+      source.start(startAt);
+      speechNextStartTime = startAt + audioBuffer.duration;
+      voiceStatus.textContent = "Speaking";
     }
 
     function updateVoiceControls() {
@@ -261,13 +187,13 @@
         const response = await fetch("/api/speech/status", { cache: "no-store" });
         if (!response.ok) return;
         const status = await response.json();
-        if (!voiceEnabled || speechRequestController || speechSources.size) return;
+        if (!voiceEnabled || voiceStreamActive || voiceStreamError || speechSources.size) return;
         if (status.state === "ready") voiceStatus.textContent = "Ready · " + status.device;
         else if (status.state === "loading") voiceStatus.textContent = "Preparing voice in background...";
         else if (status.state === "error") voiceStatus.textContent = "Voice unavailable: " + status.error;
         else voiceStatus.textContent = "Voice will initialize shortly";
       } catch {
-        if (voiceEnabled && !speechRequestController) voiceStatus.textContent = "Voice status unavailable";
+        if (voiceEnabled && !voiceStreamActive) voiceStatus.textContent = "Voice status unavailable";
       }
     }
 
@@ -607,28 +533,92 @@
       const text = input.value.trim();
       if (!text || send.disabled) return;
 
+      const useVoice = voiceEnabled;
+      speechPlaybackStopped = !useVoice;
+      voiceStreamActive = useVoice;
+      voiceStreamError = false;
+      speechNextStartTime = 0;
+      if (useVoice) {
+        unlockSpeechAudio();
+        voiceStatus.textContent = "Waiting for first audio...";
+        voiceStop.disabled = false;
+      }
+
       addMessage("user", text);
       input.value = "";
       send.disabled = true;
-      const waiting = addMessage("assistant", "Thinking...");
+      const waiting = addMessage("assistant", "");
+      const messageText = waiting.querySelector(".message-text");
+      waiting.querySelector(".message-label").textContent = "[" + timestamp() + "] Oblivion:";
 
       try {
-        const response = await fetch("/api/chat", {
+        const response = await fetch("/api/chat/stream", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ conversation_id: conversationId, message: text })
+          body: JSON.stringify({ conversation_id: conversationId, message: text, voice: useVoice })
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "Request failed");
-        waiting.querySelector(".message-label").textContent = `[${timestamp()}] Oblivion:`;
-        waiting.querySelector(".message-text").textContent = data.reply;
-        if (voiceEnabled) speakText(data.reply);
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.detail || "Request failed");
+        }
+        if (!response.body) throw new Error("The server did not provide a response stream.");
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let finalReply = "";
+        let streamError = null;
+
+        const handleEvent = eventBlock => {
+          const line = eventBlock.split(/\r?\n/).find(value => value.startsWith("data:"));
+          if (!line) return;
+          let data;
+          try { data = JSON.parse(line.slice(5).trim()); } catch { return; }
+          if (data.type === "text") {
+            messageText.textContent += data.text;
+            scrollToLatestMessage();
+          } else if (data.type === "audio") {
+            playPcmChunk(data.pcm, data.sample_rate || 24000);
+          } else if (data.type === "voice_error") {
+            voiceStreamActive = false;
+            voiceStreamError = true;
+            voiceStop.disabled = speechSources.size === 0;
+            voiceStatus.textContent = "Voice unavailable: " + data.message;
+          } else if (data.type === "error") {
+            streamError = new Error(data.message || "Generation failed.");
+          } else if (data.type === "done") {
+            finalReply = data.reply || "";
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary;
+          while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+            handleEvent(buffer.slice(0, boundary));
+            buffer = buffer.slice(boundary + 2);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) handleEvent(buffer);
+        if (streamError) throw streamError;
+        if (finalReply) messageText.textContent = finalReply;
         if (learningPanel.open) loadLearning();
       } catch (error) {
-        waiting.querySelector(".message-label").textContent = `[${timestamp()}] Oblivion:`;
-        waiting.querySelector(".message-text").textContent = error.message;
+        voiceStreamActive = false;
+        messageText.textContent = messageText.textContent
+          ? messageText.textContent + "\n\n" + error.message
+          : error.message;
         waiting.classList.add("error");
+        voiceStop.disabled = true;
       } finally {
+        voiceStreamActive = false;
+        if (speechSources.size === 0) {
+          voiceStop.disabled = true;
+          if (voiceEnabled && !voiceStreamError) voiceStatus.textContent = "Ready";
+        }
         send.disabled = false;
         input.focus();
         scrollToLatestMessage();

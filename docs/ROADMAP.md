@@ -8,7 +8,8 @@
 - [x] Persistent SQLite conversations
 - [x] Restore the active conversation when the app restarts
 - [x] Persistent identity and structured experience records
-- [x] Optional local Kokoro speech output for assistant replies (Sarah voice, CUDA with CPU fallback)
+- [x] Optional local Qwen3 VoiceDesign speech output
+- [ ] Native Qwen3 frame-streaming audio aligned with streamed chat generation
 
 ## Interaction learning
 

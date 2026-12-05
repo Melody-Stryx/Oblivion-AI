@@ -97,11 +97,11 @@ if errorlevel 1 goto :failed
 
 :venv_ready
 set "PYTHON=%~dp0.venv\Scripts\python.exe"
-rem Qwen3-TTS requires matching CUDA builds of PyTorch and torchaudio.
-"%PYTHON%" -c "import torch, torchaudio; raise SystemExit(0 if torch.cuda.is_available() else 1)" >nul 2>nul
+rem Keep the chat model's CUDA 12.6 runtime isolated from native speech CUDA 12.8.
+"%PYTHON%" -c "import torch; raise SystemExit(0 if torch.cuda.is_available() else 1)" >nul 2>nul
 if errorlevel 1 (
-    echo Installing PyTorch and torchaudio with CUDA 12.6 support for Qwen3-TTS...
-    "%PYTHON%" -m pip install --no-warn-script-location torch==2.7.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu126
+    echo Installing PyTorch with CUDA 12.6 support for the chat model...
+    "%PYTHON%" -m pip install --no-warn-script-location torch==2.7.1 --index-url https://download.pytorch.org/whl/cu126
     if errorlevel 1 goto :failed
 )
 
@@ -109,20 +109,26 @@ echo Installing chatbot dependencies into the project folder...
 "%PYTHON%" -m pip install --no-warn-script-location -r "%~dp0requirements.txt"
 if errorlevel 1 goto :failed
 
-rem Install Qwen3-TTS without its optional Gradio dependency tree. The
-rem compatible Transformers and Hub versions are pinned in requirements.txt.
-"%PYTHON%" -m pip install --no-warn-script-location --no-deps qwen-tts==0.1.1
-if errorlevel 1 goto :failed
+rem Native Qwen speech has its own environment and CUDA 12.8 runtime.
+set "TTS_VENV=%LOCALAPPDATA%\Oblivion\venvs\qwen-stream"
+set "TTS_PYTHON=%TTS_VENV%\Scripts\python.exe"
+if exist "%TTS_PYTHON%" goto :tts_venv_ready
+"%PYTHON%" -m venv "%TTS_VENV%"
+if errorlevel 1 goto :tts_setup_warning
 
-rem Remove kernels left over from the previous Transformers 5.x setup.
-rem Transformers 4.57.3 does not use this package.
-"%PYTHON%" -m pip uninstall -y kernels >nul 2>nul
+:tts_venv_ready
+"%TTS_PYTHON%" -m pip install --no-warn-script-location --only-binary=realtimetts-qwen-native -r "%~dp0requirements-tts.txt"
+if errorlevel 1 goto :tts_setup_warning
+"%TTS_PYTHON%" -m qwentts_cpp doctor
+if errorlevel 1 goto :tts_setup_warning
+goto :tts_setup_done
 
-rem Verify the installed Qwen3-TTS package imports cleanly before startup.
-rem Do not rewrite or patch files inside the third-party package.
-"%PYTHON%" "%~dp0tools\patch_qwen_tts.py"
-if errorlevel 1 goto :failed
+:tts_setup_warning
+echo WARNING: Native streaming voice could not be installed. Chat will still start.
+echo Speech setup log: %LOG_FILE%
+echo Native speech can be repaired by running launch.bat again.
 
+:tts_setup_done
 "%PYTHON%" -c "import llama_cpp" >nul 2>nul
 if not errorlevel 1 goto :engine_ready
 
