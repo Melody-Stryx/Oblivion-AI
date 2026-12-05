@@ -62,7 +62,35 @@ try {
     Copy-RepositoryContent -Source $repositoryRoot.FullName -Target $Destination -Root
 
     Write-Host "Repository files are up to date." -ForegroundColor Green
-    Write-Host "Location: $Destination"
+
+    $pythonCommand = Get-Command py -ErrorAction SilentlyContinue
+    if ($pythonCommand) {
+        $pythonArgs = @("-3.11")
+        & py -3.11 -c "import fastapi, uvicorn, llama_cpp" 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Installing chatbot dependencies..."
+            & py -3.11 -m pip install -r (Join-Path $Destination "requirements.txt")
+            if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed." }
+        }
+        $pythonExecutable = "py"
+        $pythonArgs = @("-3.11", "-m", "uvicorn", "app:app", "--app-dir", $Destination, "--host", "127.0.0.1", "--port", "8000")
+    }
+    else {
+        $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
+        if (-not $pythonCommand) { throw "Python 3.11 is required. Install Python 3.11 and run Launcher.ps1 again." }
+        & python -c "import fastapi, uvicorn, llama_cpp" 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Installing chatbot dependencies..."
+            & python -m pip install -r (Join-Path $Destination "requirements.txt")
+            if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed." }
+        }
+        $pythonExecutable = "python"
+        $pythonArgs = @("-m", "uvicorn", "app:app", "--app-dir", $Destination, "--host", "127.0.0.1", "--port", "8000")
+    }
+
+    Write-Host "Starting local chatbot at http://127.0.0.1:8000" -ForegroundColor Cyan
+    Start-Process "http://127.0.0.1:8000"
+    & $pythonExecutable @pythonArgs
 }
 catch {
     Write-Error ("Repository download failed: " + $_.Exception.Message)
