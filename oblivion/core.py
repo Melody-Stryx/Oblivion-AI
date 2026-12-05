@@ -453,7 +453,7 @@ class OblivionCore:
                     source_conversation_id,source_conversation_title,
                     source_message_id,source_created_at,status,created_at,updated_at,
                     occurrence_count,conversation_count,first_observed_at,last_observed_at
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?, ?,1,1,?,?)
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?, ?, ?,1,1,?,?)
                 """,
                 (
                     memory_id, category, content, evidence, evidence_type,
