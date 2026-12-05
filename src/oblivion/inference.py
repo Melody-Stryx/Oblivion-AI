@@ -502,6 +502,15 @@ class LocalModel:
                 messages, response_limit,
                 context_limit_override=prompt_context_limit,
             )
+            # A zero reasoning budget must affect generation, not merely its
+            # accounting. Qwen3 otherwise may emit a long <think> block anyway,
+            # consuming the answer budget on routine social turns.
+            model_name = Path(self._loaded_path or "").name.casefold().replace("_", ".")
+            if fast_path and "qwen3" in model_name and "qwen3.5" not in model_name:
+                for message in reversed(request_messages):
+                    if message.get("role") == "user" and isinstance(message.get("content"), str):
+                        message["content"] = message["content"].rstrip() + "\n/no_think"
+                        break
             if show_thinking and reasoning_budget:
                 for item in request_messages:
                     if item.get("role") == "system":
