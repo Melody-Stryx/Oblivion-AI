@@ -778,7 +778,13 @@ class ChatWindow(QMainWindow):
         self.settings = Settings.load()
         self.store = ConversationStore()
         self.core = OblivionCore(self.store.path)
-        self.cognition = CognitiveRuntime(self.store.path)
+        try:
+            self.cognition = CognitiveRuntime(self.store.path)
+        except Exception:
+            self.cognition = None
+            logging.getLogger(__name__).exception(
+                "Cognitive coordination is unavailable; chat will continue normally."
+            )
         self.architecture = ArchitectureMap()
         self.architecture.refresh()
         self.code_study = CodeStudyEngine()
