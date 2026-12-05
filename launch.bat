@@ -65,22 +65,25 @@ echo Repository files are up to date.
 
 where py >nul 2>nul
 if not errorlevel 1 (
-    set "PYTHON=py -3.11"
-    goto :python_ready
+    py -3.11 -m venv "%~dp0.venv"
+    if errorlevel 1 goto :failed
+    goto :venv_ready
 )
 where python >nul 2>nul
 if errorlevel 1 (
     echo ERROR: Python 3.11 is required. Install Python 3.11 and run launch.bat again.
     goto :failed
 )
-set "PYTHON=python"
-
-:python_ready
-echo Installing chatbot dependencies...
-%PYTHON% -m pip install -r "%~dp0requirements.txt"
+python -m venv "%~dp0.venv"
 if errorlevel 1 goto :failed
 
-%PYTHON% -c "import llama_cpp" >nul 2>nul
+:venv_ready
+set "PYTHON=%~dp0.venv\Scripts\python.exe"
+echo Installing chatbot dependencies into the project folder...
+""%PYTHON%"" -m pip install --no-warn-script-location -r "%~dp0requirements.txt"
+if errorlevel 1 goto :failed
+
+"%PYTHON%" -c "import llama_cpp" >nul 2>nul
 if not errorlevel 1 goto :engine_ready
 
 echo Installing the prebuilt CUDA 12.6 engine for your RTX GPU...
@@ -93,15 +96,15 @@ if not defined WHEEL_FILE (
     echo ERROR: The CUDA wheel download produced no file.
     goto :failed
 )
-%PYTHON% -m pip install --no-deps "%WHEEL_FILE%"
+"%PYTHON%" -m pip install --no-deps "%WHEEL_FILE%"
 if errorlevel 1 goto :failed
 
 :engine_ready
-%PYTHON% -c "import fastapi, uvicorn, llama_cpp; print('Dependencies ready. llama-cpp-python', llama_cpp.__version__)"
+"%PYTHON%" -c "import fastapi, uvicorn, llama_cpp; print('Dependencies ready. llama-cpp-python', llama_cpp.__version__)"
 if errorlevel 1 goto :failed
 start "" "http://127.0.0.1:8000"
 echo Starting chatbot at http://127.0.0.1:8000
-%PYTHON% -m uvicorn app:app --app-dir "%~dp0" --host 127.0.0.1 --port 8000
+"%PYTHON%" -m uvicorn app:app --app-dir "%~dp0" --host 127.0.0.1 --port 8000
 goto :finished
 
 :failed
