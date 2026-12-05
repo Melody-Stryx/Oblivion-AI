@@ -46,7 +46,7 @@ def load_speech_engine():
         model_id=MODEL_ID,
         quant=os.environ.get("OBLIVION_TTS_QUANT", "Q8_0"),
         model_cache_dir=str(MODEL_CACHE),
-        voice=QwenVoice(name="oblivion", language="english", instruct=VOICE_DESCRIPTION),
+        voice=QwenVoice(name="oblivion", language="English", instruct=VOICE_DESCRIPTION),
         warmup=True,
         warmup_tokens=16,
         startup_buffer_ms=160,

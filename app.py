@@ -506,7 +506,12 @@ class VisibleStreamFilter:
             ]
             if orphan_closings:
                 position, tag = min(orphan_closings, key=lambda item: item[0])
-                visible.append(self.buffer[:position])
+                if tag == "think" and not self.started:
+                    visible.clear()
+                    self.leading = ""
+                    self.started = True
+                else:
+                    visible.append(self.buffer[:position])
                 self.buffer = self.buffer[position + len(tag) + 3:]
                 continue
             keep = max(len(f"<{tag}>") for tag in self.OPEN_TAGS) - 1
@@ -656,7 +661,7 @@ def chat_stream(request: ChatRequest):
                         temperature=0.7,
                         max_tokens=512,
                         reasoning_budget=0,
-                        reasoning_start_in_prompt=True,
+                        reasoning_start_in_prompt=False,
                         stream=True,
                     )
                     for part in stream:
