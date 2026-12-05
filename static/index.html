@@ -51,6 +51,17 @@
     textarea:focus { border-color: #7770a8; }
     button { min-width: 78px; border: 0; border-radius: 9px; background: #665c91; color: white; font: inherit; cursor: pointer; }
     button:disabled { opacity: .5; cursor: default; }
+    dialog { width: min(440px, calc(100% - 32px)); border: 1px solid #49445f; border-radius: 14px; padding: 22px; background: #171722; color: #eeeef4; box-shadow: 0 20px 70px rgba(0,0,0,.65); }
+    dialog::backdrop { background: rgba(0,0,0,.72); backdrop-filter: blur(3px); }
+    dialog h2 { margin: 0 0 10px; font-size: 17px; }
+    #forget-confirmation-text { color: #b8b5c8; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px; }
+    .dialog-actions button { padding: 9px 13px; min-width: 90px; }
+    #confirm-forget { background: #8b454f; }
+    #cancel-forget { background: #393747; }
+    .forgotten-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .forgotten-item-content { min-width: 0; overflow-wrap: anywhere; }
+    .forgotten-item button { flex: 0 0 auto; padding: 5px 8px; min-width: 0; font-size: 11px; }
   </style>
 </head>
 <body>
@@ -72,6 +83,14 @@
       <button id="send" type="submit">Send</button>
     </form>
   </main>
+  <dialog id="forget-dialog" aria-labelledby="forget-dialog-title">
+    <h2 id="forget-dialog-title">Are you sure?</h2>
+    <div id="forget-confirmation-text">This memory will be removed from Oblivion's active recall. It will remain in the recent forgotten log, where it can be restored.</div>
+    <div class="dialog-actions">
+      <button id="cancel-forget" type="button">Cancel</button>
+      <button id="confirm-forget" type="button">Forget</button>
+    </div>
+  </dialog>
   <script>
     const messagesEl = document.getElementById("messages");
     const input = document.getElementById("input");
@@ -80,6 +99,10 @@
     const learningPanel = document.getElementById("learning-panel");
     const learningSummary = document.getElementById("learning-summary");
     const learningContent = document.getElementById("learning-content");
+    const forgetDialog = document.getElementById("forget-dialog");
+    const forgetConfirmationText = document.getElementById("forget-confirmation-text");
+    const confirmForgetButton = document.getElementById("confirm-forget");
+    let selectedMemoryToForget = null;
     let conversationId = localStorage.getItem("oblivionConversationId") || "";
     let knownPendingMemoryIds = null;
     let learningPollInFlight = false;
@@ -241,9 +264,11 @@
       } else {
         const forget = document.createElement("button");
         forget.textContent = "Forget";
-        forget.addEventListener("click", async () => {
-          await fetch("/api/learning/" + encodeURIComponent(item.id) + "/forget", { method: "POST" });
-          loadLearning();
+        forget.addEventListener("click", () => {
+          selectedMemoryToForget = item;
+          forgetConfirmationText.textContent = "Are you sure you want Oblivion to forget this? “" +
+            item.content + "” It will be kept in the last five forgotten entries so you can restore it.";
+          forgetDialog.showModal();
         });
         actions.appendChild(forget);
       }
@@ -286,6 +311,55 @@
         } else {
           data.active.forEach(item => appendLearningItem(learningContent, item, false));
         }
+
+        const forgottenHeading = document.createElement("div");
+        forgottenHeading.className = "learning-section";
+        forgottenHeading.textContent = "Recently forgotten · last 5";
+        learningContent.appendChild(forgottenHeading);
+        if (!data.forgotten || !data.forgotten.length) {
+          const empty = document.createElement("div");
+          empty.className = "muted";
+          empty.textContent = "Nothing has been forgotten recently.";
+          learningContent.appendChild(empty);
+        } else {
+          data.forgotten.forEach(item => {
+            const wrapper = document.createElement("div");
+            wrapper.className = "learning-item forgotten-item";
+            const details = document.createElement("div");
+            details.className = "forgotten-item-content";
+            const content = document.createElement("div");
+            content.textContent = item.content;
+            const meta = document.createElement("div");
+            meta.className = "learning-meta";
+            meta.textContent = item.category + " · " +
+              new Date(item.forgotten_at).toLocaleString();
+            details.append(content, meta);
+            wrapper.appendChild(details);
+            if (item.restorable) {
+              const restore = document.createElement("button");
+              restore.textContent = "Restore";
+              restore.addEventListener("click", async () => {
+                restore.disabled = true;
+                try {
+                  const response = await fetch("/api/learning/forgotten/" +
+                    encodeURIComponent(item.id) + "/restore", { method: "POST" });
+                  if (!response.ok) throw new Error("Could not restore this memory.");
+                  await loadLearning();
+                } catch (error) {
+                  restore.disabled = false;
+                  meta.textContent = error.message;
+                }
+              });
+              wrapper.appendChild(restore);
+            } else {
+              const restored = document.createElement("span");
+              restored.className = "muted";
+              restored.textContent = "Restored";
+              wrapper.appendChild(restored);
+            }
+            learningContent.appendChild(wrapper);
+          });
+        }
       } catch (error) {
         learningContent.textContent = error.message;
       }
@@ -306,6 +380,35 @@
         learningPollInFlight = false;
       }
     }
+
+    document.getElementById("cancel-forget").addEventListener("click", () => {
+      selectedMemoryToForget = null;
+      forgetDialog.close();
+    });
+
+    confirmForgetButton.addEventListener("click", async () => {
+      if (!selectedMemoryToForget) return;
+      confirmForgetButton.disabled = true;
+      try {
+        const response = await fetch("/api/learning/" +
+          encodeURIComponent(selectedMemoryToForget.id) + "/forget", { method: "POST" });
+        if (!response.ok) throw new Error("Could not forget this memory.");
+        selectedMemoryToForget = null;
+        forgetDialog.close();
+        await loadLearning();
+      } catch (error) {
+        forgetConfirmationText.textContent = error.message;
+      } finally {
+        confirmForgetButton.disabled = false;
+      }
+    });
+
+    forgetDialog.addEventListener("click", event => {
+      if (event.target === forgetDialog) {
+        selectedMemoryToForget = null;
+        forgetDialog.close();
+      }
+    });
 
     learningPanel.addEventListener("toggle", () => {
       if (learningPanel.open) loadLearning();
