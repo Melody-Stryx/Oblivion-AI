@@ -70,11 +70,18 @@
 
     async function checkStatus() {
       try {
-        const response = await fetch("/api/status");
+        const response = await fetch("/api/status", { cache: "no-store" });
         const data = await response.json();
-        statusEl.textContent = data.model_exists
-          ? "Model: " + data.model + " · loads on first message"
-          : "Model not found: " + data.model;
+        if (data.ready) {
+          statusEl.textContent = "Model: " + data.model + " · preloaded and ready";
+        } else if (data.error) {
+          statusEl.textContent = "Model load failed: " + data.error;
+          statusEl.classList.add("error");
+        } else if (data.model_exists) {
+          statusEl.textContent = "Model: " + data.model + " · loading into memory...";
+        } else {
+          statusEl.textContent = "Model not found: " + data.model;
+        }
       } catch {
         statusEl.textContent = "Server unavailable";
       }
