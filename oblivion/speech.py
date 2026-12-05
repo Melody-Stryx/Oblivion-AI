@@ -78,7 +78,6 @@ class SpeechEngine:
             ) from exc
 
         pipeline = KPipeline(lang_code="a", model=False)
-        voice_pack = pipeline.load_voice(VOICE_NAME)
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
         try:
@@ -94,6 +93,9 @@ class SpeechEngine:
             device = "cpu"
             model = KModel().to(device).eval()
 
+        # Voice tensors must live on the same device as KModel. Kokoro's
+        # load_voice returns a CPU tensor unless moved explicitly.
+        voice_pack = pipeline.load_voice(VOICE_NAME).to(device)
         self._pipeline = pipeline
         self._voice_pack = voice_pack
         self._model = model
