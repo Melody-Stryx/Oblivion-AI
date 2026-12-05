@@ -1,11 +1,12 @@
 from pathlib import Path
 import os
+import re
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from llama_cpp import Llama
+from llama_cpp import Llama, LlamaRAMCache
 
 ROOT = Path(__file__).resolve().parent
 MODEL_ROOT = ROOT / "models"
@@ -51,6 +52,10 @@ Do not write out your reasoning, analysis, plans, drafts, alternatives, or inter
 Do not narrate how you decide what to say. Only provide the answer.
 Use more detail only when the user asks for it or the task genuinely requires it."""
 
+# Keep reusable prompt/KV states in system RAM so each turn can reuse the
+# unchanged conversation prefix instead of evaluating the entire history again.
+PROMPT_CACHE_BYTES = int(os.environ.get("OBLIVION_PROMPT_CACHE_MB", "2048")) * 1024 * 1024
+
 app = FastAPI(title="Local Chatbot")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 model = None
@@ -93,7 +98,9 @@ def chat(request: ChatRequest):
                 n_threads=int(os.environ.get("OBLIVION_THREADS", "8")),
                 verbose=False,
             )
+            model.set_cache(LlamaRAMCache(capacity_bytes=PROMPT_CACHE_BYTES))
         except Exception as exc:
+            model = None
             raise HTTPException(status_code=500, detail=f"Could not load model: {exc}") from exc
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -113,10 +120,9 @@ def chat(request: ChatRequest):
         answer = result["choices"][0]["message"]["content"] or ""
 
         # Hide any reasoning blocks emitted by models that ignore the disabled-thinking setting.
-        import re
         answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.IGNORECASE | re.DOTALL)
-        answer = re.sub(r"^.*?</think>\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
-        answer = re.sub(r"<\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
+        answer = re.sub(r"^.*?</think>\\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
+        answer = re.sub(r"<\\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
         answer = answer.strip()
         if not answer:
             answer = "I couldn't form a concise response. Please try again."
