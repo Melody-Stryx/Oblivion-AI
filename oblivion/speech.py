@@ -50,12 +50,30 @@ class SpeechEngine:
 
     def _preload_worker(self) -> None:
         try:
-            self._load()
+            with self._lock:
+                self._load()
             self._status = "ready"
+            self._error = None
         except Exception as exc:
             self._error = str(exc)
             self._status = "error"
             logger.exception("Kokoro preload failed")
+
+    def release(self) -> None:
+        """Release speech weights so another local TTS model can be benchmarked."""
+        with self._lock:
+            self._model = None
+            self._pipeline = None
+            self._voice_pack = None
+            self._device = None
+            self._status = "not_started"
+            self._error = None
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except ImportError:
+                pass
 
     @property
     def device(self) -> str:
