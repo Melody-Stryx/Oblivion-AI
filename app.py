@@ -272,7 +272,7 @@ def correct_memory(memory_id: str, payload: dict):
 
 @app.post("/api/learning/{memory_id}/forget")
 def forget_memory(memory_id: str):
-    if not core.deactivate_memory(memory_id):
+    if not core.forget_memory(memory_id):
         raise HTTPException(status_code=404, detail="Active memory not found.")
     return {"success": True}
 
