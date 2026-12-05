@@ -171,37 +171,28 @@
         ? [...new Intl.Segmenter("en", { granularity: "sentence" }).segment(normalized)].map(item => item.segment.trim()).filter(Boolean)
         : (normalized.match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || [normalized]).map(item => item.trim()).filter(Boolean);
       const chunks = [];
-      let current = "";
-      const chunkLimit = 220;
+      const maxChunkLength = 120;
 
+      // Keep every sentence independent so the first audio request stays small.
       for (const sentence of sentences) {
-        if (sentence.length > chunkLimit) {
-          if (current) {
-            chunks.push(current);
-            current = "";
-          }
-          let part = "";
-          for (const word of sentence.split(/\s+/)) {
-            if (part && (part + " " + word).length > chunkLimit) {
-              chunks.push(part);
-              part = word;
-            } else {
-              part += (part ? " " : "") + word;
-            }
-          }
-          if (part) current = part;
+        if (sentence.length <= maxChunkLength) {
+          chunks.push(sentence);
           continue;
         }
 
-        if (current && current.length + sentence.length + 1 > chunkLimit) {
-          chunks.push(current);
-          current = sentence;
-        } else {
-          current += (current ? " " : "") + sentence;
+        // Split unusually long sentences at word boundaries.
+        let part = "";
+        for (const word of sentence.split(/\s+/)) {
+          if (part && (part + " " + word).length > maxChunkLength) {
+            chunks.push(part);
+            part = word;
+          } else {
+            part += (part ? " " : "") + word;
+          }
         }
+        if (part) chunks.push(part);
       }
 
-      if (current) chunks.push(current);
       return chunks.length ? chunks : [normalized];
     }
 
