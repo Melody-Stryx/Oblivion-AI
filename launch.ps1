@@ -36,6 +36,7 @@ function Copy-RepositoryContent {
 
 $tempDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("OblivionBootstrap-" + [guid]::NewGuid().ToString("N"))
 $archivePath = Join-Path $tempDirectory "repository.zip"
+$failed = $false
 
 try {
     if ([string]::IsNullOrWhiteSpace($Destination)) {
@@ -94,7 +95,7 @@ try {
 }
 catch {
     Write-Error ("Repository download failed: " + $_.Exception.Message)
-    exit 1
+    $failed = $true
 }
 finally {
     if (Test-Path -LiteralPath $tempDirectory) {
@@ -103,3 +104,4 @@ finally {
 }
 
 Read-Host "Press Enter to close" | Out-Null
+if ($failed) { exit 1 }
