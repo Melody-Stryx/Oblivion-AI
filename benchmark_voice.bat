@@ -34,7 +34,7 @@ if not exist "%PYTHON%" (
 if errorlevel 1 goto :failed
 
 echo.
-echo Keep Oblivion running with its chat model loaded.
+echo Keep Oblivion running with its chat model loaded, but leave the chat idle.
 echo The benchmark will download the Qwen 1.7B model on first use.
 echo This does not replace or alter the active Kokoro voice.
 echo.
