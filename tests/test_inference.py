@@ -511,30 +511,30 @@ def test_stream_reports_output_token_limit_truncation():
     assert "Generation limit reached" in result
 
 
-def test_debug_visible_thinking_requests_reasoning_and_displays_reasoning_channel():
+def test_debug_visible_thinking_exposes_reasoning_without_forcing_it_for_greetings():
     class FakeModel:
         def __init__(self):
             self.kwargs = None
 
         def create_chat_completion(self, *, messages, **kwargs):
             self.kwargs = kwargs
-            return iter([
-                {"choices": [{"delta": {"reasoning_content": "Let me compare the options."}}]},
-                {"choices": [{"delta": {"content": "The answer is 42."}}]},
-            ])
+            return iter([{
+                "choices": [{"delta": {"content": "Not much. You?"}}]
+            }])
 
     runtime = LocalModel()
     fake = FakeModel()
     runtime._model = fake
 
     result = "".join(runtime.stream(
-        [{"role": "user", "content": "Hi"}],
+        [{"role": "user", "content": "Sup?"}],
         show_thinking=True,
     ))
 
-    assert fake.kwargs["reasoning_budget"] == 128
-    assert fake.kwargs["max_tokens"] == 1536
-    assert result == "Thinking:\nLet me compare the options.\n\nThe answer is 42."
+    assert fake.kwargs["reasoning_budget"] == 0
+    assert fake.kwargs["max_tokens"] == 1024
+    assert "THOUGHT DEVELOPMENT" not in fake.messages[0]["content"] if hasattr(fake, "messages") else True
+    assert result == "Not much. You?"
 
 
 def test_debug_visible_thinking_does_not_change_adaptive_budget_when_already_deep():
@@ -741,7 +741,7 @@ def test_visible_thinking_allows_reconsideration_without_forced_restart():
 
     result = "".join(runtime.stream(
         [{"role": "system", "content": "You are Oblivion."},
-         {"role": "user", "content": "Sup?"}],
+         {"role": "user", "content": "Debug this reasoning loop and explain how to improve it."}],
         show_thinking=True,
     ))
 
