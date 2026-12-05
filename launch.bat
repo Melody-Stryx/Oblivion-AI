@@ -109,6 +109,12 @@ echo Installing chatbot dependencies into the project folder...
 "%PYTHON%" -m pip install --no-warn-script-location -r "%~dp0requirements.txt"
 if errorlevel 1 goto :failed
 
+rem Qwen3-TTS 0.1.1 pins Transformers 4.57.3, but its Qwen3 model
+rem implementation needs Transformers 5.x. Install the package without
+rem its outdated dependency pins; the compatible runtime stack is in requirements.txt.
+"%PYTHON%" -m pip install --no-warn-script-location --no-deps qwen-tts==0.1.1
+if errorlevel 1 goto :failed
+
 "%PYTHON%" -c "import llama_cpp" >nul 2>nul
 if not errorlevel 1 goto :engine_ready
 
