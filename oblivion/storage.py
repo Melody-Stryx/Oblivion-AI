@@ -102,6 +102,19 @@ class ConversationStore:
             )
         return conversation_id
 
+    def ensure_conversation(self, conversation_id: str, title: str = "New conversation") -> str:
+        """Create a client-addressable conversation if it does not already exist."""
+        clean_id = str(conversation_id).strip()
+        if not clean_id or len(clean_id) > 80:
+            raise ValueError("Invalid conversation identifier.")
+        now = self._now()
+        with self._connect() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO conversations(id,title,created_at,updated_at) VALUES(?,?,?,?)",
+                (clean_id, title[:120], now, now),
+            )
+        return clean_id
+
     def list_conversations(self) -> list[tuple[str, str, str]]:
         """Return conversations newest-first with the timestamp of their last message."""
         with self._connect() as db:
