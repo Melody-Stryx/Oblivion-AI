@@ -1,23 +1,28 @@
 from __future__ import annotations
 
-import gc
 import io
 import logging
 import os
 import threading
 from pathlib import Path
 
-import numpy as np
 import soundfile as sf
 
 
-VOICE_NAME = "af_sarah"
-SAMPLE_RATE = 24000
 logger = logging.getLogger("oblivion.speech")
+MODEL_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+VOICE_DESCRIPTION = (
+    "An adult female voice with a natural mid-range pitch and a warm, slightly "
+    "resonant tone. Clear articulation without sounding over-enunciated. Calm "
+    "and composed, but not flat: let pitch, rhythm, and emphasis shift subtly "
+    "with the meaning. Conversational pacing, natural pauses, and understated "
+    "expression. Avoid an announcer delivery, exaggerated emotion, and "
+    "artificial cheerfulness. Neutral General American English."
+)
 
 
 class SpeechEngine:
-    """Lazy local Kokoro speech synthesis for Oblivion's written replies."""
+    """Local Qwen3-TTS voice design for Oblivion's written replies."""
 
     def __init__(self) -> None:
         self.data_root = Path(
@@ -25,23 +30,33 @@ class SpeechEngine:
         ) / "Oblivion"
         self.cache_root = self.data_root / "huggingface"
         self._model = None
-        self._pipeline = None
-        self._voice_pack = None
         self._device = None
         self._lock = threading.Lock()
-        self._preload_thread = None
+        self._status_lock = threading.Lock()
         self._status = "not_started"
         self._error = None
+        self._preload_thread = None
 
     @property
     def status(self) -> dict:
-        return {"state": self._status, "device": self.device, "error": self._error}
+        with self._status_lock:
+            return {"state": self._status, "device": self.device, "error": self._error}
+
+    @property
+    def device(self) -> str:
+        return self._device or "not loaded"
+
+    def _set_status(self, state: str, error: str | None = None) -> None:
+        with self._status_lock:
+            self._status = state
+            self._error = error
 
     def start_preload(self) -> None:
-        """Initialize Kokoro once in the background without blocking app startup."""
-        if self._status in {"loading", "ready"}:
-            return
-        self._status = "loading"
+        with self._status_lock:
+            if self._status in {"loading", "ready"}:
+                return
+            self._status = "loading"
+            self._error = None
         self._preload_thread = threading.Thread(
             target=self._preload_worker,
             name="oblivion-voice-preload",
@@ -53,74 +68,43 @@ class SpeechEngine:
         try:
             with self._lock:
                 self._load()
-            self._status = "ready"
-            self._error = None
+            self._set_status("ready")
         except Exception as exc:
-            self._error = str(exc)
-            self._status = "error"
-            logger.exception("Kokoro preload failed")
-
-    def release(self) -> None:
-        """Release speech weights so another local TTS model can be benchmarked."""
-        with self._lock:
-            self._model = None
-            self._pipeline = None
-            self._voice_pack = None
-            self._device = None
-            self._status = "not_started"
-            self._error = None
-            gc.collect()
-            try:
-                import torch
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-            except ImportError:
-                pass
-
-    @property
-    def device(self) -> str:
-        return self._device or "not loaded"
+            self._set_status("error", str(exc))
+            logger.exception("Qwen3-TTS preload failed")
 
     def _load(self) -> None:
         if self._model is not None:
             return
 
-        # Keep model and voice downloads inside Oblivion's data directory.
         os.environ.setdefault("HF_HOME", str(self.cache_root))
         os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
         try:
             import torch
-            from kokoro import KModel, KPipeline
+            from qwen_tts import Qwen3TTSModel
         except ImportError as exc:
             raise RuntimeError(
-                "Kokoro is not installed. Restart launch.bat to install speech dependencies."
+                "Qwen3-TTS dependencies are missing. Restart launch.bat to install them."
             ) from exc
 
-        pipeline = KPipeline(lang_code="a", model=False)
+        if torch.cuda.is_available():
+            device_map = "cuda:0"
+            dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        else:
+            device_map = "cpu"
+            dtype = torch.float32
+            logger.warning("CUDA is unavailable; Qwen3-TTS will run on CPU.")
 
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        try:
-            model = KModel().to(device).eval()
-            if device == "cuda":
-                # Exercise a tiny allocation before committing to CUDA. If the
-                # shared GPU is unavailable, keep chat usable with CPU speech.
-                torch.empty(1, device="cuda")
-        except Exception:
-            if device != "cuda":
-                raise
-            logger.exception("Kokoro CUDA initialization failed; falling back to CPU")
-            device = "cpu"
-            model = KModel().to(device).eval()
-
-        # Voice tensors must live on the same device as KModel. Kokoro's
-        # load_voice returns a CPU tensor unless moved explicitly.
-        voice_pack = pipeline.load_voice(VOICE_NAME).to(device)
-        self._pipeline = pipeline
-        self._voice_pack = voice_pack
+        model = Qwen3TTSModel.from_pretrained(
+            MODEL_ID,
+            device_map=device_map,
+            dtype=dtype,
+            attn_implementation="sdpa",
+        )
         self._model = model
-        self._device = device
-        logger.info("Kokoro loaded voice=%s device=%s", VOICE_NAME, device)
+        self._device = device_map
+        logger.info("Qwen3-TTS loaded model=%s device=%s", MODEL_ID, device_map)
 
     def synthesize(self, text: str) -> bytes:
         clean_text = text.strip()
@@ -129,20 +113,16 @@ class SpeechEngine:
 
         with self._lock:
             self._load()
-            chunks = []
-            for _, phonemes, _ in self._pipeline(clean_text, VOICE_NAME, speed=1.0):
-                if not phonemes:
-                    continue
-                reference_style = self._voice_pack[len(phonemes) - 1]
-                audio = self._model(phonemes, reference_style, 1.0)
-                chunks.append(audio.detach().float().cpu().numpy().reshape(-1))
+            wavs, sample_rate = self._model.generate_voice_design(
+                text=clean_text,
+                language="English",
+                instruct=VOICE_DESCRIPTION,
+            )
+            if not wavs or wavs[0] is None:
+                raise RuntimeError("Qwen3-TTS did not produce any speech audio.")
 
-            if not chunks:
-                raise RuntimeError("Kokoro did not produce any speech audio.")
-
-            waveform = np.concatenate(chunks)
             output = io.BytesIO()
-            sf.write(output, waveform, SAMPLE_RATE, format="WAV", subtype="PCM_16")
+            sf.write(output, wavs[0], sample_rate, format="WAV", subtype="PCM_16")
             return output.getvalue()
 
 
