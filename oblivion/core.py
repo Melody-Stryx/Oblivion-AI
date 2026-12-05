@@ -734,8 +734,9 @@ class OblivionCore:
         identity = self.get_state("identity")
         self_model = self.get_state("self_model")
         goals = self.active_goals()
-        experiences = self.recent_experiences()
-        reflections = self.recent_reflections()
+        # Keep the generation context compact. Full experiences remain stored
+        # for the learning/consolidation subsystem and are not replayed each turn.
+        reflections = self.recent_reflections(limit=4)
         return (
             "PERSISTENT OBLIVION CORE (model-independent state)\n"
             + json.dumps(
@@ -743,7 +744,6 @@ class OblivionCore:
                     "identity": identity,
                     "self_model": self_model,
                     "active_goals": goals,
-                    "recent_learning_experiences": experiences,
                     "recent_response_reflections": reflections,
                 },
                 ensure_ascii=False, indent=2,
