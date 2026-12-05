@@ -146,6 +146,7 @@
       const controller = new AbortController();
       speechRequestController = controller;
       voiceStatus.textContent = "Preparing voice...";
+      voiceStop.disabled = false;
       try {
         const response = await fetch("/api/speech", {
           method: "POST",
@@ -575,6 +576,6 @@
     }
 
     initialize();
-  </script>t>
+  </script>
 </body>
 </html>
