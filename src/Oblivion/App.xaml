@@ -1,0 +1,12 @@
+<Application x:Class="Oblivion.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             StartupUri="MainWindow.xaml">
+    <Application.Resources>
+        <SolidColorBrush x:Key="WindowBackground" Color="#0D0E14"/>
+        <SolidColorBrush x:Key="PanelBackground" Color="#151722"/>
+        <SolidColorBrush x:Key="Accent" Color="#C58CEB"/>
+        <SolidColorBrush x:Key="PrimaryText" Color="#F1EFF7"/>
+        <SolidColorBrush x:Key="MutedText" Color="#9A98A8"/>
+    </Application.Resources>
+</Application>
