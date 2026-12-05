@@ -87,6 +87,15 @@ if errorlevel 1 goto :failed
 
 :venv_ready
 set "PYTHON=%~dp0.venv\Scripts\python.exe"
+rem Kokoro uses PyTorch. Install the CUDA 12.6 build so speech can use the
+rem NVIDIA GPU; its 82M model is small and falls back to CPU if CUDA is busy.
+"%PYTHON%" -c "import torch; raise SystemExit(0 if torch.cuda.is_available() else 1)" >nul 2>nul
+if errorlevel 1 (
+    echo Installing PyTorch with CUDA 12.6 support for Kokoro...
+    "%PYTHON%" -m pip install --no-warn-script-location torch==2.7.1 --index-url https://download.pytorch.org/whl/cu126
+    if errorlevel 1 goto :failed
+)
+
 echo Installing chatbot dependencies into the project folder...
 "%PYTHON%" -m pip install --no-warn-script-location -r "%~dp0requirements.txt"
 if errorlevel 1 goto :failed
