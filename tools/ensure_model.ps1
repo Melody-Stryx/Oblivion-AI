@@ -15,6 +15,16 @@ $ExistingModel = Get-ChildItem -LiteralPath $ModelRoot -Filter "*.gguf" -File -R
     Sort-Object Length -Descending |
     Select-Object -First 1
 
+if (-not $ExistingModel) {
+    $LegacyModelRoot = Join-Path $env:LOCALAPPDATA "Oblivion\models"
+    if (Test-Path -LiteralPath $LegacyModelRoot) {
+        $ExistingModel = Get-ChildItem -LiteralPath $LegacyModelRoot -Filter "*.gguf" -File -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notmatch "mmproj" -and $_.Length -gt 1GB } |
+            Sort-Object Length -Descending |
+            Select-Object -First 1
+    }
+}
+
 if ($ExistingModel) {
     Write-Host "Found existing GGUF model: $($ExistingModel.FullName)"
     exit 0
