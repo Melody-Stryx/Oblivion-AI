@@ -245,6 +245,7 @@ def learning_status():
         "pending": core.review_memories(limit=100),
         "experiences": core.recent_experiences(limit=20),
         "reflections": core.recent_reflections(limit=20),
+        "queued": learning_queue.qsize(),
     }
 
 
