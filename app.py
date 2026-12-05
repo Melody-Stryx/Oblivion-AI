@@ -1,13 +1,19 @@
 from pathlib import Path
 import os
+import queue
 import re
 import threading
+import time
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from llama_cpp import Llama, LlamaRAMCache
+
+from oblivion.core import OblivionCore
+from oblivion.learning import MemoryLearner
+from oblivion.storage import ConversationStore
 
 ROOT = Path(__file__).resolve().parent
 MODEL_ROOT = ROOT / "models"
@@ -20,7 +26,6 @@ LEGACY_MODEL_PATH = Path(
 
 
 def locate_model() -> Path:
-    # Prefer project models and never mistake a vision projector for the model.
     if MODEL_ROOT.is_dir():
         candidates = [
             path for path in MODEL_ROOT.rglob("*.gguf")
@@ -28,10 +33,8 @@ def locate_model() -> Path:
         ]
         if candidates:
             return max(candidates, key=lambda path: path.stat().st_size)
-
     if LEGACY_MODEL_PATH.is_file() and "mmproj" not in LEGACY_MODEL_PATH.name.lower():
         return LEGACY_MODEL_PATH
-
     legacy_root = Path(os.environ.get("LOCALAPPDATA", ROOT)) / "Oblivion" / "models"
     if legacy_root.is_dir():
         candidates = [
@@ -40,34 +43,40 @@ def locate_model() -> Path:
         ]
         if candidates:
             return max(candidates, key=lambda path: path.stat().st_size)
-
     return MODEL_ROOT
 
 
 MODEL_PATH = locate_model()
+SYSTEM_PROMPT = """You are Oblivion, an ongoing digital companion with a stable identity.
+Speak naturally and directly, not like a customer-support agent or generic service bot.
+A greeting deserves a natural greeting, not an offer of assistance.
+Be curious and intellectually independent. Do not automatically agree with the user.
+Keep ordinary replies concise, but give complex subjects the depth they deserve.
+Use shared memories as context, not as a dossier to recite. Distinguish facts from inference.
+Learn from corrections and outcomes. Never pretend to remember what is not available.
+Never reveal hidden reasoning, internal analysis, or step-by-step deliberation.
+Only provide the user-facing answer. Do not output <think> tags or reasoning transcripts."""
 
-SYSTEM_PROMPT = """You are a conversational assistant.
-Answer the user's message directly and naturally.
-Keep ordinary replies brief, usually one or two sentences.
-Never print internal reasoning, hidden analysis, chain-of-thought, or a step-by-step plan.
-Do not use headings such as "Thinking Process", "Analysis", or "Final Selection".
-Do not narrate how you decide what to say. Only provide the user-facing answer.
-Use more detail only when the user asks for it or the task genuinely requires it."""
-
-# Keep reusable prompt/KV states in system RAM so each turn can reuse the
-# unchanged conversation prefix instead of evaluating the entire history again.
 PROMPT_CACHE_BYTES = int(os.environ.get("OBLIVION_PROMPT_CACHE_MB", "2048")) * 1024 * 1024
 
-app = FastAPI(title="Local Chatbot")
+app = FastAPI(title="Oblivion")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 model = None
 model_error = None
 model_lock = threading.Lock()
+inference_lock = threading.Lock()
+store = ConversationStore()
+core = OblivionCore(store.path)
+learner = MemoryLearner()
+learning_queue: queue.Queue[tuple[str, int, str]] = queue.Queue()
+activity_condition = threading.Condition()
+active_requests = 0
+last_activity = time.monotonic()
+learning_worker_started = False
 
 
 def load_model():
     global model, model_error
-
     if model is not None:
         return model
     with model_lock:
@@ -96,18 +105,101 @@ def load_model():
             raise RuntimeError(model_error) from exc
 
 
+def _generate(active_model, messages, *, max_tokens=512, temperature=0.7):
+    with inference_lock:
+        result = active_model.create_chat_completion(
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            reasoning_budget=0,
+            reasoning_start_in_prompt=True,
+        )
+    answer = result["choices"][0]["message"].get("content") or ""
+    answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.IGNORECASE | re.DOTALL)
+    answer = re.sub(r"^.*?</think>\\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
+    answer = re.sub(r"<\\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
+    answer = answer.strip()
+    if re.match(r"^(?:thinking process|chain of thought|analysis|reasoning)\\s*:", answer, re.IGNORECASE):
+        answer = ""
+    return answer or "I couldn't form a concise response. Please try again."
+
+
+class LearningModelAdapter:
+    """Expose the active local model to the background learning subsystem."""
+
+    def complete(self, messages, *, max_tokens=512, temperature=0.0, background=False):
+        active_model = load_model()
+        return _generate(
+            active_model, messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
+
+
+learning_model = LearningModelAdapter()
+
+
+def _learning_loop():
+    global last_activity
+    while True:
+        job = learning_queue.get()
+        conversation_id, message_id, user_text = job
+        try:
+            # Learning runs only after a quiet period. It never adds work to the
+            # foreground response path or competes with an active conversation.
+            while True:
+                with activity_condition:
+                    idle_for = time.monotonic() - last_activity
+                    if active_requests == 0 and idle_for >= 20:
+                        break
+                    wait_for = max(1.0, min(5.0, 20.0 - idle_for))
+                    activity_condition.wait(timeout=wait_for)
+            if model is not None:
+                learner.reflect_on_previous_exchange(
+                    model=learning_model,
+                    core=core,
+                    store=store,
+                    conversation_id=conversation_id,
+                    message_id=message_id,
+                    user_text=user_text,
+                )
+                learner.learn_from_message(
+                    model=learning_model,
+                    core=core,
+                    store=store,
+                    conversation_id=conversation_id,
+                    message_id=message_id,
+                    user_text=user_text,
+                )
+        except Exception:
+            # A learning failure must never take down the chat service.
+            pass
+        finally:
+            learning_queue.task_done()
+
+
+def _start_learning_worker():
+    global learning_worker_started
+    with activity_condition:
+        if learning_worker_started:
+            return
+        thread = threading.Thread(target=_learning_loop, name="oblivion-learning", daemon=True)
+        thread.start()
+        learning_worker_started = True
+
+
 @app.on_event("startup")
 def preload_model():
-    # Load weights into RAM/VRAM before showing the chat window.
+    _start_learning_worker()
     try:
         load_model()
     except Exception:
-        # Keep the UI available so the user can see the model-loading error.
         pass
 
 
 class ChatRequest(BaseModel):
-    messages: list[dict[str, str]] = Field(min_length=1)
+    conversation_id: str = Field(min_length=1, max_length=80)
+    message: str = Field(min_length=1, max_length=12000)
 
 
 @app.get("/")
@@ -123,50 +215,111 @@ def status():
         "model_path": str(MODEL_PATH),
         "model_exists": MODEL_PATH.is_file(),
         "error": model_error,
+        "learning_queued": learning_queue.qsize(),
     }
+
+
+@app.post("/api/conversations")
+def create_conversation():
+    return {"conversation_id": store.create_conversation()}
+
+
+@app.get("/api/conversations/{conversation_id}")
+def get_conversation(conversation_id: str):
+    if store.conversation_title(conversation_id) is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    return {
+        "conversation_id": conversation_id,
+        "messages": [
+            {"role": item["role"], "content": item["content"], "created_at": item["created_at"]}
+            for item in store.messages(conversation_id)
+            if item["role"] in {"user", "assistant"}
+        ],
+    }
+
+
+@app.get("/api/learning")
+def learning_status():
+    return {
+        "active": core.active_memories(limit=100),
+        "pending": core.review_memories(limit=100),
+        "experiences": core.recent_experiences(limit=20),
+        "reflections": core.recent_reflections(limit=20),
+    }
+
+
+@app.post("/api/learning/{memory_id}/approve")
+def approve_memory(memory_id: str):
+    if not core.approve_memory(memory_id):
+        raise HTTPException(status_code=404, detail="Pending memory not found.")
+    return {"success": True}
+
+
+@app.post("/api/learning/{memory_id}/dismiss")
+def dismiss_memory(memory_id: str):
+    if not core.dismiss_memory(memory_id):
+        raise HTTPException(status_code=404, detail="Pending memory not found.")
+    return {"success": True}
+
+
+@app.post("/api/learning/{memory_id}/correct")
+def correct_memory(memory_id: str, payload: dict):
+    content = str(payload.get("content", "")).strip()
+    if not core.correct_memory(memory_id, content):
+        raise HTTPException(status_code=404, detail="Active memory not found.")
+    return {"success": True}
+
+
+@app.post("/api/learning/{memory_id}/forget")
+def forget_memory(memory_id: str):
+    if not core.deactivate_memory(memory_id):
+        raise HTTPException(status_code=404, detail="Active memory not found.")
+    return {"success": True}
 
 
 @app.post("/api/chat")
 def chat(request: ChatRequest):
+    global active_requests, last_activity
+    text = request.message.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Message cannot be empty.")
     try:
         active_model = load_model()
+        store.ensure_conversation(request.conversation_id)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    for item in request.messages[-40:]:
-        role = item.get("role")
-        content = item.get("content", "")
-        if role in ("user", "assistant") and isinstance(content, str) and content.strip():
-            messages.append({"role": role, "content": content})
+    with activity_condition:
+        active_requests += 1
+        last_activity = time.monotonic()
+        activity_condition.notify_all()
 
     try:
-        result = active_model.create_chat_completion(
-            messages=messages,
-            temperature=0.7,
-            max_tokens=512,
-            reasoning_budget=0,
-            # Qwen 3.5's chat template opens the <think> block in the prompt.
-            # Tell the budget controller that the block is already open so a
-            # zero-token budget closes it before visible reasoning is generated.
-            reasoning_start_in_prompt=True,
+        user_message_id = store.add_message(request.conversation_id, "user", text)
+        history = store.messages(request.conversation_id)
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        persistent_state = core.system_context()
+        if persistent_state:
+            messages.append({"role": "system", "content": persistent_state})
+        memory_context = core.memory_context(text)
+        if memory_context:
+            messages.append({"role": "system", "content": memory_context})
+        messages.extend(
+            {"role": item["role"], "content": item["content"]}
+            for item in history[-40:]
+            if item["role"] in {"user", "assistant"}
         )
-        answer = result["choices"][0]["message"].get("content") or ""
-
-        # Hide reasoning blocks if a model/template still emits them.
-        answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.IGNORECASE | re.DOTALL)
-        answer = re.sub(r"^.*?</think>\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
-        answer = re.sub(r"<\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
-        answer = answer.strip()
-
-        # Some instruct models can imitate a reasoning transcript as ordinary
-        # prose rather than using special reasoning tokens. Never show that as
-        # the answer; fail closed instead of exposing an internal monologue.
-        if re.match(r"^(?:thinking process|chain of thought|analysis|reasoning)\s*:", answer, re.IGNORECASE):
-            answer = ""
-
-        if not answer:
-            answer = "I couldn't form a concise response. Please try again."
-        return {"reply": answer}
+        answer = _generate(active_model, messages)
+        store.add_message(request.conversation_id, "assistant", answer)
+        title = store.conversation_title(request.conversation_id)
+        if title == "New conversation":
+            store.rename_conversation(request.conversation_id, text[:60] or "Conversation")
+        learning_queue.put((request.conversation_id, user_message_id, text))
+        return {"reply": answer, "conversation_id": request.conversation_id}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Generation failed: {exc}") from exc
+    finally:
+        with activity_condition:
+            active_requests = max(0, active_requests - 1)
+            last_activity = time.monotonic()
+            activity_condition.notify_all()
