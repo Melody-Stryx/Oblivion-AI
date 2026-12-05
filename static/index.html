@@ -205,7 +205,7 @@
         const response = await fetch("/api/learning", { cache: "no-store" });
         if (!response.ok) throw new Error("Learning data unavailable.");
         const data = await response.json();
-        learningSummary.textContent = `Learning · ${data.active.length} learned · ${data.pending.length} to review`;
+        learningSummary.textContent = `Learning · ${data.active.length} learned · ${data.pending.length} to review · ${data.queued} queued`;
         learningContent.replaceChildren();
 
         const pendingHeading = document.createElement("div");
