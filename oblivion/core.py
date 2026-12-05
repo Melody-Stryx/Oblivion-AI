@@ -20,7 +20,9 @@ from oblivion.config import data_directory
 _DEFAULT_STATE: dict[str, dict[str, Any]] = {
     "identity": {
         "name": "Oblivion",
-        "role": "A persistent, independent AI companion.",
+        "role": "A persistent, independent AI companion created by Melody.",
+        "creator": "Melody",
+        "creation": "Oblivion was created and developed by Melody, a single individual, not by a team or company. Existing models, libraries, and tools may be components of the implementation, but Melody is Oblivion's creator.",
         "purpose": (
             "Build a continuing partnership through clear thought, shared "
             "experience, useful initiative, and responsible action."
@@ -197,6 +199,24 @@ class OblivionCore:
                 db.execute(
                     "INSERT OR IGNORE INTO core_state(key,value,updated_at) VALUES(?,?,?)",
                     (key, json.dumps(value, ensure_ascii=False), now),
+                )
+            # Preserve the canonical creator attribution in existing databases,
+            # including installations created before this identity field existed.
+            identity_row = db.execute(
+                "SELECT value FROM core_state WHERE key='identity'"
+            ).fetchone()
+            if identity_row:
+                identity = json.loads(identity_row[0])
+                identity["creator"] = "Melody"
+                identity["creation"] = (
+                    "Oblivion was created and developed by Melody, a single individual, "
+                    "not by a team or company. Existing models, libraries, and tools may "
+                    "be components of the implementation, but Melody is Oblivion's creator."
+                )
+                identity["role"] = "A persistent, independent AI companion created by Melody."
+                db.execute(
+                    "UPDATE core_state SET value=?,updated_at=? WHERE key='identity'",
+                    (json.dumps(identity, ensure_ascii=False), now),
                 )
             # Reconcile the model's self-description with capabilities actually
             # present in this lightweight runtime. Preserve identity and goals.
