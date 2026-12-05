@@ -105,7 +105,7 @@
     const voiceStatus = document.getElementById("voice-status");
     let voiceEnabled = localStorage.getItem("oblivionVoiceEnabled") === "true";
     let speechAudioContext = null;
-    let speechSource = null;
+    let speechSources = new Set();
     let speechRequestController = null;
     const learningPanel = document.getElementById("learning-panel");
     const learningSummary = document.getElementById("learning-summary");
@@ -132,10 +132,10 @@
         speechRequestController.abort();
         speechRequestController = null;
       }
-      if (speechSource) {
-        try { speechSource.stop(); } catch {}
-        speechSource = null;
+      for (const source of speechSources) {
+        try { source.stop(); } catch {}
       }
+      speechSources.clear();
       voiceStop.disabled = true;
       voiceStatus.textContent = voiceEnabled ? "Ready" : "Voice disabled";
     }
@@ -165,49 +165,92 @@
       throw new DOMException("Aborted", "AbortError");
     }
 
+    function splitSpeechText(text) {
+      const normalized = text.trim().replace(/\s+/g, " ");
+      if (normalized.length <= 420) return [normalized];
+      const sentences = typeof Intl.Segmenter === "function"
+        ? [...new Intl.Segmenter("en", { granularity: "sentence" }).segment(normalized)].map(item => item.segment.trim()).filter(Boolean)
+        : (normalized.match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || [normalized]).map(item => item.trim()).filter(Boolean);
+      const chunks = [];
+      let current = "";
+      for (const sentence of sentences) {
+        if (sentence.length > 300) {
+          if (current) { chunks.push(current); current = ""; }
+          const words = sentence.split(/\s+/);
+          let part = "";
+          for (const word of words) {
+            if (part && (part + " " + word).length > 260) {
+              chunks.push(part);
+              part = word;
+            } else {
+              part += (part ? " " : "") + word;
+            }
+          }
+          if (part) current = part;
+          continue;
+        }
+        if (current && (current.length + sentence.length + 1 > 300 || current.length >= 180)) {
+          chunks.push(current);
+          current = sentence;
+        } else {
+          current += (current ? " " : "") + sentence;
+        }
+      }
+      if (current) chunks.push(current);
+      return chunks.length ? chunks : [normalized];
+    }
+
     async function speakText(text) {
       if (!voiceEnabled || !text) return;
       stopSpeech();
       const controller = new AbortController();
       speechRequestController = controller;
-      voiceStatus.textContent = "Preparing voice...";
+      const chunks = splitSpeechText(text);
+      voiceStatus.textContent = "Preparing first audio...";
       voiceStop.disabled = false;
+      let nextStartTime = 0;
       try {
         await waitForVoiceReady(controller.signal);
-        const response = await fetch("/api/speech", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
-          signal: controller.signal
-        });
-        const data = response.ok ? null : await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.detail || "Speech synthesis failed.");
-        const audioData = await response.arrayBuffer();
         unlockSpeechAudio();
         if (speechAudioContext.state === "suspended") await speechAudioContext.resume();
-        const audioBuffer = await speechAudioContext.decodeAudioData(audioData);
-        if (!voiceEnabled || controller.signal.aborted) return;
-        const source = speechAudioContext.createBufferSource();
-        source.buffer = audioBuffer;
-        source.connect(speechAudioContext.destination);
-        speechSource = source;
-        source.onended = () => {
-          if (speechSource === source) {
-            speechSource = null;
-            voiceStop.disabled = true;
-            voiceStatus.textContent = voiceEnabled ? "Ready" : "Voice disabled";
-          }
-        };
-        speechRequestController = null;
-        voiceStop.disabled = false;
-        voiceStatus.textContent = "Speaking";
-        source.start();
-      } catch (error) {
-        if (error.name !== "AbortError") {
-          voiceStatus.textContent = "Voice unavailable: " + error.message;
+        for (let index = 0; index < chunks.length; index++) {
+          if (!voiceEnabled || controller.signal.aborted) break;
+          voiceStatus.textContent = index === 0 ? "Preparing first audio..." : "Preparing next part...";
+          const response = await fetch("/api/speech", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: chunks[index] }),
+            signal: controller.signal
+          });
+          const data = response.ok ? null : await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || "Speech synthesis failed.");
+          const audioData = await response.arrayBuffer();
+          const audioBuffer = await speechAudioContext.decodeAudioData(audioData);
+          if (!voiceEnabled || controller.signal.aborted) break;
+          const source = speechAudioContext.createBufferSource();
+          source.buffer = audioBuffer;
+          source.connect(speechAudioContext.destination);
+          speechSources.add(source);
+          source.onended = () => {
+            speechSources.delete(source);
+            if (!speechRequestController && speechSources.size === 0) {
+              voiceStop.disabled = true;
+              voiceStatus.textContent = voiceEnabled ? "Ready" : "Voice disabled";
+            }
+          };
+          const startAt = Math.max(speechAudioContext.currentTime + 0.025, nextStartTime);
+          source.start(startAt);
+          nextStartTime = startAt + audioBuffer.duration;
+          voiceStatus.textContent = "Speaking";
         }
+      } catch (error) {
+        if (error.name !== "AbortError") voiceStatus.textContent = "Voice unavailable: " + error.message;
       } finally {
         if (speechRequestController === controller) speechRequestController = null;
+        if (speechSources.size === 0 && voiceEnabled) {
+          voiceStop.disabled = true;
+          if (!controller.signal.aborted && !voiceStatus.textContent.startsWith("Voice unavailable:")) voiceStatus.textContent = "Ready";
+        }
       }
     }
 
@@ -222,7 +265,7 @@
         const response = await fetch("/api/speech/status", { cache: "no-store" });
         if (!response.ok) return;
         const status = await response.json();
-        if (!voiceEnabled || speechRequestController || speechSource) return;
+        if (!voiceEnabled || speechRequestController || speechSources.size) return;
         if (status.state === "ready") voiceStatus.textContent = "Ready · " + status.device;
         else if (status.state === "loading") voiceStatus.textContent = "Preparing voice in background...";
         else if (status.state === "error") voiceStatus.textContent = "Voice unavailable: " + status.error;
