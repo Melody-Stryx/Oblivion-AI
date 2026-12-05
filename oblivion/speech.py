@@ -1,76 +1,76 @@
 from __future__ import annotations
 
 import io
+import logging
 import os
 import threading
-import urllib.request
-import wave
 from pathlib import Path
 
+import numpy as np
+import soundfile as sf
 
-VOICE_NAME = "en_US-amy-medium"
-VOICE_BASE_URL = (
-    "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/"
-    "en/en_US/amy/medium"
-)
+
+VOICE_NAME = "af_sarah"
+SAMPLE_RATE = 24000
+logger = logging.getLogger("oblivion.speech")
 
 
 class SpeechEngine:
-    """Lazy, local Piper speech synthesis for Oblivion's written replies."""
+    """Lazy local Kokoro speech synthesis for Oblivion's written replies."""
 
     def __init__(self) -> None:
-        data_root = Path(
+        self.data_root = Path(
             os.environ.get("LOCALAPPDATA", Path.home())
         ) / "Oblivion"
-        self.voice_dir = data_root / "voices"
-        self.voice_path = self.voice_dir / f"{VOICE_NAME}.onnx"
-        self.config_path = self.voice_dir / f"{VOICE_NAME}.onnx.json"
-        self._voice = None
+        self.cache_root = self.data_root / "huggingface"
+        self._model = None
+        self._pipeline = None
+        self._voice_pack = None
+        self._device = None
         self._lock = threading.Lock()
 
-    def _download(self, filename: str, destination: Path) -> None:
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        minimum_size = 10 * 1024 * 1024 if destination.suffix == ".onnx" else 1024
-        if destination.is_file() and destination.stat().st_size >= minimum_size:
+    @property
+    def device(self) -> str:
+        return self._device or "not loaded"
+
+    def _load(self) -> None:
+        if self._model is not None:
             return
 
-        url = f"{VOICE_BASE_URL}/{filename}?download=true"
-        temporary = destination.with_suffix(destination.suffix + ".part")
-        request = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Oblivion-AI/1.0"},
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                with temporary.open("wb") as output:
-                    while True:
-                        chunk = response.read(1024 * 1024)
-                        if not chunk:
-                            break
-                        output.write(chunk)
-            if temporary.stat().st_size < minimum_size:
-                raise RuntimeError(f"Downloaded voice file is incomplete: {filename}")
-            temporary.replace(destination)
-        finally:
-            if temporary.exists():
-                temporary.unlink()
-
-    def _load(self):
-        if self._voice is not None:
-            return self._voice
-
-        self._download(self.voice_path.name, self.voice_path)
-        self._download(self.config_path.name, self.config_path)
+        # Keep model and voice downloads inside Oblivion's data directory.
+        os.environ.setdefault("HF_HOME", str(self.cache_root))
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
         try:
-            from piper import PiperVoice
+            import torch
+            from kokoro import KModel, KPipeline
         except ImportError as exc:
             raise RuntimeError(
-                "Piper is not installed. Restart launch.bat to install speech dependencies."
+                "Kokoro is not installed. Restart launch.bat to install speech dependencies."
             ) from exc
 
-        self._voice = PiperVoice.load(str(self.voice_path), use_cuda=False)
-        return self._voice
+        pipeline = KPipeline(lang_code="a", model=False)
+        voice_pack = pipeline.load_voice(VOICE_NAME)
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        try:
+            model = KModel().to(device).eval()
+            if device == "cuda":
+                # Exercise a tiny allocation before committing to CUDA. If the
+                # shared GPU is unavailable, keep chat usable with CPU speech.
+                torch.empty(1, device="cuda")
+        except Exception:
+            if device != "cuda":
+                raise
+            logger.exception("Kokoro CUDA initialization failed; falling back to CPU")
+            device = "cpu"
+            model = KModel().to(device).eval()
+
+        self._pipeline = pipeline
+        self._voice_pack = voice_pack
+        self._model = model
+        self._device = device
+        logger.info("Kokoro loaded voice=%s device=%s", VOICE_NAME, device)
 
     def synthesize(self, text: str) -> bytes:
         clean_text = text.strip()
@@ -78,10 +78,21 @@ class SpeechEngine:
             raise ValueError("There is no text to speak.")
 
         with self._lock:
-            voice = self._load()
+            self._load()
+            chunks = []
+            for _, phonemes, _ in self._pipeline(clean_text, VOICE_NAME, speed=1.0):
+                if not phonemes:
+                    continue
+                reference_style = self._voice_pack[len(phonemes) - 1]
+                audio = self._model(phonemes, reference_style, 1.0)
+                chunks.append(audio.detach().float().cpu().numpy().reshape(-1))
+
+            if not chunks:
+                raise RuntimeError("Kokoro did not produce any speech audio.")
+
+            waveform = np.concatenate(chunks)
             output = io.BytesIO()
-            with wave.open(output, "wb") as wav_file:
-                voice.synthesize_wav(clean_text, wav_file)
+            sf.write(output, waveform, SAMPLE_RATE, format="WAV", subtype="PCM_16")
             return output.getvalue()
 
 
