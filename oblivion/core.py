@@ -383,8 +383,8 @@ class OblivionCore:
         with self._connect() as db:
             duplicate = db.execute(
                 """
-                SELECT id,confidence,evidence_type FROM core_memories
-                WHERE status='active' AND category=? AND lower(content)=lower(?)
+                SELECT id,confidence,evidence_type,status FROM core_memories
+                WHERE status IN ('active','needs_review') AND category=? AND lower(content)=lower(?)
                 LIMIT 1
                 """,
                 (category, content),
@@ -414,6 +414,10 @@ class OblivionCore:
                 old_confidence = float(duplicate[1])
                 reinforcement = min(0.08, max(0.0, confidence) * 0.08)
                 reinforced_confidence = min(0.99, old_confidence + reinforcement * (1.0 - old_confidence))
+                reinforced_status = (
+                    'active' if evidence_type == 'explicit' and reinforced_confidence >= 0.70
+                    else str(duplicate[3])
+                )
                 db.execute(
                     """
                     UPDATE core_memories
@@ -421,13 +425,13 @@ class OblivionCore:
                         evidence=?,evidence_type=CASE
                             WHEN evidence_type='explicit' OR ?='explicit' THEN 'explicit'
                             ELSE 'inferred' END,
-                        last_observed_at=?,updated_at=?
+                        last_observed_at=?,updated_at=?,status=?
                     WHERE id=?
                     """,
                     (
                         int(counts[0]), int(counts[1]), reinforced_confidence,
                         evidence, evidence_type,
-                        source_created_at or now, now, existing_id,
+                        source_created_at or now, now, reinforced_status, existing_id,
                     ),
                 )
                 return existing_id
