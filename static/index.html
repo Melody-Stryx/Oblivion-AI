@@ -31,6 +31,7 @@
     #status { color: #9999aa; font-size: 12px; }
     .header-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
     .small-button { min-width: 0; padding: 7px 11px; font-size: 12px; }
+    #voice-status { color: #9999aa; font-size: 11px; }
     #learning-panel { margin-top: 12px; border: 1px solid #373746; border-radius: 9px; background: rgba(15, 15, 24, .92); }
     #learning-panel summary { cursor: pointer; padding: 10px 12px; color: #c9c4df; font-size: 13px; }
     #learning-content { padding: 0 12px 12px; max-height: 340px; overflow-y: auto; font-size: 12px; }
@@ -71,6 +72,9 @@
       <div id="status">Connecting...</div>
       <div class="header-actions">
         <button id="new-chat" class="small-button" type="button">New chat</button>
+        <button id="voice-toggle" class="small-button" type="button">Voice: Off</button>
+        <button id="voice-stop" class="small-button" type="button" disabled>Stop</button>
+        <span id="voice-status" aria-live="polite">Voice disabled</span>
       </div>
       <details id="learning-panel">
         <summary id="learning-summary">Learning</summary>
@@ -96,6 +100,13 @@
     const input = document.getElementById("input");
     const send = document.getElementById("send");
     const statusEl = document.getElementById("status");
+    const voiceToggle = document.getElementById("voice-toggle");
+    const voiceStop = document.getElementById("voice-stop");
+    const voiceStatus = document.getElementById("voice-status");
+    let voiceEnabled = localStorage.getItem("oblivionVoiceEnabled") === "true";
+    let speechAudioContext = null;
+    let speechSource = null;
+    let speechRequestController = null;
     const learningPanel = document.getElementById("learning-panel");
     const learningSummary = document.getElementById("learning-summary");
     const learningContent = document.getElementById("learning-content");
@@ -107,6 +118,85 @@
     let knownPendingMemoryIds = null;
     let learningPollInFlight = false;
     let notificationAudio = null;
+
+    function unlockSpeechAudio() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!speechAudioContext && AudioContextClass) speechAudioContext = new AudioContextClass();
+      if (speechAudioContext && speechAudioContext.state === "suspended") {
+        speechAudioContext.resume().catch(() => {});
+      }
+    }
+
+    function stopSpeech() {
+      if (speechRequestController) {
+        speechRequestController.abort();
+        speechRequestController = null;
+      }
+      if (speechSource) {
+        try { speechSource.stop(); } catch {}
+        speechSource = null;
+      }
+      voiceStop.disabled = true;
+      voiceStatus.textContent = voiceEnabled ? "Ready" : "Voice disabled";
+    }
+
+    async function speakText(text) {
+      if (!voiceEnabled || !text) return;
+      stopSpeech();
+      const controller = new AbortController();
+      speechRequestController = controller;
+      voiceStatus.textContent = "Preparing voice...";
+      try {
+        const response = await fetch("/api/speech", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+          signal: controller.signal
+        });
+        const data = response.ok ? null : await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || "Speech synthesis failed.");
+        const audioData = await response.arrayBuffer();
+        unlockSpeechAudio();
+        if (speechAudioContext.state === "suspended") await speechAudioContext.resume();
+        const audioBuffer = await speechAudioContext.decodeAudioData(audioData);
+        if (!voiceEnabled || controller.signal.aborted) return;
+        const source = speechAudioContext.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(speechAudioContext.destination);
+        speechSource = source;
+        source.onended = () => {
+          if (speechSource === source) {
+            speechSource = null;
+            voiceStop.disabled = true;
+            voiceStatus.textContent = voiceEnabled ? "Ready" : "Voice disabled";
+          }
+        };
+        speechRequestController = null;
+        voiceStop.disabled = false;
+        voiceStatus.textContent = "Speaking";
+        source.start();
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          voiceStatus.textContent = "Voice unavailable: " + error.message;
+        }
+      } finally {
+        if (speechRequestController === controller) speechRequestController = null;
+      }
+    }
+
+    function updateVoiceControls() {
+      voiceToggle.textContent = voiceEnabled ? "Voice: On" : "Voice: Off";
+      voiceStatus.textContent = voiceEnabled ? "Will speak new replies" : "Voice disabled";
+    }
+
+    voiceToggle.addEventListener("click", () => {
+      voiceEnabled = !voiceEnabled;
+      localStorage.setItem("oblivionVoiceEnabled", String(voiceEnabled));
+      if (!voiceEnabled) stopSpeech();
+      updateVoiceControls();
+      if (voiceEnabled) unlockSpeechAudio();
+    });
+    voiceStop.addEventListener("click", stopSpeech);
 
     function unlockNotificationAudio() {
       if (!notificationAudio) {
@@ -147,6 +237,7 @@
     }
 
     document.addEventListener("pointerdown", unlockNotificationAudio, { once: true });
+    document.addEventListener("pointerdown", unlockSpeechAudio, { once: true });
     document.addEventListener("keydown", unlockNotificationAudio, { once: true });
 
     function timestamp(value = null) {
@@ -222,6 +313,7 @@
     }
 
     async function newConversation() {
+      stopSpeech();
       const response = await fetch("/api/conversations", { method: "POST" });
       if (!response.ok) throw new Error("Could not create a new conversation.");
       const data = await response.json();
@@ -429,6 +521,7 @@
 
     document.getElementById("form").addEventListener("submit", async (event) => {
       event.preventDefault();
+      stopSpeech();
       const text = input.value.trim();
       if (!text || send.disabled) return;
 
@@ -447,6 +540,7 @@
         if (!response.ok) throw new Error(data.detail || "Request failed");
         waiting.querySelector(".message-label").textContent = `[${timestamp()}] Oblivion:`;
         waiting.querySelector(".message-text").textContent = data.reply;
+        if (voiceEnabled) speakText(data.reply);
         if (learningPanel.open) loadLearning();
       } catch (error) {
         waiting.querySelector(".message-label").textContent = `[${timestamp()}] Oblivion:`;
@@ -468,6 +562,7 @@
     });
 
     async function initialize() {
+      updateVoiceControls();
       try {
         await ensureConversation();
       } catch (error) {
