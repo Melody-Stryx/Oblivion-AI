@@ -298,13 +298,17 @@ def chat(request: ChatRequest):
     try:
         user_message_id = store.add_message(request.conversation_id, "user", text)
         history = store.messages(request.conversation_id)
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        # llama.cpp chat templates require a single system message at the
+        # beginning. Keep identity, persistent state, and retrieved memories
+        # together instead of inserting additional system-role messages.
+        system_sections = [SYSTEM_PROMPT]
         persistent_state = core.system_context()
         if persistent_state:
-            messages.append({"role": "system", "content": persistent_state})
+            system_sections.append(persistent_state)
         memory_context = core.memory_context(text)
         if memory_context:
-            messages.append({"role": "system", "content": memory_context})
+            system_sections.append(memory_context)
+        messages = [{"role": "system", "content": "\\n\\n".join(system_sections)}]
         messages.extend(
             {"role": item["role"], "content": item["content"]}
             for item in history[-40:]
