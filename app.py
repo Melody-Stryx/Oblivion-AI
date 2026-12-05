@@ -668,7 +668,7 @@ def chat_stream(request: ChatRequest):
                         temperature=0.7,
                         max_tokens=512,
                         reasoning_budget=0,
-                        reasoning_start_in_prompt=False,
+                        reasoning_start_in_prompt=True,
                         stream=True,
                     )
                     for part in stream:
