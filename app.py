@@ -204,26 +204,9 @@ def preload_model():
         load_model()
     except Exception:
         logger.exception("Language model preload failed")
-    # Start voice initialization only after the language model has claimed its
-    # GPU memory. The work happens in a daemon thread, never on the UI thread.
-    def prepare_voice():
-        try:
-            # Load in the background without blocking chat generation. If the
-            # GPU cannot fit Kokoro alongside the chat model, _load falls back
-            # to CPU. Actual speech synthesis is serialized with chat inference.
-            speech_engine._load()
-            speech_engine._status = "ready"
-        except Exception as exc:
-            speech_engine._error = str(exc)
-            speech_engine._status = "error"
-            logger.exception("Voice preload failed")
-
-    speech_engine._status = "loading"
-    threading.Thread(
-        target=prepare_voice,
-        name="oblivion-voice-preload",
-        daemon=True,
-    ).start()
+    # Load Qwen3-TTS in the background after the chat model has claimed GPU
+    # memory. Speech generation remains serialized with chat inference.
+    speech_engine.start_preload()
 
 
 class ChatRequest(BaseModel):
@@ -321,21 +304,6 @@ def restore_forgotten_memory(log_id: int):
 
 @app.get("/api/speech/status")
 def speech_status():
-    return speech_engine.status
-
-
-@app.post("/api/speech/release")
-def release_speech():
-    # The benchmark swaps Kokoro out temporarily so Qwen is tested alongside
-    # the chat model, not alongside a second speech model.
-    with inference_lock:
-        speech_engine.release()
-    return speech_engine.status
-
-
-@app.post("/api/speech/preload")
-def preload_speech():
-    speech_engine.start_preload()
     return speech_engine.status
 
 
