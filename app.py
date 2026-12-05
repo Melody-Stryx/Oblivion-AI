@@ -245,6 +245,7 @@ def learning_status():
         "pending": core.review_memories(limit=100),
         "experiences": core.recent_experiences(limit=20),
         "reflections": core.recent_reflections(limit=20),
+        "forgotten": core.forgotten_memories(limit=5),
         "queued": learning_queue.qsize(),
     }
 
@@ -275,6 +276,13 @@ def correct_memory(memory_id: str, payload: dict):
 def forget_memory(memory_id: str):
     if not core.forget_memory(memory_id):
         raise HTTPException(status_code=404, detail="Active memory not found.")
+    return {"success": True}
+
+
+@app.post("/api/learning/forgotten/{log_id}/restore")
+def restore_forgotten_memory(log_id: int):
+    if not core.restore_forgotten_memory(log_id):
+        raise HTTPException(status_code=404, detail="Forgotten memory is no longer available to restore.")
     return {"success": True}
 
 
