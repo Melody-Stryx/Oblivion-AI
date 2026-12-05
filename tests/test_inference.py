@@ -511,7 +511,7 @@ def test_stream_reports_output_token_limit_truncation():
     assert "Generation limit reached" in result
 
 
-def test_debug_visible_thinking_exposes_reasoning_without_forcing_it_for_greetings():
+def test_debug_visible_thinking_does_not_force_reasoning_for_greetings():
     class FakeModel:
         def __init__(self):
             self.kwargs = None
