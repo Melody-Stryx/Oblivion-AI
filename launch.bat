@@ -63,6 +63,10 @@ if errorlevel 1 (
 )
 echo Repository files are up to date.
 
+rem Reuse the existing environment. Recreating it on every launch can fail
+rem because Windows may lock the environment's python.exe.
+if exist "%~dp0.venv\Scripts\python.exe" goto :venv_ready
+
 where py >nul 2>nul
 if not errorlevel 1 (
     py -3.11 -m venv "%~dp0.venv"
