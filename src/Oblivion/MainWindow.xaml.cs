@@ -105,7 +105,7 @@ public partial class MainWindow : Window
         var bubble = new Border
         {
             Background = isUser
-                ? new SolidColorBrush(Color.FromRgb( fifty: 49, green: 38, blue: 65))
+                ? new SolidColorBrush(Color.FromRgb(49, 38, 65))
                 : new SolidColorBrush(Color.FromRgb(30, 32, 44)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(48, 49, 64)),
             BorderThickness = new Thickness(1),
