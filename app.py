@@ -49,8 +49,9 @@ MODEL_PATH = locate_model()
 SYSTEM_PROMPT = """You are a conversational assistant.
 Answer the user's message directly and naturally.
 Keep ordinary replies brief, usually one or two sentences.
-Do not write out your reasoning, analysis, plans, drafts, alternatives, or internal deliberation.
-Do not narrate how you decide what to say. Only provide the answer.
+Never print internal reasoning, hidden analysis, chain-of-thought, or a step-by-step plan.
+Do not use headings such as "Thinking Process", "Analysis", or "Final Selection".
+Do not narrate how you decide what to say. Only provide the user-facing answer.
 Use more detail only when the user asks for it or the task genuinely requires it."""
 
 # Keep reusable prompt/KV states in system RAM so each turn can reuse the
@@ -75,7 +76,7 @@ def load_model():
         if not MODEL_PATH.is_file():
             model_error = (
                 f"No model GGUF found. Place the main model file (not an mmproj file) "
-                f"inside {MODEL_ROOT}\\\\<model name>\\\\."
+                f"inside {MODEL_ROOT}\\<model name>\\."
             )
             raise RuntimeError(model_error)
         try:
@@ -145,14 +146,25 @@ def chat(request: ChatRequest):
             temperature=0.7,
             max_tokens=512,
             reasoning_budget=0,
+            # Qwen 3.5's chat template opens the <think> block in the prompt.
+            # Tell the budget controller that the block is already open so a
+            # zero-token budget closes it before visible reasoning is generated.
+            reasoning_start_in_prompt=True,
         )
-        answer = result["choices"][0]["message"]["content"] or ""
+        answer = result["choices"][0]["message"].get("content") or ""
 
-        # Hide any reasoning blocks emitted by models that ignore the disabled-thinking setting.
+        # Hide reasoning blocks if a model/template still emits them.
         answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.IGNORECASE | re.DOTALL)
-        answer = re.sub(r"^.*?</think>\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
-        answer = re.sub(r"<\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
+        answer = re.sub(r"^.*?</think>\\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
+        answer = re.sub(r"<\\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
         answer = answer.strip()
+
+        # Some instruct models can imitate a reasoning transcript as ordinary
+        # prose rather than using special reasoning tokens. Never show that as
+        # the answer; fail closed instead of exposing an internal monologue.
+        if re.match(r"^(?:thinking process|chain of thought|analysis|reasoning)\\s*:", answer, re.IGNORECASE):
+            answer = ""
+
         if not answer:
             answer = "I couldn't form a concise response. Please try again."
         return {"reply": answer}
