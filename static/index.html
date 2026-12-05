@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local Chatbot</title>
+  <style>
+    :root { color-scheme: dark; font-family: Segoe UI, sans-serif; background: #101018; color: #eeeef4; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; justify-content: center; }
+    main { width: min(850px, 100%); min-height: 100vh; display: flex; flex-direction: column; padding: 24px 18px 16px; }
+    header { padding: 4px 2px 18px; border-bottom: 1px solid #292936; }
+    h1 { font-size: 18px; font-weight: 600; margin: 0 0 5px; }
+    #status { color: #9999aa; font-size: 12px; }
+    #messages { flex: 1; padding: 22px 2px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    .message { max-width: 85%; padding: 12px 15px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+    .user { align-self: flex-end; background: #34304b; }
+    .assistant { align-self: flex-start; background: #20202b; }
+    .error { color: #ff9a9a; }
+    form { display: flex; gap: 10px; padding-top: 14px; border-top: 1px solid #292936; }
+    textarea { flex: 1; resize: none; min-height: 48px; max-height: 160px; padding: 13px; border: 1px solid #373746; border-radius: 9px; background: #191923; color: inherit; font: inherit; outline: none; }
+    textarea:focus { border-color: #7770a8; }
+    button { min-width: 78px; border: 0; border-radius: 9px; background: #665c91; color: white; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Local Chatbot</h1>
+      <div id="status">Connecting...</div>
+    </header>
+    <section id="messages" aria-live="polite"></section>
+    <form id="form">
+      <textarea id="input" placeholder="Message..." rows="1" autofocus></textarea>
+      <button id="send" type="submit">Send</button>
+    </form>
+  </main>
+  <script>
+    const messagesEl = document.getElementById("messages");
+    const input = document.getElementById("input");
+    const send = document.getElementById("send");
+    const statusEl = document.getElementById("status");
+    const history = [];
+
+    function addMessage(role, text, isError = false) {
+      const node = document.createElement("div");
+      node.className = "message " + role + (isError ? " error" : "");
+      node.textContent = text;
+      messagesEl.appendChild(node);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return node;
+    }
+
+    async function checkStatus() {
+      try {
+        const response = await fetch("/api/status");
+        const data = await response.json();
+        statusEl.textContent = data.model_exists
+          ? "Model: " + data.model + " · loads on first message"
+          : "Model not found: " + data.model;
+      } catch {
+        statusEl.textContent = "Server unavailable";
+      }
+    }
+
+    document.getElementById("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text || send.disabled) return;
+
+      history.push({ role: "user", content: text });
+      addMessage("user", text);
+      input.value = "";
+      send.disabled = true;
+      const waiting = addMessage("assistant", "Thinking...");
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: history })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Request failed");
+        waiting.textContent = data.reply;
+        history.push({ role: "assistant", content: data.reply });
+      } catch (error) {
+        waiting.textContent = error.message;
+        waiting.classList.add("error");
+        history.pop();
+      } finally {
+        send.disabled = false;
+        input.focus();
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
+    });
+
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        document.getElementById("form").requestSubmit();
+      }
+    });
+
+    checkStatus();
+  </script>
+</body>
+</html>
