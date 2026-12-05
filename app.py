@@ -8,12 +8,32 @@ from pydantic import BaseModel, Field
 from llama_cpp import Llama
 
 ROOT = Path(__file__).resolve().parent
-MODEL_PATH = Path(
+DEFAULT_MODEL_PATH = Path(
     os.environ.get(
         "OBLIVION_MODEL_PATH",
         str(Path(os.environ.get("LOCALAPPDATA", ROOT)) / "Oblivion" / "models" / "Qwen3-14B-Q4_K_M.gguf"),
     )
 )
+
+
+def locate_model() -> Path:
+    if DEFAULT_MODEL_PATH.is_file():
+        return DEFAULT_MODEL_PATH
+
+    # Check the project and the existing Oblivion data directory before giving up.
+    search_roots = [
+        ROOT / "models",
+        Path(os.environ.get("LOCALAPPDATA", ROOT)) / "Oblivion",
+    ]
+    for directory in search_roots:
+        if directory.is_dir():
+            matches = sorted(directory.rglob("*.gguf"))
+            if matches:
+                return matches[0]
+    return DEFAULT_MODEL_PATH
+
+
+MODEL_PATH = locate_model()
 
 SYSTEM_PROMPT = "You are a helpful local chatbot. Answer clearly and directly."
 
