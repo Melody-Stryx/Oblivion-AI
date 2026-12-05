@@ -121,8 +121,8 @@ def chat(request: ChatRequest):
 
         # Hide any reasoning blocks emitted by models that ignore the disabled-thinking setting.
         answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.IGNORECASE | re.DOTALL)
-        answer = re.sub(r"^.*?</think>\\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
-        answer = re.sub(r"<\\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
+        answer = re.sub(r"^.*?</think>\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
+        answer = re.sub(r"<\/?(?:analysis|reasoning)>", "", answer, flags=re.IGNORECASE)
         answer = answer.strip()
         if not answer:
             answer = "I couldn't form a concise response. Please try again."
