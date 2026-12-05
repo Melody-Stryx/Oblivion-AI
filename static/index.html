@@ -18,7 +18,8 @@
     h1 { font-size: 18px; font-weight: 600; margin: 0 0 5px; }
     #status { color: #9999aa; font-size: 12px; }
     #messages { flex: 1; padding: 22px 2px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
-    .message { max-width: 85%; padding: 12px 15px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }\n    .message-label { display: block; margin-bottom: 5px; color: #aaa7c2; font-size: 11px; font-weight: 600; }
+    .message { max-width: 85%; padding: 12px 15px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+    .message-label { display: block; margin-bottom: 5px; color: #aaa7c2; font-size: 11px; font-weight: 600; }
     .user { align-self: flex-end; background: #34304b; }
     .assistant { align-self: flex-start; background: #20202b; }
     .error { color: #ff9a9a; }
@@ -48,10 +49,20 @@
     const statusEl = document.getElementById("status");
     const history = [];
 
+    function timestamp() {
+      return new Date().toLocaleTimeString("en-GB", { hour12: false });
+    }
+
     function addMessage(role, text, isError = false) {
       const node = document.createElement("div");
       node.className = "message " + role + (isError ? " error" : "");
-      node.textContent = text;
+      const label = document.createElement("span");
+      label.className = "message-label";
+      label.textContent = `[${timestamp()}] ${role === "assistant" ? "Oblivion" : "You"}:`;
+      const content = document.createElement("span");
+      content.className = "message-text";
+      content.textContent = text;
+      node.append(label, content);
       messagesEl.appendChild(node);
       messagesEl.scrollTop = messagesEl.scrollHeight;
       return node;
@@ -88,7 +99,8 @@
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "Request failed");
-        waiting.querySelector(".message-label").textContent = `[${timestamp()}] Oblivion:`;\n        waiting.querySelector(".message-text").textContent = data.reply;
+        waiting.querySelector(".message-label").textContent = `[${timestamp()}] Oblivion:`;
+        waiting.querySelector(".message-text").textContent = data.reply;
         history.push({ role: "assistant", content: data.reply });
       } catch (error) {
         waiting.querySelector(".message-text").textContent = error.message;
