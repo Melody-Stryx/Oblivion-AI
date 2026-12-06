@@ -242,9 +242,9 @@ class MemoryLearner:
         for chunk in chunks:
             # Refresh learned knowledge after every chunk so later portions of
             # this same conversation can build on earlier discoveries.
-            prior = core.active_memories(limit=30)
+            prior = core.active_memories(limit=20)
             prior_context = [
-                {"id": item["id"], "category": item["category"], "content": item["content"][:300]}
+                {"id": item["id"], "category": item["category"], "content": item["content"][:220]}
                 for item in prior
             ]
             allowed_prior_ids = {item["id"] for item in prior}
