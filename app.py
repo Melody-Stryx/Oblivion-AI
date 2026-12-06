@@ -32,7 +32,8 @@ TTS_PYTHON = (
 tts_process = None
 tts_process_lock = threading.Lock()
 tts_start_attempted = False
-active_speech_cancel = threading.Event()
+active_speech_sessions: set[threading.Event] = set()
+active_speech_sessions_lock = threading.Lock()
 MODEL_ROOT = ROOT / "models"
 LEGACY_MODEL_PATH = Path(
     os.environ.get(
@@ -502,7 +503,10 @@ def speech_status():
 
 @app.post("/api/speech/stop")
 def stop_speech():
-    active_speech_cancel.set()
+    with active_speech_sessions_lock:
+        sessions = list(active_speech_sessions)
+    for session in sessions:
+        session.set()
     try:
         with _tts_post("/stop", {}, timeout=2.0):
             pass
@@ -658,6 +662,10 @@ def chat_stream(request: ChatRequest):
         speech_jobs: queue.Queue[str | None] = queue.Queue()
         state = {"reply": "", "error": None}
         use_voice = bool(request.voice and _tts_health())
+        speech_cancel = threading.Event()
+        if use_voice:
+            with active_speech_sessions_lock:
+                active_speech_sessions.add(speech_cancel)
 
         with activity_condition:
             active_requests += 1
@@ -665,7 +673,6 @@ def chat_stream(request: ChatRequest):
             activity_condition.notify_all()
 
         if request.voice:
-            active_speech_cancel.clear()
             if not use_voice:
                 events.put({
                     "type": "voice_error",
@@ -678,7 +685,7 @@ def chat_stream(request: ChatRequest):
 
         def speech_worker():
             try:
-                while not request_cancel.is_set() and not active_speech_cancel.is_set():
+                while not request_cancel.is_set() and not speech_cancel.is_set():
                     try:
                         segment = speech_jobs.get(timeout=0.1)
                     except queue.Empty:
@@ -697,7 +704,7 @@ def chat_stream(request: ChatRequest):
                     received = False
                     with urllib.request.urlopen(speech_request, timeout=300.0) as response:
                         pending = b""
-                        while not request_cancel.is_set() and not active_speech_cancel.is_set():
+                        while not request_cancel.is_set() and not speech_cancel.is_set():
                             read = response.read1(8192) if hasattr(response, "read1") else response.read(8192)
                             if not read:
                                 break
@@ -713,20 +720,20 @@ def chat_stream(request: ChatRequest):
                                     "pcm": base64.b64encode(data).decode("ascii"),
                                     "sample_rate": 24000,
                                 })
-                        if pending and not request_cancel.is_set() and not active_speech_cancel.is_set():
+                        if pending and not request_cancel.is_set() and not speech_cancel.is_set():
                             received = True
                             emit({
                                 "type": "audio",
                                 "pcm": base64.b64encode(pending).decode("ascii"),
                                 "sample_rate": 24000,
                             })
-                    if not received and not active_speech_cancel.is_set():
+                    if not received and not speech_cancel.is_set():
                         raise RuntimeError("The speech engine returned no audio for a text segment.")
             except Exception as exc:
-                if not request_cancel.is_set() and not active_speech_cancel.is_set():
+                if not request_cancel.is_set() and not speech_cancel.is_set():
                     logger.exception("Streaming speech failed")
                     emit({"type": "voice_error", "message": str(exc)})
-                    active_speech_cancel.set()
+                    speech_cancel.set()
 
         def llm_worker():
             try:
@@ -789,7 +796,7 @@ def chat_stream(request: ChatRequest):
                             continue
                         answer_parts.append(visible)
                         emit({"type": "text", "text": visible})
-                        if use_voice and not active_speech_cancel.is_set():
+                        if use_voice and not speech_cancel.is_set():
                             speech_buffer += visible
                             segments, speech_buffer = _take_speech_segments(speech_buffer)
                             for segment in segments:
@@ -809,10 +816,10 @@ def chat_stream(request: ChatRequest):
                 if trailing:
                     answer_parts.append(trailing)
                     emit({"type": "text", "text": trailing})
-                    if use_voice and not active_speech_cancel.is_set():
+                    if use_voice and not speech_cancel.is_set():
                         speech_buffer += trailing
 
-                if use_voice and not active_speech_cancel.is_set():
+                if use_voice and not speech_cancel.is_set():
                     segments, speech_buffer = _take_speech_segments(speech_buffer, final=True)
                     for segment in segments:
                         speech_jobs.put(segment)
@@ -867,12 +874,15 @@ def chat_stream(request: ChatRequest):
         finally:
             request_cancel.set()
             if use_voice:
-                active_speech_cancel.set()
-                try:
-                    with _tts_post("/stop", {}, timeout=1.0):
+                speech_cancel.set()
+                if speech_thread and speech_thread.is_alive():
+                    try:
+                        with _tts_post("/stop", {}, timeout=1.0):
+                            pass
+                    except Exception:
                         pass
-                except Exception:
-                    pass
+                with active_speech_sessions_lock:
+                    active_speech_sessions.discard(speech_cancel)
                 speech_jobs.put(None)
             if llm_thread.is_alive():
                 llm_thread.join(timeout=2.0)
