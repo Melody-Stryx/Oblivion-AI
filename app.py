@@ -9,7 +9,6 @@ import base64
 import json
 import subprocess
 import urllib.request
-from datetime import datetime
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -66,18 +65,19 @@ def locate_model() -> Path:
 MODEL_PATH = locate_model()
 
 
-def local_time_context() -> str:
-    """Return the host computer's current local date, time, and timezone."""
-    now = datetime.now().astimezone()
+def local_time_context(message_timestamp: str) -> str:
+    """Format the current user message timestamp in the host's local timezone."""
+    try:
+        now = datetime.fromisoformat(message_timestamp).astimezone()
+    except (TypeError, ValueError):
+        return "CURRENT LOCAL DATE AND TIME: unavailable from the message timestamp. Do not guess."
     timezone_name = now.tzname() or "local timezone"
     return (
-        "CURRENT LOCAL DATE AND TIME (authoritative runtime context):\n"
-        f"{now.strftime('%A, %d %B %Y')}\n"
-        f"{now.strftime('%H:%M:%S')} ({timezone_name}, UTC{now.strftime('%z')})\n"
-        "This is the computer's actual local time at the start of this response. "
-        "Use it when asked for the time or date and when interpreting relative time references. "
-        "Do not guess, use timestamps from old messages, or invent a different time. "
-        "If asked what time it is, answer directly using the supplied local time."
+        "CURRENT LOCAL DATE AND TIME (from this message's creation timestamp):\\n"
+        f"{now.strftime('%A, %d %B %Y')}\\n"
+        f"{now.strftime('%H:%M:%S')} ({timezone_name}, UTC{now.strftime('%z')})\\n"
+        "Use this as the current local time and date when answering time questions or interpreting relative dates. "
+        "Do not guess or rely on timestamps from older messages."
     )
 
 
@@ -705,8 +705,9 @@ def chat_stream(request: ChatRequest):
         def llm_worker():
             try:
                 user_message_id = store.add_message(request.conversation_id, "user", text)
+                user_message = store.message_by_id(user_message_id)
                 history = store.messages(request.conversation_id)
-                system_sections = [SYSTEM_PROMPT, local_time_context()]
+                system_sections = [SYSTEM_PROMPT, local_time_context(user_message["created_at"] if user_message else "")]
                 persistent_state = core.system_context()
                 if persistent_state:
                     system_sections.append(persistent_state)
@@ -863,11 +864,12 @@ def chat(request: ChatRequest):
 
     try:
         user_message_id = store.add_message(request.conversation_id, "user", text)
+        user_message = store.message_by_id(user_message_id)
         history = store.messages(request.conversation_id)
         # llama.cpp chat templates require a single system message at the
         # beginning. Keep identity, persistent state, and retrieved memories
         # together instead of inserting additional system-role messages.
-        system_sections = [SYSTEM_PROMPT, local_time_context()]
+        system_sections = [SYSTEM_PROMPT, local_time_context(user_message["created_at"] if user_message else "")]
         persistent_state = core.system_context()
         if persistent_state:
             system_sections.append(persistent_state)
