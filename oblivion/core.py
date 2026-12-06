@@ -832,7 +832,9 @@ class OblivionCore:
             "shared over time. Use them naturally whenever relevant; do not ask the "
             "user to repeat information already recorded. Explicit records have direct "
             "textual evidence; inferred records are tentative. Newer explicit corrections "
-            "take precedence. If evidence conflicts or is insufficient, ask rather than guess.\n"
+            "take precedence. If a relevant personal detail is absent, uncertain, or "
+            "conflicting, ask the user naturally rather than guessing. Ask only when the "
+            "detail matters to the current exchange.\n"
             + "\n".join(lines)
         )
 
