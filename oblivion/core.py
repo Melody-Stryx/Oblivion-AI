@@ -58,6 +58,8 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Confidence-based memory review with user approval",
             "Recurrence tracking and reinforcement across conversations",
             "Lexical retrieval of relevant learned memories",
+            "Persistent user profile included in every chat context",
+            "Incremental learning from complete conversation history with source-linked evidence",
         ],
         "not_yet_implemented": [
             "Semantic retrieval across previous conversations",
