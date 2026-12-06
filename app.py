@@ -299,15 +299,15 @@ def _profile_command_stream(result: dict):
         yield "data: " + json.dumps(
             {"type": "profile", "name": result["profile_name"]},
             ensure_ascii=False,
-        ) + "\\n\\n"
+        ) + "\n\n"
         yield "data: " + json.dumps(
             {"type": "text", "text": result["reply"]},
             ensure_ascii=False,
-        ) + "\\n\\n"
+        ) + "\n\n"
         yield "data: " + json.dumps(
             {"type": "done", "reply": result["reply"]},
             ensure_ascii=False,
-        ) + "\\n\\n"
+        ) + "\n\n"
     return StreamingResponse(
         events(),
         media_type="text/event-stream",
@@ -930,7 +930,7 @@ def chat(request: ChatRequest):
         memory_context = core.memory_context(text)
         if memory_context:
             system_sections.append(memory_context)
-        messages = [{"role": "system", "content": "\\n\\n".join(system_sections)}]
+        messages = [{"role": "system", "content": "\n\n".join(system_sections)}]
         messages.extend(_format_conversation_history(history[-40:]))
         answer = _generate(active_model, messages)
         store.add_message(request.conversation_id, "assistant", answer)
