@@ -827,6 +827,9 @@ def chat_stream(request: ChatRequest):
                     store.rename_conversation(request.conversation_id, text[:60] or "Conversation")
                 learning_queue.put((request.conversation_id, user_message_id, text))
                 state["reply"] = answer
+                # Text completion is independent of speech playback. The SSE
+                # connection stays open only to deliver any remaining audio.
+                emit({"type": "done", "reply": answer})
             except Exception as exc:
                 state["error"] = str(exc)
                 logger.exception("Streaming chat generation failed")
@@ -861,11 +864,6 @@ def chat_stream(request: ChatRequest):
                     continue
                 yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
 
-            if not request_cancel.is_set():
-                yield "data: " + json.dumps(
-                    {"type": "done", "reply": state["reply"]},
-                    ensure_ascii=False,
-                ) + "\n\n"
         finally:
             request_cancel.set()
             if use_voice:
