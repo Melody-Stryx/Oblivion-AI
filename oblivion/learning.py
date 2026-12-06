@@ -40,7 +40,7 @@ def _has_explicit_feedback_signal(outcome: str, quote: str) -> bool:
             r"\b(wrong|incorrect|mistake|error|false|not|doesn't|don't|didn't|"
             r"isn't|aren't|wasn't|weren't|actually|correction|rather than|"
             r"instead|contrary|opposite|misquoted|misread|misunderstood|"
-            r"robotic|bot-like|generic|awkward|unnatural|canned|scripted|"
+            r"robotic|bot-like|bot|generic|awkward|unnatural|canned|scripted|"
             r"repetitive|formulaic)\b",
             text,
         ) or re.match(r"^no\b", text))
