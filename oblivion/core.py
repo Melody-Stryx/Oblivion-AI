@@ -739,7 +739,7 @@ class OblivionCore:
         """Return a persistent personal profile plus query-relevant memories."""
         import re
 
-        terms = {token.lower() for token in re.findall(r"[\\w']{3,}", query)}
+        terms = {token.lower() for token in re.findall(r"[\w']{3,}", query)}
         memories = self.active_memories(limit=500)
         profile_categories = {
             "fact", "preference", "relationship", "project",
@@ -789,13 +789,13 @@ class OblivionCore:
                 f"(evidence: {item['evidence']})"
             )
         return (
-            "PERSISTENT PERSONAL PROFILE AND LONG-TERM MEMORIES\\n"
+            "PERSISTENT PERSONAL PROFILE AND LONG-TERM MEMORIES\n"
             "Explicit profile records describe durable information the user has "
             "shared over time. Use them naturally whenever relevant; do not ask the "
             "user to repeat information already recorded. Explicit records have direct "
             "textual evidence; inferred records are tentative. Newer explicit corrections "
-            "take precedence. If evidence conflicts or is insufficient, ask rather than guess.\\n"
-            + "\\n".join(lines)
+            "take precedence. If evidence conflicts or is insufficient, ask rather than guess.\n"
+            + "\n".join(lines)
         )
 
     def recent_experiences(self, limit: int = 8) -> list[dict[str, Any]]:
