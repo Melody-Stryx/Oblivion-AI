@@ -26,6 +26,8 @@
 - [x] Retrieve relevant learned memories in future conversations
 - [ ] Verify incremental learning across complete conversations, including historical backfill
 - [ ] Build and maintain a coherent user profile from personal details and recurring conversational context
+- [x] Provide an explicit `/name {name}` command that persists the user's name in the profile
+- [x] Use the persistent profile name in model-visible timestamps and chat labels
 - [ ] Verify reliable profile recall independently of the wording of the current question
 - [ ] Verify that Oblivion asks naturally when relevant user information is unknown, and does not repeat questions once learned
 - [ ] Consolidate related memories: merge duplicates, refine wording, and connect concepts
