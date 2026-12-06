@@ -24,6 +24,9 @@
 - [x] Let the user approve, dismiss, or forget learned memories
 - [x] Run learning after an idle period so it does not delay foreground replies
 - [x] Retrieve relevant learned memories in future conversations
+- [ ] Verify incremental learning across complete conversations, including historical backfill
+- [ ] Build and maintain a coherent user profile from personal details and recurring conversational context
+- [ ] Verify reliable profile recall independently of the wording of the current question
 - [ ] Consolidate related memories: merge duplicates, refine wording, and connect concepts
 - [ ] Detect contradictions across observations and preserve competing evidence until resolved
 - [ ] Re-evaluate confidence using recency, recurrence, source quality, and correction history
