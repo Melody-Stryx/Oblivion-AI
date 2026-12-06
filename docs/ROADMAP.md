@@ -9,6 +9,8 @@
 - [x] Restore the active conversation when the app restarts
 - [x] Persistent identity and structured experience records
 - [x] Optional local Qwen3 VoiceDesign speech output
+- [x] Decouple text-response completion from speech playback; keep voice synthesis in its own worker
+- [ ] Verify independent text completion and uninterrupted voice playback in the running application
 - [ ] Native Qwen3 frame-streaming audio aligned with streamed chat generation
 
 ## Interaction learning
