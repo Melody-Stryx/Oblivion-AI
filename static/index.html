@@ -110,6 +110,7 @@
     let speechPlaybackStopped = true;
     let voiceStreamActive = false;
     let voiceStreamError = false;
+    let activeChatStreamId = 0;
     const learningPanel = document.getElementById("learning-panel");
     const learningSummary = document.getElementById("learning-summary");
     const learningContent = document.getElementById("learning-content");
@@ -142,7 +143,10 @@
       speechNextStartTime = 0;
       voiceStop.disabled = true;
       voiceStatus.textContent = voiceEnabled ? "Stopped" : "Voice disabled";
-      if (wasActive) fetch("/api/speech/stop", { method: "POST" }).catch(() => {});
+      if (wasActive) {
+        return fetch("/api/speech/stop", { method: "POST" }).catch(() => {});
+      }
+      return Promise.resolve();
     }
 
     function playPcmChunk(encoded, sampleRate = 24000) {
@@ -531,10 +535,11 @@
 
     document.getElementById("form").addEventListener("submit", async (event) => {
       event.preventDefault();
-      stopSpeech();
+      const stopPreviousSpeech = stopSpeech();
       const text = input.value.trim();
       if (!text || send.disabled) return;
 
+      const streamId = ++activeChatStreamId;
       const useVoice = voiceEnabled;
       speechPlaybackStopped = !useVoice;
       voiceStreamActive = useVoice;
@@ -554,6 +559,7 @@
       const messageTimestamp = waiting.querySelector(".message-label");
 
       try {
+        await stopPreviousSpeech;
         const response = await fetch("/api/chat/stream", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -580,16 +586,29 @@
             messageText.textContent += data.text;
             scrollToLatestMessage();
           } else if (data.type === "audio") {
-            playPcmChunk(data.pcm, data.sample_rate || 24000);
+            if (streamId === activeChatStreamId) {
+              playPcmChunk(data.pcm, data.sample_rate || 24000);
+            }
           } else if (data.type === "voice_error") {
-            voiceStreamActive = false;
-            voiceStreamError = true;
-            voiceStop.disabled = speechSources.size === 0;
-            voiceStatus.textContent = "Voice unavailable: " + data.message;
+            if (streamId === activeChatStreamId) {
+              voiceStreamActive = false;
+              voiceStreamError = true;
+              voiceStop.disabled = speechSources.size === 0;
+              voiceStatus.textContent = "Voice unavailable: " + data.message;
+            }
           } else if (data.type === "error") {
             streamError = new Error(data.message || "Generation failed.");
           } else if (data.type === "done") {
             finalReply = data.reply || "";
+            if (finalReply) messageText.textContent = finalReply;
+            messageTimestamp.textContent = "[" + timestamp() + "] Oblivion";
+            if (streamId === activeChatStreamId) {
+              send.disabled = false;
+              input.focus();
+              scrollToLatestMessage();
+              checkStatus();
+              if (learningPanel.open) loadLearning();
+            }
           }
         };
 
@@ -609,23 +628,26 @@
         if (finalReply) messageText.textContent = finalReply;
         if (learningPanel.open) loadLearning();
       } catch (error) {
-        voiceStreamActive = false;
         messageText.textContent = messageText.textContent
           ? messageText.textContent + "\n\n" + error.message
           : error.message;
         waiting.classList.add("error");
-        voiceStop.disabled = true;
-      } finally {
-        messageTimestamp.textContent = "[" + timestamp() + "] Oblivion";
-        voiceStreamActive = false;
-        if (speechSources.size === 0) {
+        if (streamId === activeChatStreamId) {
+          voiceStreamActive = false;
           voiceStop.disabled = true;
-          if (voiceEnabled && !voiceStreamError) voiceStatus.textContent = "Ready";
         }
-        send.disabled = false;
-        input.focus();
-        scrollToLatestMessage();
-        checkStatus();
+      } finally {
+        if (streamId === activeChatStreamId) {
+          voiceStreamActive = false;
+          if (speechSources.size === 0) {
+            voiceStop.disabled = true;
+            if (voiceEnabled && !voiceStreamError) voiceStatus.textContent = "Ready";
+          }
+          send.disabled = false;
+          input.focus();
+          scrollToLatestMessage();
+          checkStatus();
+        }
       }
     });
 
