@@ -38,9 +38,9 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
         ],
     },
     "user_profile": {
-        "name": "Melody",
-        "pronouns": "she/her",
-        "relationship_to_oblivion": "User and creator",
+        "name": "",
+        "pronouns": "",
+        "relationship_to_oblivion": "User",
         "profile_policy": (
             "Build this profile from the user's conversations. Preserve personal "
             "details, preferences, experiences, relationships, projects, decisions, "
@@ -235,6 +235,21 @@ class OblivionCore:
                     "implementation, but Melody is Oblivion's creator."
                 )
                 identity["role"] = "A persistent, independent AI companion created by Melody."
+                # The companion's creator is product-wide; the person using a
+                # particular installation is not. Never seed the creator as its user.
+                profile_row = db.execute(
+                    "SELECT value FROM core_state WHERE key='user_profile'"
+                ).fetchone()
+                if profile_row:
+                    profile = json.loads(profile_row[0])
+                    if profile.get("name") == "Melody" and profile.get("relationship_to_oblivion") == "User and creator":
+                        profile["name"] = ""
+                        profile["pronouns"] = ""
+                        profile["relationship_to_oblivion"] = "User"
+                        db.execute(
+                            "UPDATE core_state SET value=?,updated_at=? WHERE key='user_profile'",
+                            (json.dumps(profile, ensure_ascii=False), now),
+                        )
                 db.execute(
                     "UPDATE core_state SET value=?,updated_at=? WHERE key='identity'",
                     (json.dumps(identity, ensure_ascii=False), now),
