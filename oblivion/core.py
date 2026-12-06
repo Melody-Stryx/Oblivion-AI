@@ -135,6 +135,11 @@ class OblivionCore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_core_memory_observations_memory
                     ON core_memory_observations(memory_id, observed_at DESC);
+                CREATE TABLE IF NOT EXISTS core_learning_progress (
+                    conversation_id TEXT PRIMARY KEY,
+                    last_message_id INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS core_reflections (
                     id TEXT PRIMARY KEY,
                     outcome TEXT NOT NULL
@@ -686,6 +691,29 @@ class OblivionCore:
             return True
         return False
 
+    def learning_checkpoint(self, conversation_id: str) -> int:
+        """Return the last conversation message successfully processed by learning."""
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT last_message_id FROM core_learning_progress WHERE conversation_id=?",
+                (conversation_id,),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
+    def advance_learning_checkpoint(self, conversation_id: str, message_id: int) -> None:
+        """Advance learning progress monotonically after successful extraction."""
+        with self._connect() as db:
+            db.execute(
+                """
+                INSERT INTO core_learning_progress(conversation_id,last_message_id,updated_at)
+                VALUES(?,?,?)
+                ON CONFLICT(conversation_id) DO UPDATE SET
+                    last_message_id=MAX(core_learning_progress.last_message_id,excluded.last_message_id),
+                    updated_at=excluded.updated_at
+                """,
+                (conversation_id, int(message_id), self._now()),
+            )
+
     def active_memories(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._connect() as db:
             rows = db.execute(
@@ -708,15 +736,24 @@ class OblivionCore:
         return [dict(zip(keys, row)) for row in rows]
 
     def memory_context(self, query: str, limit: int = 8) -> str:
-        """Return source-labelled memories ranked by lexical overlap with the query."""
+        """Return a persistent personal profile plus query-relevant memories."""
         import re
 
-        terms = {
-            token.lower() for token in re.findall(r"[\w']{3,}", query)
+        terms = {token.lower() for token in re.findall(r"[\\w']{3,}", query)}
+        memories = self.active_memories(limit=500)
+        profile_categories = {
+            "fact", "preference", "relationship", "project",
+            "decision", "goal", "boundary",
         }
-        if not terms:
-            return ""
-        memories = self.active_memories(limit=300)
+        # Durable personal details remain available even when the current
+        # question uses completely different wording.
+        profile = [
+            item for item in memories
+            if item["category"] in profile_categories
+            and item["evidence_type"] == "explicit"
+            and float(item["confidence"]) >= 0.70
+        ][:24]
+
         ranked = []
         for item in memories:
             haystack = (item["category"] + " " + item["content"]).lower()
@@ -726,11 +763,21 @@ class OblivionCore:
                 spread = min(1.0, math.log1p(item.get("conversation_count", 1)) / math.log(4))
                 score = lexical_score * (1.0 + 0.25 * recurrence + 0.25 * spread)
                 ranked.append((score, item))
-        ranked.sort(key=lambda pair: (pair[0], pair[1]["confidence"], pair[1]["updated_at"]), reverse=True)
-        if not ranked:
+        ranked.sort(
+            key=lambda pair: (pair[0], pair[1]["confidence"], pair[1]["updated_at"]),
+            reverse=True,
+        )
+        selected = []
+        seen = set()
+        for item in profile + [item for _, item in ranked[:max(1, min(limit, 20))]]:
+            if item["id"] not in seen:
+                seen.add(item["id"])
+                selected.append(item)
+        if not selected:
             return ""
+
         lines = []
-        for _, item in ranked[:max(1, min(limit, 20))]:
+        for item in selected:
             lines.append(
                 f"- [{item['category']} | {item['evidence_type']} | "
                 f"confidence {item['confidence']:.2f} | occurrences "
@@ -742,12 +789,13 @@ class OblivionCore:
                 f"(evidence: {item['evidence']})"
             )
         return (
-            "SOURCE-AWARE LONG-TERM MEMORIES\n"
-            "These records are extracted from specific user messages. Explicit records "
-            "have direct textual evidence; inferred records are tentative and must not "
-            "be presented as facts. Newer explicit corrections take precedence. "
-            "If evidence is insufficient or memories conflict, ask rather than guess.\n"
-            + "\n".join(lines)
+            "PERSISTENT PERSONAL PROFILE AND LONG-TERM MEMORIES\\n"
+            "Explicit profile records describe durable information the user has "
+            "shared over time. Use them naturally whenever relevant; do not ask the "
+            "user to repeat information already recorded. Explicit records have direct "
+            "textual evidence; inferred records are tentative. Newer explicit corrections "
+            "take precedence. If evidence conflicts or is insufficient, ask rather than guess.\\n"
+            + "\\n".join(lines)
         )
 
     def recent_experiences(self, limit: int = 8) -> list[dict[str, Any]]:
