@@ -37,6 +37,17 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Learn from outcomes and corrections without blindly accepting either.",
         ],
     },
+    "user_profile": {
+        "name": "Melody",
+        "pronouns": "she/her",
+        "relationship_to_oblivion": "User and creator",
+        "profile_policy": (
+            "Build this profile from the user's conversations. Preserve personal "
+            "details, preferences, experiences, relationships, projects, decisions, "
+            "goals, boundaries, and meaningful context. Keep corrections current and "
+            "retain source evidence. Do not invent missing details."
+        ),
+    },
     "self_model": {
         "implemented_capabilities": [
             "Local GGUF language-model inference with startup preload and GPU offload",
@@ -752,7 +763,7 @@ class OblivionCore:
             if item["category"] in profile_categories
             and item["evidence_type"] == "explicit"
             and float(item["confidence"]) >= 0.70
-        ][:24]
+        ][:18]
 
         ranked = []
         for item in memories:
@@ -785,8 +796,8 @@ class OblivionCore:
                 f"{item.get('conversation_count', 1)} conversations | source "
                 f"{item['source_conversation_title'] or item['source_conversation_id']} "
                 f"at {item['source_created_at']} | message {item['source_message_id']} | "
-                f"{item['status']}] {item['content']} "
-                f"(evidence: {item['evidence']})"
+                f"{item['status']}] {item['content'][:320]} "
+                f"(evidence: {item['evidence'][:160]})"
             )
         return (
             "PERSISTENT PERSONAL PROFILE AND LONG-TERM MEMORIES\n"
@@ -902,6 +913,7 @@ class OblivionCore:
         """Render compact, factual core state for the local model's context."""
         identity = self.get_state("identity")
         self_model = self.get_state("self_model")
+        user_profile = self.get_state("user_profile")
         goals = self.active_goals()
         # Keep the generation context compact. Full experiences remain stored
         # for the learning/consolidation subsystem and are not replayed each turn.
@@ -911,6 +923,7 @@ class OblivionCore:
             + json.dumps(
                 {
                     "identity": identity,
+                    "user_profile": user_profile,
                     "self_model": self_model,
                     "active_goals": goals,
                     "recent_response_reflections": reflections,
