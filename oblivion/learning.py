@@ -223,13 +223,6 @@ class MemoryLearner:
 
         learned = 0
         conversation_title = store.conversation_title(conversation_id) or ""
-        prior = core.active_memories(limit=30)
-        prior_context = [
-            {"id": item["id"], "category": item["category"], "content": item["content"][:300]}
-            for item in prior
-        ]
-        allowed_prior_ids = {item["id"] for item in prior}
-
         # Each user message is processed once. Assistant turns supply context,
         # never evidence. Chunks keep inference within the local model's context.
         chunks = []
@@ -247,6 +240,14 @@ class MemoryLearner:
             chunks.append(current)
 
         for chunk in chunks:
+            # Refresh learned knowledge after every chunk so later portions of
+            # this same conversation can build on earlier discoveries.
+            prior = core.active_memories(limit=30)
+            prior_context = [
+                {"id": item["id"], "category": item["category"], "content": item["content"][:300]}
+                for item in prior
+            ]
+            allowed_prior_ids = {item["id"] for item in prior}
             user_sources = {
                 int(item["id"]): item
                 for item in chunk if item["role"] == "user"
@@ -256,12 +257,27 @@ class MemoryLearner:
                 core.advance_learning_checkpoint(conversation_id, last_message_id)
                 continue
 
-            transcript = "\n\n".join(
+            previous_context = [
+                item for item in all_messages
+                if int(item["id"]) < int(chunk[0]["id"])
+                and item["role"] in {"user", "assistant"}
+            ][-2:]
+            context_text = "\\n\\n".join(
+                f"[context message_id={int(item['id'])}] "
+                f"{'USER' if item['role'] == 'user' else 'OBLIVION'}: "
+                f"{str(item['content'])}"
+                for item in previous_context
+            )
+            chunk_text = "\\n\\n".join(
                 f"[message_id={int(item['id'])}] "
                 f"{'USER' if item['role'] == 'user' else 'OBLIVION'}: "
                 f"{str(item['content'])}"
                 for item in chunk
             )
+            transcript = (
+                ("CONTEXT ONLY (not eligible as evidence):\\n" + context_text + "\\n\\n")
+                if context_text else ""
+            ) + chunk_text
             prompt = (
                 "You are Oblivion's conversation-learning subsystem. Learn durable "
                 "knowledge about the user from this COMPLETE CONVERSATION EXCERPT, "
