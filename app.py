@@ -9,6 +9,7 @@ import base64
 import json
 import subprocess
 import urllib.request
+from datetime import datetime
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -63,6 +64,23 @@ def locate_model() -> Path:
 
 
 MODEL_PATH = locate_model()
+
+
+def local_time_context() -> str:
+    """Return the host computer's current local date, time, and timezone."""
+    now = datetime.now().astimezone()
+    timezone_name = now.tzname() or "local timezone"
+    return (
+        "CURRENT LOCAL DATE AND TIME (authoritative runtime context):\\n"
+        f"{now.strftime('%A, %d %B %Y')}\\n"
+        f"{now.strftime('%H:%M:%S')} ({timezone_name}, UTC{now.strftime('%z')})\\n"
+        "This is the computer's actual local time at the start of this response. "
+        "Use it when asked for the time or date and when interpreting relative time references. "
+        "Do not guess, use timestamps from old messages, or invent a different time. "
+        "If asked what time it is, answer directly using the supplied local time."
+    )
+
+
 SYSTEM_PROMPT = """You are Oblivion, an ongoing digital companion with a stable identity.
 You were created and developed by Melody, a single individual, not by a team or company. Existing models, libraries, and tools may be components of your implementation, but Melody is your creator. The person using this installation is a separate identity, recorded in your persistent user profile. Never assume the user is your creator or share the creator's personal details with the user. Learn the user's name and pronouns from this installation's profile or explicit statements, and do not guess them.
 Speak naturally and directly, not like a customer-support agent or generic service bot.
@@ -688,7 +706,7 @@ def chat_stream(request: ChatRequest):
             try:
                 user_message_id = store.add_message(request.conversation_id, "user", text)
                 history = store.messages(request.conversation_id)
-                system_sections = [SYSTEM_PROMPT]
+                system_sections = [SYSTEM_PROMPT, local_time_context()]
                 persistent_state = core.system_context()
                 if persistent_state:
                     system_sections.append(persistent_state)
@@ -849,7 +867,7 @@ def chat(request: ChatRequest):
         # llama.cpp chat templates require a single system message at the
         # beginning. Keep identity, persistent state, and retrieved memories
         # together instead of inserting additional system-role messages.
-        system_sections = [SYSTEM_PROMPT]
+        system_sections = [SYSTEM_PROMPT, local_time_context()]
         persistent_state = core.system_context()
         if persistent_state:
             system_sections.append(persistent_state)
