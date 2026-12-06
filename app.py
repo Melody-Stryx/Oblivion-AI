@@ -874,8 +874,9 @@ def chat_stream(request: ChatRequest):
         finally:
             request_cancel.set()
             if use_voice:
+                already_cancelled = speech_cancel.is_set()
                 speech_cancel.set()
-                if speech_thread and speech_thread.is_alive():
+                if not already_cancelled and speech_thread and speech_thread.is_alive():
                     try:
                         with _tts_post("/stop", {}, timeout=1.0):
                             pass
