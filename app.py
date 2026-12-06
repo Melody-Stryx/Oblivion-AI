@@ -71,9 +71,9 @@ def local_time_context() -> str:
     now = datetime.now().astimezone()
     timezone_name = now.tzname() or "local timezone"
     return (
-        "CURRENT LOCAL DATE AND TIME (authoritative runtime context):\\n"
-        f"{now.strftime('%A, %d %B %Y')}\\n"
-        f"{now.strftime('%H:%M:%S')} ({timezone_name}, UTC{now.strftime('%z')})\\n"
+        "CURRENT LOCAL DATE AND TIME (authoritative runtime context):\n"
+        f"{now.strftime('%A, %d %B %Y')}\n"
+        f"{now.strftime('%H:%M:%S')} ({timezone_name}, UTC{now.strftime('%z')})\n"
         "This is the computer's actual local time at the start of this response. "
         "Use it when asked for the time or date and when interpreting relative time references. "
         "Do not guess, use timestamps from old messages, or invent a different time. "
