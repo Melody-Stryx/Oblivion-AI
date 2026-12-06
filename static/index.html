@@ -47,6 +47,12 @@
     .user { align-self: flex-end; background: #34304b; }
     .assistant { align-self: flex-start; background: #20202b; }
     .error { color: #ff9a9a; }
+    #command-suggestions { display: none; margin: 0 0 8px; padding: 6px; border: 1px solid #373746; border-radius: 10px; background: rgba(18, 18, 28, .98); box-shadow: 0 10px 28px rgba(0,0,0,.4); }
+    #command-suggestions.visible { display: block; }
+    .command-option { display: flex; width: 100%; min-width: 0; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 11px; border-radius: 7px; background: transparent; color: #eeeef4; text-align: left; }
+    .command-option:hover, .command-option.active { background: #34304b; }
+    .command-name { font-size: 13px; font-weight: 600; }
+    .command-description { color: #aaa7c2; font-size: 12px; font-weight: 400; }
     form { display: flex; gap: 10px; padding-top: 14px; border-top: 1px solid #292936; }
     textarea { flex: 1; resize: none; min-height: 48px; max-height: 160px; padding: 13px; border: 1px solid #373746; border-radius: 9px; background: #191923; color: inherit; font: inherit; outline: none; }
     textarea:focus { border-color: #7770a8; }
@@ -82,6 +88,7 @@
       </details>
     </header>
     <section id="messages" aria-live="polite"></section>
+    <div id="command-suggestions" role="listbox" aria-label="Slash commands"></div>
     <form id="form">
       <textarea id="input" placeholder="Message..." rows="1" autofocus></textarea>
       <button id="send" type="submit">Send</button>
@@ -98,6 +105,11 @@
   <script>
     const messagesEl = document.getElementById("messages");
     const input = document.getElementById("input");
+    const commandSuggestions = document.getElementById("command-suggestions");
+    const slashCommands = [
+      { name: "/name", description: "Set the name Oblivion uses for you", usage: "/name {name}" }
+    ];
+    let activeCommandIndex = 0;
     const send = document.getElementById("send");
     const statusEl = document.getElementById("status");
     const voiceToggle = document.getElementById("voice-toggle");
@@ -647,7 +659,75 @@
       }
     });
 
+    function updateCommandSuggestions() {
+      const match = input.value.match(/^\/([^\s]*)$/);
+      if (!match) {
+        commandSuggestions.classList.remove("visible");
+        commandSuggestions.replaceChildren();
+        return;
+      }
+      const query = (match[1] || "").toLowerCase();
+      const matches = slashCommands.filter(command =>
+        command.name.slice(1).toLowerCase().startsWith(query)
+      );
+      commandSuggestions.replaceChildren();
+      if (!matches.length) {
+        commandSuggestions.classList.remove("visible");
+        return;
+      }
+      activeCommandIndex = Math.min(activeCommandIndex, matches.length - 1);
+      matches.forEach((command, index) => {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "command-option" + (index === activeCommandIndex ? " active" : "");
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", String(index === activeCommandIndex));
+        const name = document.createElement("span");
+        name.className = "command-name";
+        name.textContent = command.name;
+        const description = document.createElement("span");
+        description.className = "command-description";
+        description.textContent = command.description;
+        option.append(name, description);
+        option.addEventListener("click", () => {
+          input.value = command.name + " ";
+          commandSuggestions.classList.remove("visible");
+          commandSuggestions.replaceChildren();
+          input.focus();
+          input.setSelectionRange(input.value.length, input.value.length);
+        });
+        commandSuggestions.appendChild(option);
+      });
+      commandSuggestions.classList.add("visible");
+    }
+
+    input.addEventListener("input", () => {
+      activeCommandIndex = 0;
+      updateCommandSuggestions();
+    });
+
     input.addEventListener("keydown", (event) => {
+      if (commandSuggestions.classList.contains("visible")) {
+        const options = commandSuggestions.querySelectorAll(".command-option");
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          activeCommandIndex = (activeCommandIndex + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+          options.forEach((option, index) => {
+            option.classList.toggle("active", index === activeCommandIndex);
+            option.setAttribute("aria-selected", String(index === activeCommandIndex));
+          });
+          return;
+        }
+        if (event.key === "Escape") {
+          commandSuggestions.classList.remove("visible");
+          return;
+        }
+        if (event.key === "Enter" && !event.shiftKey && input.value.trim() !== slashCommands[activeCommandIndex]?.name) {
+          event.preventDefault();
+          options[activeCommandIndex]?.click();
+          return;
+        }
+      }
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         document.getElementById("form").requestSubmit();
