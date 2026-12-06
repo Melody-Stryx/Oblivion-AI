@@ -265,7 +265,7 @@ class MemoryLearner:
             context_text = "\n\n".join(
                 f"[context message_id={int(item['id'])}] "
                 f"{'USER' if item['role'] == 'user' else 'OBLIVION'}: "
-                f"{str(item['content'])}"
+                f"{str(item['content'])[:900]}"
                 for item in previous_context
             )
             chunk_text = "\n\n".join(
