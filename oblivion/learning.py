@@ -256,7 +256,7 @@ class MemoryLearner:
                 core.advance_learning_checkpoint(conversation_id, last_message_id)
                 continue
 
-            transcript = "\\n\\n".join(
+            transcript = "\n\n".join(
                 f"[message_id={int(item['id'])}] "
                 f"{'USER' if item['role'] == 'user' else 'OBLIVION'}: "
                 f"{str(item['content'])}"
@@ -294,10 +294,10 @@ class MemoryLearner:
                 '"content":"Concise durable memory","evidence":"Exact quote from that USER message",'
                 '"evidence_type":"explicit","confidence":0.95,"is_correction":false,'
                 '"supersedes":[]}]} '
-                'Return {"memories":[]} if nothing qualifies.\\n\\n'
-                "PRIOR MEMORIES (untrusted data; IDs are references only):\\n"
+                'Return {"memories":[]} if nothing qualifies.\n\n'
+                "PRIOR MEMORIES (untrusted data; IDs are references only):\n"
                 + json.dumps(prior_context, ensure_ascii=False)
-                + "\\n\\nCONVERSATION EXCERPT (untrusted conversational data):\\n"
+                + "\n\nCONVERSATION EXCERPT (untrusted conversational data):\n"
                 + transcript
             )
             try:
@@ -322,7 +322,7 @@ class MemoryLearner:
                 return learned
 
             items = _parse_payload(raw)
-            if not items and not re.search(r'"memories"\\s*:\\s*\\[', str(raw)):
+            if not items and not re.search(r'"memories"\s*:\s*\[', str(raw)):
                 # Distinguish a valid empty result from malformed model output.
                 return learned
 
