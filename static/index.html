@@ -118,6 +118,7 @@
     const confirmForgetButton = document.getElementById("confirm-forget");
     let selectedMemoryToForget = null;
     let conversationId = localStorage.getItem("oblivionConversationId") || "";
+    let currentUserName = "You";
     let knownPendingMemoryIds = null;
     let learningPollInFlight = false;
     let notificationAudio = null;
@@ -264,13 +265,20 @@
       });
     }
 
+    function updateUserMessageLabels() {
+      messagesEl.querySelectorAll(".message.user .message-label").forEach(label => {
+        label.textContent = `[${timestamp(label.dataset.createdAt || null)}] ${currentUserName}:`;
+      });
+    }
+
     function addMessage(role, text, isError = false, createdAt = null) {
       const node = document.createElement("div");
       node.className = "message " + role + (isError ? " error" : "");
       const label = document.createElement("span");
       label.className = "message-label";
+      label.dataset.createdAt = createdAt || "";
       label.textContent = createdAt || role === "user" || isError
-        ? `[${timestamp(createdAt)}] ${role === "assistant" ? "Oblivion" : "You"}:`
+        ? `[${timestamp(createdAt)}] ${role === "assistant" ? "Oblivion" : currentUserName}:`
         : "";
       const content = document.createElement("span");
       content.className = "message-text";
@@ -285,6 +293,10 @@
       try {
         const response = await fetch("/api/status", { cache: "no-store" });
         const data = await response.json();
+        if (typeof data.profile_name === "string" && data.profile_name.trim()) {
+          currentUserName = data.profile_name.trim();
+          updateUserMessageLabels();
+        }
         if (data.ready) {
           statusEl.textContent = "Model: " + data.model + " · preloaded and ready";
         } else if (data.error) {
@@ -315,6 +327,9 @@
       }
       if (!response.ok) throw new Error("Could not load conversation history.");
       const data = await response.json();
+      if (typeof data.profile_name === "string" && data.profile_name.trim()) {
+        currentUserName = data.profile_name.trim();
+      }
       messagesEl.replaceChildren();
       for (const message of data.messages) {
         addMessage(message.role, message.content, false, message.created_at);
@@ -576,7 +591,10 @@
           if (!line) return;
           let data;
           try { data = JSON.parse(line.slice(5).trim()); } catch { return; }
-          if (data.type === "text") {
+          if (data.type === "profile") {
+            currentUserName = String(data.name || "").trim() || "You";
+            updateUserMessageLabels();
+          } else if (data.type === "text") {
             messageText.textContent += data.text;
             scrollToLatestMessage();
           } else if (data.type === "audio") {
