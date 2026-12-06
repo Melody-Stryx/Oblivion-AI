@@ -183,6 +183,7 @@ def load_model():
 
 
 def _generate(active_model, messages, *, max_tokens=512, temperature=0.7):
+    generation_started = time.perf_counter()
     with inference_lock:
         result = active_model.create_chat_completion(
             messages=messages,
@@ -191,6 +192,12 @@ def _generate(active_model, messages, *, max_tokens=512, temperature=0.7):
             reasoning_budget=0,
             reasoning_start_in_prompt=True,
         )
+    logger.info(
+        "Chat inference timing (non-stream): total=%.2fs usage=%s timings=%s",
+        time.perf_counter() - generation_started,
+        result.get("usage"),
+        result.get("timings"),
+    )
     answer = result["choices"][0]["message"].get("content") or ""
     answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.IGNORECASE | re.DOTALL)
     answer = re.sub(r"^.*?</think>\s*", "", answer, flags=re.IGNORECASE | re.DOTALL)
@@ -746,6 +753,11 @@ def chat_stream(request: ChatRequest):
                 answer_parts = []
                 speech_buffer = ""
                 visible_filter = VisibleStreamFilter()
+                stream_started = time.perf_counter()
+                first_chunk_elapsed = None
+                stream_chunks = 0
+                stream_usage = None
+                stream_timings = None
                 with inference_lock:
                     stream = active_model.create_chat_completion(
                         messages=messages,
@@ -756,6 +768,13 @@ def chat_stream(request: ChatRequest):
                         stream=True,
                     )
                     for part in stream:
+                        if first_chunk_elapsed is None:
+                            first_chunk_elapsed = time.perf_counter() - stream_started
+                        stream_chunks += 1
+                        if part.get("usage"):
+                            stream_usage = part["usage"]
+                        if part.get("timings"):
+                            stream_timings = part["timings"]
                         if request_cancel.is_set():
                             break
                         choices = part.get("choices") or []
@@ -775,6 +794,16 @@ def chat_stream(request: ChatRequest):
                             segments, speech_buffer = _take_speech_segments(speech_buffer)
                             for segment in segments:
                                 speech_jobs.put(segment)
+
+                stream_total_elapsed = time.perf_counter() - stream_started
+                logger.info(
+                    "Chat inference timing (stream): first_chunk=%.2fs total=%.2fs chunks=%d usage=%s timings=%s",
+                    first_chunk_elapsed if first_chunk_elapsed is not None else -1.0,
+                    stream_total_elapsed,
+                    stream_chunks,
+                    stream_usage,
+                    stream_timings,
+                )
 
                 trailing = visible_filter.finish()
                 if trailing:
