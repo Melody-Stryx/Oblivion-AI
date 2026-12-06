@@ -266,6 +266,55 @@ class ChatRequest(BaseModel):
     voice: bool = False
 
 
+def _handle_profile_command(text: str, conversation_id: str) -> dict | None:
+    """Handle explicit profile commands without invoking the language model."""
+    match = re.fullmatch(r"/name(?:\\s+(.*))?", text.strip(), flags=re.IGNORECASE | re.DOTALL)
+    if not match:
+        return None
+
+    requested_name = " ".join((match.group(1) or "").split())
+    if not requested_name:
+        reply = "Usage: /name {name}"
+        store.add_message(conversation_id, "user", text)
+        store.add_message(conversation_id, "assistant", reply)
+        return {"reply": reply, "profile_name": core.get_state("user_profile").get("name") or ""}
+
+    if len(requested_name) > 60 or any(ord(char) < 32 for char in requested_name):
+        reply = "That name is invalid. Please use a name between 1 and 60 characters."
+        store.add_message(conversation_id, "user", text)
+        store.add_message(conversation_id, "assistant", reply)
+        return {"reply": reply, "profile_name": core.get_state("user_profile").get("name") or ""}
+
+    profile = core.get_state("user_profile")
+    profile["name"] = requested_name
+    core.set_state("user_profile", profile)
+    reply = f"I'll use {requested_name} as your name."
+    store.add_message(conversation_id, "user", text)
+    store.add_message(conversation_id, "assistant", reply)
+    return {"reply": reply, "profile_name": requested_name}
+
+
+def _profile_command_stream(result: dict):
+    def events():
+        yield "data: " + json.dumps(
+            {"type": "profile", "name": result["profile_name"]},
+            ensure_ascii=False,
+        ) + "\\n\\n"
+        yield "data: " + json.dumps(
+            {"type": "text", "text": result["reply"]},
+            ensure_ascii=False,
+        ) + "\\n\\n"
+        yield "data: " + json.dumps(
+            {"type": "done", "reply": result["reply"]},
+            ensure_ascii=False,
+        ) + "\\n\\n"
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 def _format_conversation_history(history: list[dict]) -> list[dict[str, str]]:
     """Present each stored message to the model with its original local timestamp."""
     try:
@@ -326,6 +375,7 @@ def stop_tts_service():
 @app.get("/api/status")
 def status():
     return {
+        "profile_name": core.get_state("user_profile").get("name") or "",
         "ready": model is not None,
         "model": MODEL_PATH.name if MODEL_PATH.is_file() else "No model found",
         "model_path": str(MODEL_PATH),
@@ -346,6 +396,7 @@ def get_conversation(conversation_id: str):
         raise HTTPException(status_code=404, detail="Conversation not found.")
     return {
         "conversation_id": conversation_id,
+        "profile_name": core.get_state("user_profile").get("name") or "",
         "messages": [
             {"role": item["role"], "content": item["content"], "created_at": item["created_at"]}
             for item in store.messages(conversation_id)
@@ -623,8 +674,11 @@ def chat_stream(request: ChatRequest):
     if not text:
         raise HTTPException(status_code=422, detail="Message cannot be empty.")
     try:
-        active_model = load_model()
         store.ensure_conversation(request.conversation_id)
+        profile_command = _handle_profile_command(text, request.conversation_id)
+        if profile_command is not None:
+            return _profile_command_stream(profile_command)
+        active_model = load_model()
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -850,8 +904,11 @@ def chat(request: ChatRequest):
     if not text:
         raise HTTPException(status_code=422, detail="Message cannot be empty.")
     try:
-        active_model = load_model()
         store.ensure_conversation(request.conversation_id)
+        profile_command = _handle_profile_command(text, request.conversation_id)
+        if profile_command is not None:
+            return {**profile_command, "conversation_id": request.conversation_id}
+        active_model = load_model()
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
