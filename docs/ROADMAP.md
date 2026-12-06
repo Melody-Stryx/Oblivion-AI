@@ -28,6 +28,7 @@
 - [ ] Build and maintain a coherent user profile from personal details and recurring conversational context
 - [ ] Verify reliable profile recall independently of the wording of the current question
 - [ ] Verify that Oblivion asks naturally when relevant user information is unknown, and does not repeat questions once learned
+- [ ] Verify natural conversational flow: context-sensitive responses, varied cadence, and no habitual filler questions or scripted openers
 - [ ] Consolidate related memories: merge duplicates, refine wording, and connect concepts
 - [ ] Detect contradictions across observations and preserve competing evidence until resolved
 - [ ] Re-evaluate confidence using recency, recurrence, source quality, and correction history
