@@ -23,6 +23,9 @@ def _may_contain_response_feedback(value: str) -> bool:
         r"^(?:no\b|wrong\b|incorrect\b|not quite\b)"
         r"|\b(?:you are right|you're right|that is correct|that's correct|"
         r"exactly|correct|that's it|that is it|there it is|"
+        r"that sounds like a bot|sounds bot-like|too robotic|too generic|"
+        r"less like an ai|more natural|more conversational|stop asking me|"
+        r"don't keep asking|dont keep asking|that's awkward|that is awkward|"
         r"that worked|it worked|works now|fixed it|that fixed it|"
         r"problem solved|did the trick|you missed|you misunderstood|"
         r"you misread|that's wrong|that is wrong|not what i said)\b",
@@ -36,7 +39,9 @@ def _has_explicit_feedback_signal(outcome: str, quote: str) -> bool:
         return bool(re.search(
             r"\b(wrong|incorrect|mistake|error|false|not|doesn't|don't|didn't|"
             r"isn't|aren't|wasn't|weren't|actually|correction|rather than|"
-            r"instead|contrary|opposite|misquoted|misread|misunderstood)\b",
+            r"instead|contrary|opposite|misquoted|misread|misunderstood|"
+            r"robotic|bot-like|generic|awkward|unnatural|canned|scripted|"
+            r"repetitive|formulaic)\b",
             text,
         ) or re.match(r"^no\b", text))
     if outcome == "confirmed":
