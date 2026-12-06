@@ -9,6 +9,7 @@ import base64
 import json
 import subprocess
 import urllib.request
+from datetime import datetime
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -73,9 +74,9 @@ def local_time_context(message_timestamp: str) -> str:
         return "CURRENT LOCAL DATE AND TIME: unavailable from the message timestamp. Do not guess."
     timezone_name = now.tzname() or "local timezone"
     return (
-        "CURRENT LOCAL DATE AND TIME (from this message's creation timestamp):\\n"
-        f"{now.strftime('%A, %d %B %Y')}\\n"
-        f"{now.strftime('%H:%M:%S')} ({timezone_name}, UTC{now.strftime('%z')})\\n"
+        "CURRENT LOCAL DATE AND TIME (from this message's creation timestamp):\n"
+        f"{now.strftime('%A, %d %B %Y')}\n"
+        f"{now.strftime('%H:%M:%S')} ({timezone_name}, UTC{now.strftime('%z')})\n"
         "Use this as the current local time and date when answering time questions or interpreting relative dates. "
         "Do not guess or rely on timestamps from older messages."
     )
@@ -876,7 +877,7 @@ def chat(request: ChatRequest):
         memory_context = core.memory_context(text)
         if memory_context:
             system_sections.append(memory_context)
-        messages = [{"role": "system", "content": "\\n\\n".join(system_sections)}]
+        messages = [{"role": "system", "content": "\n\n".join(system_sections)}]
         messages.extend(
             {"role": item["role"], "content": item["content"]}
             for item in history[-40:]
