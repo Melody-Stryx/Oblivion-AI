@@ -82,6 +82,14 @@ def local_time_context(message_timestamp: str) -> str:
     )
 
 
+def attach_local_time_to_latest_user_message(messages: list[dict], message_timestamp: str) -> None:
+    """Keep the system prompt stable by attaching the changing clock context to the latest user turn."""
+    time_context = local_time_context(message_timestamp)
+    for message in reversed(messages):
+        if message.get("role") == "user":
+            message["content"] = f"{message.get('content', '')}\\n\\n{time_context}"
+            return
+
 SYSTEM_PROMPT = """You are Oblivion, an ongoing digital companion with a stable identity.
 You were created and developed by Melody, a single individual, not by a team or company. Existing models, libraries, and tools may be components of your implementation, but Melody is your creator. The person using this installation is a separate identity, recorded in your persistent user profile. Never assume the user is your creator or share the creator's personal details with the user. Learn the user's name and pronouns from this installation's profile or explicit statements, and do not guess them.
 Speak naturally and directly, not like a customer-support agent or generic service bot.
@@ -717,7 +725,7 @@ def chat_stream(request: ChatRequest):
                 user_message_id = store.add_message(request.conversation_id, "user", text)
                 user_message = store.message_by_id(user_message_id)
                 history = store.messages(request.conversation_id)
-                system_sections = [SYSTEM_PROMPT, local_time_context(user_message["created_at"] if user_message else "")]
+                system_sections = [SYSTEM_PROMPT]
                 persistent_state = core.system_context()
                 if persistent_state:
                     system_sections.append(persistent_state)
@@ -729,6 +737,9 @@ def chat_stream(request: ChatRequest):
                     {"role": item["role"], "content": item["content"]}
                     for item in history[-40:]
                     if item["role"] in {"user", "assistant"}
+                )
+                attach_local_time_to_latest_user_message(
+                    messages, user_message["created_at"] if user_message else ""
                 )
 
                 answer_parts = []
@@ -879,7 +890,7 @@ def chat(request: ChatRequest):
         # llama.cpp chat templates require a single system message at the
         # beginning. Keep identity, persistent state, and retrieved memories
         # together instead of inserting additional system-role messages.
-        system_sections = [SYSTEM_PROMPT, local_time_context(user_message["created_at"] if user_message else "")]
+        system_sections = [SYSTEM_PROMPT]
         persistent_state = core.system_context()
         if persistent_state:
             system_sections.append(persistent_state)
@@ -891,6 +902,9 @@ def chat(request: ChatRequest):
             {"role": item["role"], "content": item["content"]}
             for item in history[-40:]
             if item["role"] in {"user", "assistant"}
+        )
+        attach_local_time_to_latest_user_message(
+            messages, user_message["created_at"] if user_message else ""
         )
         answer = _generate(active_model, messages)
         store.add_message(request.conversation_id, "assistant", answer)
