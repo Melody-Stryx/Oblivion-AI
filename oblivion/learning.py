@@ -262,20 +262,20 @@ class MemoryLearner:
                 if int(item["id"]) < int(chunk[0]["id"])
                 and item["role"] in {"user", "assistant"}
             ][-2:]
-            context_text = "\\n\\n".join(
+            context_text = "\n\n".join(
                 f"[context message_id={int(item['id'])}] "
                 f"{'USER' if item['role'] == 'user' else 'OBLIVION'}: "
                 f"{str(item['content'])}"
                 for item in previous_context
             )
-            chunk_text = "\\n\\n".join(
+            chunk_text = "\n\n".join(
                 f"[message_id={int(item['id'])}] "
                 f"{'USER' if item['role'] == 'user' else 'OBLIVION'}: "
                 f"{str(item['content'])}"
                 for item in chunk
             )
             transcript = (
-                ("CONTEXT ONLY (not eligible as evidence):\\n" + context_text + "\\n\\n")
+                ("CONTEXT ONLY (not eligible as evidence):\n" + context_text + "\n\n")
                 if context_text else ""
             ) + chunk_text
             prompt = (
