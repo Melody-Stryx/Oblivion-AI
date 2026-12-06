@@ -268,7 +268,7 @@ class ChatRequest(BaseModel):
 
 def _handle_profile_command(text: str, conversation_id: str) -> dict | None:
     """Handle explicit profile commands without invoking the language model."""
-    match = re.fullmatch(r"/name(?:\\s+(.*))?", text.strip(), flags=re.IGNORECASE | re.DOTALL)
+    match = re.fullmatch(r"/name(?:\s+(.*))?", text.strip(), flags=re.IGNORECASE | re.DOTALL)
     if not match:
         return None
 
