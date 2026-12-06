@@ -111,6 +111,7 @@
     let voiceStreamActive = false;
     let voiceStreamError = false;
     let activeChatStreamId = 0;
+    let speechStopPromise = Promise.resolve();
     const learningPanel = document.getElementById("learning-panel");
     const learningSummary = document.getElementById("learning-summary");
     const learningContent = document.getElementById("learning-content");
@@ -144,9 +145,9 @@
       voiceStop.disabled = true;
       voiceStatus.textContent = voiceEnabled ? "Stopped" : "Voice disabled";
       if (wasActive) {
-        return fetch("/api/speech/stop", { method: "POST" }).catch(() => {});
+        speechStopPromise = fetch("/api/speech/stop", { method: "POST" }).catch(() => {});
       }
-      return Promise.resolve();
+      return speechStopPromise;
     }
 
     function playPcmChunk(encoded, sampleRate = 24000) {
