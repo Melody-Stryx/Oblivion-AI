@@ -763,7 +763,17 @@ class OblivionCore:
             if item["category"] in profile_categories
             and item["evidence_type"] == "explicit"
             and float(item["confidence"]) >= 0.70
-        ][:18]
+        ]
+        profile.sort(
+            key=lambda item: (
+                item.get("conversation_count", 1),
+                item.get("occurrence_count", 1),
+                item["confidence"],
+                item["updated_at"],
+            ),
+            reverse=True,
+        )
+        profile = profile[:14]
 
         ranked = []
         for item in memories:
