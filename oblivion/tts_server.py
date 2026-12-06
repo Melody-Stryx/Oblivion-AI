@@ -11,17 +11,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 import uvicorn
 
-MODEL_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
-VOICE_DESCRIPTION = (
-    "An adult female voice with a natural mid-range pitch and a warm, slightly "
-    "resonant tone. Clear articulation without sounding over-enunciated. Calm "
-    "and composed, but not flat: let pitch, rhythm, and emphasis shift subtly "
-    "with the meaning. Conversational pacing, natural pauses, and understated "
-    "expression. Avoid an announcer delivery, exaggerated emotion, and "
-    "artificial cheerfulness. Neutral General American English."
-)
+MODEL_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
 DATA_ROOT = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Oblivion"
 MODEL_CACHE = DATA_ROOT / "qwen-native-cache"
+VOICE_REFERENCE = DATA_ROOT / "voice-benchmark" / "qwen3_tts_sample.wav"
 logger = logging.getLogger("oblivion.tts_server")
 
 app = FastAPI(title="Oblivion Native Speech")
@@ -42,13 +35,22 @@ def load_speech_engine():
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     from RealtimeTTS.engines.qwen_engine import QwenEngine, QwenVoice
 
+    if not VOICE_REFERENCE.is_file():
+        raise FileNotFoundError(
+            f"Oblivion voice reference is missing: {VOICE_REFERENCE}"
+        )
+
     engine = QwenEngine(
         model_id=MODEL_ID,
         quant=os.environ.get("OBLIVION_TTS_QUANT", "Q8_0"),
         model_cache_dir=str(MODEL_CACHE),
-        voice=QwenVoice(name="oblivion", language="English", instruct=VOICE_DESCRIPTION),
-        # Reuse the same sampling seed for every streamed text segment. This
-        # reduces speaker/timbre drift when one reply spans several syntheses.
+        voice=QwenVoice(
+            name="oblivion",
+            language="English",
+            ref_audio=str(VOICE_REFERENCE),
+        ),
+        # The Base model derives and caches one speaker embedding from the
+        # benchmark recording. Every streamed segment reuses that identity.
         seed=42,
         temperature=0.75,
         top_p=0.9,
@@ -57,9 +59,10 @@ def load_speech_engine():
         startup_buffer_ms=160,
     )
     logger.info(
-        "Native Qwen speech ready model=%s quant=%s native=%s",
+        "Native Qwen speech ready model=%s quant=%s reference=%s native=%s",
         MODEL_ID,
         os.environ.get("OBLIVION_TTS_QUANT", "Q8_0"),
+        VOICE_REFERENCE,
         engine.native_version,
     )
 
