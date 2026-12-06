@@ -265,6 +265,37 @@ class ChatRequest(BaseModel):
     voice: bool = False
 
 
+def _format_conversation_history(history: list[dict]) -> list[dict[str, str]]:
+    """Present each stored message to the model with its original local timestamp."""
+    try:
+        profile = core.get_state("user_profile")
+        user_name = str(profile.get("name") or "User").strip().replace("\n", " ")
+    except (KeyError, ValueError, TypeError):
+        user_name = "User"
+    if not user_name:
+        user_name = "User"
+
+    formatted = []
+    for item in history:
+        role = item.get("role")
+        if role not in {"user", "assistant"}:
+            continue
+        created_at = item.get("created_at")
+        try:
+            moment = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            clock = moment.astimezone().strftime("%H:%M:%S")
+        except (TypeError, ValueError):
+            clock = "??:??:??"
+        speaker = user_name if role == "user" else "Oblivion"
+        formatted.append({
+            "role": role,
+            "content": f"[{clock}] {speaker}:\n{item['content']}",
+        })
+    return formatted
+
+
 class SpeechRequest(BaseModel):
     text: str = Field(min_length=1, max_length=12000)
 
@@ -685,11 +716,7 @@ def chat_stream(request: ChatRequest):
                 if memory_context:
                     system_sections.append(memory_context)
                 messages = [{"role": "system", "content": "\n\n".join(system_sections)}]
-                messages.extend(
-                    {"role": item["role"], "content": item["content"]}
-                    for item in history[-40:]
-                    if item["role"] in {"user", "assistant"}
-                )
+                messages.extend(_format_conversation_history(history[-40:]))
 
                 answer_parts = []
                 speech_buffer = ""
@@ -846,11 +873,7 @@ def chat(request: ChatRequest):
         if memory_context:
             system_sections.append(memory_context)
         messages = [{"role": "system", "content": "\\n\\n".join(system_sections)}]
-        messages.extend(
-            {"role": item["role"], "content": item["content"]}
-            for item in history[-40:]
-            if item["role"] in {"user", "assistant"}
-        )
+        messages.extend(_format_conversation_history(history[-40:]))
         answer = _generate(active_model, messages)
         store.add_message(request.conversation_id, "assistant", answer)
         title = store.conversation_title(request.conversation_id)
