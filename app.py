@@ -148,6 +148,14 @@ class LearningModelAdapter:
     """Expose the active local model to the background learning subsystem."""
 
     def complete(self, messages, *, max_tokens=512, temperature=0.0, background=False):
+        if background:
+            # Conversation learning yields whenever a foreground chat arrives.
+            # Recheck before every chunk, not merely once per conversation.
+            with activity_condition:
+                while active_requests > 0 or time.monotonic() - last_activity < 20:
+                    idle_for = time.monotonic() - last_activity
+                    wait_for = max(1.0, min(5.0, 20.0 - idle_for))
+                    activity_condition.wait(timeout=wait_for)
         active_model = load_model()
         return _generate(
             active_model, messages,
