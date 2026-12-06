@@ -223,9 +223,9 @@ class MemoryLearner:
 
         learned = 0
         conversation_title = store.conversation_title(conversation_id) or ""
-        prior = core.active_memories(limit=60)
+        prior = core.active_memories(limit=30)
         prior_context = [
-            {"id": item["id"], "category": item["category"], "content": item["content"]}
+            {"id": item["id"], "category": item["category"], "content": item["content"][:300]}
             for item in prior
         ]
         allowed_prior_ids = {item["id"] for item in prior}
@@ -273,8 +273,9 @@ class MemoryLearner:
                 "and corrections can reveal durable information. Do not store hypothetical, "
                 "fictional, quoted, or roleplayed statements as literal facts about the user. "
                 "When such material reveals a real preference or recurring interest, record "
-                "only that supported insight. Never treat OBLIVION messages as evidence. "
-                "Every memory must be supported by an exact quote from one USER message "
+                "only that supported insight. Do not treat OBLIVION statements as facts unless the user explicitly confirms "
+                "or corrects them; then the user's confirming or correcting message is "
+                "the evidence. Every memory must be supported by an exact quote from one USER message "
                 "in this excerpt. Return that message's numeric message_id and an exact, "
                 "contiguous evidence quote from it. Conversation context may explain the "
                 "quote, but must not replace its evidence. Preserve nuance and avoid "
