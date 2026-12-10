@@ -13,6 +13,12 @@
 
 ## Model adaptation (QLoRA)
 
+**Core principle:** Behavioural prompts guide how Oblivion thinks and behaves, never
+what she must think. Her learned beliefs and opinions must not be overwritten merely
+because a behavioural prompt suggests a different conclusion. Training must reward
+evidence-based reasoning, intellectual honesty, and justified revision, not conformity
+to a predetermined viewpoint.
+
 - [x] Select QLoRA as the initial parameter-efficient training method
 - [x] Add an isolated Qwen3-14B QLoRA training scaffold using Unsloth
 - [x] Define a local-only conversational dataset format and curation rules
