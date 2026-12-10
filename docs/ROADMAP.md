@@ -22,6 +22,7 @@ to a predetermined viewpoint.
 - [x] Select QLoRA as the initial parameter-efficient training method
 - [x] Add an isolated Qwen3-14B QLoRA training scaffold using Unsloth
 - [x] Define a local-only conversational dataset format and curation rules
+- [x] Define a fixed belief-integrity evaluation suite before curating training examples ([evaluation spec](../training/evaluation/belief-integrity.md))
 - [ ] Prepare and review a diverse, high-quality training dataset
 - [ ] Verify the isolated training environment on the RTX 4090 Laptop GPU
 - [ ] Train the first adapter and record baseline/evaluation metrics
