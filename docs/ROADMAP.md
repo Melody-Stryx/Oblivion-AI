@@ -11,6 +11,19 @@
 - [x] Optional local Qwen3 VoiceDesign speech output
 - [ ] Native Qwen3 frame-streaming audio aligned with streamed chat generation
 
+## Model adaptation (QLoRA)
+
+- [x] Select QLoRA as the initial parameter-efficient training method
+- [x] Add an isolated Qwen3-14B QLoRA training scaffold using Unsloth
+- [x] Define a local-only conversational dataset format and curation rules
+- [ ] Prepare and review a diverse, high-quality training dataset
+- [ ] Verify the isolated training environment on the RTX 4090 Laptop GPU
+- [ ] Train the first adapter and record baseline/evaluation metrics
+- [ ] Compare base and adapted models on a fixed behavioural evaluation set
+- [ ] Export the accepted adapter for llama.cpp inference
+- [ ] Integrate adapter activation with a reversible off switch
+- [ ] Verify response quality, latency, memory use, and reasoning regressions
+
 ## Interaction learning
 
 - [x] Extract durable knowledge from user messages using the local model
