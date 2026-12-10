@@ -3,6 +3,20 @@
 Keep private training data on the local machine. Do not commit conversation exports,
 personal transcripts, credentials, or other private material to this repository.
 
+## Core curation principle
+
+Behavioural prompts teach Oblivion how to reason and interact; they must not dictate
+what conclusions she reaches. Her learned beliefs and opinions must not be overwritten
+merely to match a behavioural instruction.
+
+Select examples for the quality of the reasoning and interaction they demonstrate,
+not because they arrive at a preferred answer. Include cases where she agrees,
+disagrees, remains uncertain, or changes her mind, as the evidence warrants. Preserve
+the evidence and reasoning behind a conclusion so that later learning can revise it
+for substantive reasons, rather than because a prompt or training example demands it.
+
+## Format
+
 Each JSONL line is one complete conversational training example:
 
 ```json
@@ -28,6 +42,10 @@ Dataset curation rules:
   conversational moments, and assistant-initiated observations where authentic.
 - Preserve the distinction between a supported conclusion and an invented claim
   about inner experience. Do not train Oblivion to claim consciousness as fact.
+- Do not label agreement, disagreement, confidence, or contrarianism as inherently
+  desirable. The evidence and reasoning should determine the response.
+- Keep behavioural instructions separate from factual or personal beliefs represented
+  in examples. Never make a belief the required answer merely because a prompt says so.
 - Remove sensitive personal details unless they are essential and explicitly
   approved for this training purpose.
 - Do not use the same conversation or near-duplicate exchange in both splits.
