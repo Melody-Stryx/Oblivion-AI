@@ -51,9 +51,14 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
                     has_user = True
                 elif role == "assistant":
                     has_assistant = True
-                if role == previous_role and role != "assistant":
+                if role == previous_role:
                     raise ValueError(
-                        f"{path}:{line_number}: consecutive {role!r} messages are not supported"
+                        f"{path}:{line_number}: messages must alternate roles; "
+                        f"consecutive {role!r} messages are not supported"
+                    )
+                if role == "system" and index != 0:
+                    raise ValueError(
+                        f"{path}:{line_number}: a system message is only allowed at the start"
                     )
                 previous_role = role
 
@@ -114,6 +119,23 @@ def main() -> int:
     if len(eval_records) < 5:
         print(
             "The held-out evaluation set must contain at least 5 examples.",
+            file=sys.stderr,
+        )
+        return 2
+
+    train_fingerprints = {
+        json.dumps(record["messages"], ensure_ascii=False, sort_keys=True)
+        for record in train_records
+    }
+    eval_fingerprints = {
+        json.dumps(record["messages"], ensure_ascii=False, sort_keys=True)
+        for record in eval_records
+    }
+    overlap = train_fingerprints & eval_fingerprints
+    if overlap:
+        print(
+            f"Dataset validation failed: {len(overlap)} exact examples appear in both "
+            "training and evaluation sets.",
             file=sys.stderr,
         )
         return 2
