@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.training-venv/
+training/output/
+training/data/train.jsonl
+training/data/eval.jsonl
+training/data/*.private.jsonl
