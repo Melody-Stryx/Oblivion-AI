@@ -119,9 +119,9 @@ def main() -> int:
         return 2
 
     import torch
+    from unsloth import FastLanguageModel
     from datasets import Dataset
     from trl import SFTConfig, SFTTrainer
-    from unsloth import FastLanguageModel
 
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA is unavailable. QLoRA training requires an NVIDIA GPU.")
