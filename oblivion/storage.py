@@ -131,6 +131,32 @@ class ConversationStore:
                 """
             ).fetchall()
 
+    def list_conversation_summaries(self) -> list[dict[str, object]]:
+        """Return conversation summaries newest-first, including message counts."""
+
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT c.id,c.title,c.created_at,
+                       COALESCE(MAX(m.created_at), c.created_at) AS last_message_at,
+                       COUNT(m.id) AS message_count
+                FROM conversations AS c
+                LEFT JOIN messages AS m ON m.conversation_id=c.id
+                GROUP BY c.id,c.title,c.created_at
+                ORDER BY last_message_at DESC, c.created_at DESC
+                """
+            ).fetchall()
+        return [
+            {
+                "conversation_id": row[0],
+                "title": row[1],
+                "created_at": row[2],
+                "last_message_at": row[3],
+                "message_count": int(row[4]),
+            }
+            for row in rows
+        ]
+
     def conversation_title(self, conversation_id: str) -> str | None:
         with self._connect() as db:
             row = db.execute(

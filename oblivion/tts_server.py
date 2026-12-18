@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import queue
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -15,6 +17,7 @@ MODEL_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
 DATA_ROOT = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Oblivion"
 MODEL_CACHE = DATA_ROOT / "qwen-native-cache"
 VOICE_REFERENCE = DATA_ROOT / "voice-benchmark" / "qwen3_tts_sample.wav"
+ROOT = Path(__file__).resolve().parents[1]
 logger = logging.getLogger("oblivion.tts_server")
 
 app = FastAPI(title="Oblivion Native Speech")
@@ -27,18 +30,46 @@ class SpeechRequest(BaseModel):
     text: str = Field(min_length=1, max_length=12000)
 
 
+def ensure_voice_reference() -> None:
+    """Generate the missing reference in a subprocess and unload VoiceDesign."""
+
+    if VOICE_REFERENCE.is_file() and VOICE_REFERENCE.stat().st_size > 1000:
+        return
+    environment = os.environ.copy()
+    environment.setdefault("HF_HOME", str(MODEL_CACHE))
+    environment.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    logger.info("Generating Oblivion voice reference with Qwen3 VoiceDesign: %s", VOICE_REFERENCE)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools" / "create_voice_reference.py"),
+            "--output", str(VOICE_REFERENCE),
+        ],
+        cwd=str(ROOT),
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=1800,
+        check=False,
+    )
+    if result.stdout.strip():
+        logger.info("Voice reference setup: %s", result.stdout.strip())
+    if result.returncode != 0 or not VOICE_REFERENCE.is_file():
+        detail = (result.stderr or result.stdout or "unknown error").strip()[-2000:]
+        raise RuntimeError(
+            "Could not generate the Oblivion voice reference with Qwen3 "
+            f"VoiceDesign. Run launch.bat to repair the speech environment. {detail}"
+        )
+
+
 @app.on_event("startup")
 def load_speech_engine():
     global engine
     MODEL_CACHE.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("HF_HOME", str(MODEL_CACHE))
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    ensure_voice_reference()
     from RealtimeTTS.engines.qwen_engine import QwenEngine, QwenVoice
-
-    if not VOICE_REFERENCE.is_file():
-        raise FileNotFoundError(
-            f"Oblivion voice reference is missing: {VOICE_REFERENCE}"
-        )
 
     engine = QwenEngine(
         model_id=MODEL_ID,
@@ -50,7 +81,7 @@ def load_speech_engine():
             ref_audio=str(VOICE_REFERENCE),
         ),
         # The Base model derives and caches one speaker embedding from the
-        # benchmark recording. Every streamed segment reuses that identity.
+        # VoiceDesign reference recording. Every streamed segment reuses it.
         seed=42,
         temperature=0.75,
         top_p=0.9,

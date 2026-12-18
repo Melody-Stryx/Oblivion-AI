@@ -6,6 +6,8 @@ import json
 import re
 from typing import Any
 
+from oblivion.sensitive import contains_sensitive_data, is_non_durable_memory
+
 
 _CATEGORIES = {
     "fact", "preference", "relationship", "project", "decision",
@@ -171,6 +173,7 @@ class MemoryLearner:
             or not quote
             or _normalise(quote) not in _normalise(user_text)
             or not _has_explicit_feedback_signal(outcome, quote)
+            or contains_sensitive_data(lesson, quote)
         ):
             return False
         try:
@@ -363,6 +366,8 @@ class MemoryLearner:
                     or not evidence
                     or _normalise(evidence) not in _normalise(str(evidence_source["content"]))
                     or evidence_type not in {"explicit", "inferred"}
+                    or contains_sensitive_data(content, evidence)
+                    or is_non_durable_memory(content, evidence)
                 ):
                     continue
                 try:

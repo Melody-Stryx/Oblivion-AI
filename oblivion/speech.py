@@ -29,7 +29,11 @@ class SpeechEngine:
         self.data_root = Path(
             os.environ.get("LOCALAPPDATA", Path.home())
         ) / "Oblivion"
-        self.cache_root = self.data_root / "huggingface"
+        # Share the native speech model cache when the launcher/TTS server
+        # provides one; otherwise keep VoiceDesign downloads with speech data.
+        self.cache_root = Path(
+            os.environ.get("HF_HOME", self.data_root / "qwen-native-cache")
+        )
         self._model = None
         self._device = None
         self._lock = threading.Lock()
@@ -86,7 +90,7 @@ class SpeechEngine:
             from qwen_tts import Qwen3TTSModel
         except ImportError as exc:
             raise RuntimeError(
-                "Qwen3-TTS dependencies are missing. Restart launch.bat to install them."
+                "Qwen3-TTS dependencies are missing. Run launch.bat so it can install the speech environment."
             ) from exc
 
         if torch.cuda.is_available():

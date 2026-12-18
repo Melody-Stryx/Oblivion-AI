@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from oblivion.config import data_directory
+from oblivion.sensitive import contains_sensitive_data
 
 
 _DEFAULT_STATE: dict[str, dict[str, Any]] = {
@@ -60,13 +62,14 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
             "Lexical retrieval of relevant learned memories",
             "Persistent user profile included in every chat context",
             "Incremental learning from complete conversation history with source-linked evidence",
+            "Optional local voice output from a VoiceDesign-generated reference with native Qwen3 speech streaming",
         ],
         "not_yet_implemented": [
             "Semantic retrieval across previous conversations",
             "Independent background research",
             "Source-code study",
             "Screen and application awareness",
-            "Voice interaction",
+            "Verified fresh-install voice setup on Windows/RTX hardware",
             "Autonomous task execution",
             "Autonomous self-modification",
         ],
@@ -78,6 +81,67 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
         ],
     },
 }
+
+
+
+_REDACTED = "[redacted sensitive data]"
+_MEMORY_STOP_WORDS = {
+    "the", "a", "an", "is", "are", "was", "were", "be", "been", "being",
+    "user", "users", "they", "them", "their", "this", "that", "it", "its",
+    "of", "to", "in", "on", "at", "for", "with", "and", "or", "as",
+}
+_MEMORY_SYNONYMS = {
+    "favourite": "favorite", "colour": "color", "colours": "color",
+    "enjoys": "like", "enjoy": "like", "likes": "like", "loves": "like",
+    "love": "like", "prefers": "prefer", "preferred": "prefer",
+    "morning": "morning", "evening": "evening",
+}
+_NEGATIONS = {"not", "never", "no", "none", "cannot", "can't", "dont", "don't", "doesnt", "doesn't", "isnt", "isn't", "arent", "aren't"}
+
+
+def _memory_tokens(content: str) -> set[str]:
+    tokens = set()
+    for token in re.findall(r"[a-z0-9']+", content.casefold()):
+        token = _MEMORY_SYNONYMS.get(token, token)
+        if token in _MEMORY_STOP_WORDS:
+            continue
+        if len(token) > 4 and token.endswith("ies"):
+            token = token[:-3] + "y"
+        elif len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+            token = token[:-1]
+        tokens.add(token)
+    return tokens
+
+
+def _is_paraphrase_duplicate(existing: str, candidate: str) -> bool:
+    """Similarity-based duplicate check with negation/number guards."""
+
+    existing_tokens = _memory_tokens(existing)
+    candidate_tokens = _memory_tokens(candidate)
+    if not existing_tokens or not candidate_tokens:
+        return False
+    if bool(existing_tokens & _NEGATIONS) != bool(candidate_tokens & _NEGATIONS):
+        return False
+    existing_numbers = {t for t in existing_tokens if any(c.isdigit() for c in t)}
+    candidate_numbers = {t for t in candidate_tokens if any(c.isdigit() for c in t)}
+    if existing_numbers != candidate_numbers:
+        return False
+    overlap = existing_tokens & candidate_tokens
+    if not overlap:
+        return False
+    containment = len(overlap) / min(len(existing_tokens), len(candidate_tokens))
+    jaccard = len(overlap) / len(existing_tokens | candidate_tokens)
+    return containment >= 0.75 and jaccard >= 0.55
+
+
+def _redact_value(value: object) -> object:
+    if isinstance(value, str):
+        return _REDACTED if contains_sensitive_data(value) else value
+    if isinstance(value, list):
+        return [_redact_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _redact_value(item) for key, item in value.items()}
+    return value
 
 
 class OblivionCore:
@@ -274,6 +338,84 @@ class OblivionCore:
                     "UPDATE core_state SET value=?,updated_at=? WHERE key='self_model'",
                     (json.dumps(current, ensure_ascii=False), now),
                 )
+        self._purge_sensitive_records()
+
+    def _purge_sensitive_records(self) -> None:
+        """Redact credentials/identifiers stored before deterministic filtering.
+
+        Conversation history itself is deliberately left untouched; only
+        derived memory/experience/reflection records are scrubbed.
+        """
+
+        with self._connect() as db:
+            for memory_id, content, evidence in db.execute(
+                "SELECT id,content,evidence FROM core_memories"
+            ).fetchall():
+                if contains_sensitive_data(content, evidence):
+                    db.execute(
+                        "UPDATE core_memories SET content=?,evidence=?,"
+                        "status='superseded',updated_at=? WHERE id=?",
+                        (_REDACTED, _REDACTED, self._now(), memory_id),
+                    )
+            for row_id, evidence in db.execute(
+                "SELECT id,evidence FROM core_memory_observations"
+            ).fetchall():
+                if contains_sensitive_data(evidence):
+                    db.execute(
+                        "UPDATE core_memory_observations SET evidence=? WHERE id=?",
+                        (_REDACTED, row_id),
+                    )
+            for row_id, summary, details in db.execute(
+                "SELECT id,summary,details FROM core_experiences"
+            ).fetchall():
+                if contains_sensitive_data(summary, details):
+                    db.execute(
+                        "UPDATE core_experiences SET summary=?,details=? WHERE id=?",
+                        (_REDACTED, _REDACTED, row_id),
+                    )
+            for row_id, lesson, quote in db.execute(
+                "SELECT id,lesson,feedback_quote FROM core_reflections"
+            ).fetchall():
+                if contains_sensitive_data(lesson, quote):
+                    db.execute(
+                        "UPDATE core_reflections SET lesson=?,feedback_quote=? WHERE id=?",
+                        (_REDACTED, _REDACTED, row_id),
+                    )
+            for row_id, snapshot_json in db.execute(
+                "SELECT id,snapshot_json FROM core_forgotten_memories"
+            ).fetchall():
+                if contains_sensitive_data(snapshot_json):
+                    try:
+                        snapshot = json.loads(snapshot_json)
+                    except (TypeError, json.JSONDecodeError):
+                        snapshot = {}
+                    db.execute(
+                        "UPDATE core_forgotten_memories SET snapshot_json=? WHERE id=?",
+                        (json.dumps(_redact_value(snapshot), ensure_ascii=False), row_id),
+                    )
+            for row_id, title, description in db.execute(
+                "SELECT id,title,description FROM core_goals"
+            ).fetchall():
+                if contains_sensitive_data(title, description):
+                    db.execute(
+                        "UPDATE core_goals SET title=?,description=? WHERE id=?",
+                        (_REDACTED, _REDACTED, row_id),
+                    )
+            for key, value in db.execute(
+                "SELECT key,value FROM core_state"
+            ).fetchall():
+                if contains_sensitive_data(value):
+                    try:
+                        parsed = json.loads(value)
+                    except (TypeError, json.JSONDecodeError):
+                        parsed = {}
+                    db.execute(
+                        "UPDATE core_state SET value=?,updated_at=? WHERE key=?",
+                        (
+                            json.dumps(_redact_value(parsed), ensure_ascii=False),
+                            self._now(), key,
+                        ),
+                    )
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=15)
@@ -375,6 +517,9 @@ class OblivionCore:
         clean_summary = " ".join(summary.split())
         if not clean_summary:
             raise ValueError("Experience summary cannot be empty.")
+        if contains_sensitive_data(clean_summary, details):
+            clean_summary = _REDACTED
+            details = _REDACTED
         confidence = float(confidence)
         confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
         experience_id = str(uuid.uuid4())
@@ -409,6 +554,8 @@ class OblivionCore:
         evidence = " ".join(evidence.split())[:600]
         if category not in allowed_categories or not content or not evidence:
             return None
+        if contains_sensitive_data(content, evidence):
+            return None
         if evidence_type not in {"explicit", "inferred"}:
             return None
         confidence = float(confidence)
@@ -419,14 +566,22 @@ class OblivionCore:
         memory_id = str(uuid.uuid4())
         now = self._now()
         with self._connect() as db:
-            duplicate = db.execute(
+            candidates = db.execute(
                 """
-                SELECT id,confidence,evidence_type,status FROM core_memories
-                WHERE status IN ('active','needs_review') AND category=? AND lower(content)=lower(?)
-                LIMIT 1
+                SELECT id,confidence,evidence_type,status,content FROM core_memories
+                WHERE status IN ('active','needs_review') AND category=?
+                ORDER BY updated_at DESC
                 """,
-                (category, content),
-            ).fetchone()
+                (category,),
+            ).fetchall()
+            duplicate = None
+            for candidate in candidates:
+                if supersedes and str(candidate[0]) in supersedes:
+                    continue
+                if str(candidate[4]).casefold() == content.casefold() or \
+                        _is_paraphrase_duplicate(str(candidate[4]), content):
+                    duplicate = candidate
+                    break
             if duplicate:
                 existing_id = str(duplicate[0])
                 inserted = db.execute(
@@ -517,7 +672,7 @@ class OblivionCore:
     def correct_memory(self, memory_id: str, corrected_content: str) -> bool:
         """Apply a user-authored correction while retaining the original source trail."""
         content = " ".join(corrected_content.split())[:600]
-        if not content:
+        if not content or contains_sensitive_data(content):
             return False
         with self._connect() as db:
             cursor = db.execute(
@@ -566,6 +721,19 @@ class OblivionCore:
     def approve_memory(self, memory_id: str) -> bool:
         """Promote a reviewed candidate into active memory."""
         with self._connect() as db:
+            row = db.execute(
+                "SELECT content,evidence FROM core_memories WHERE id=? AND status='needs_review'",
+                (memory_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            if contains_sensitive_data(row[0], row[1]):
+                db.execute(
+                    "UPDATE core_memories SET content=?,evidence=?,status='superseded',"
+                    "updated_at=? WHERE id=?",
+                    (_REDACTED, _REDACTED, self._now(), memory_id),
+                )
+                return False
             cursor = db.execute(
                 """
                 UPDATE core_memories
@@ -669,12 +837,19 @@ class OblivionCore:
         with self._connect() as db:
             row = db.execute(
                 """
-                SELECT memory_id,restored_at FROM core_forgotten_memories
+                SELECT memory_id,restored_at,snapshot_json FROM core_forgotten_memories
                 WHERE id=?
                 """,
                 (int(log_id),),
             ).fetchone()
             if row is None or row[1] is not None:
+                return False
+            memory_row = db.execute(
+                "SELECT content,evidence FROM core_memories WHERE id=?", (row[0],)
+            ).fetchone()
+            if contains_sensitive_data(row[2], *(memory_row or ())):
+                return False
+            if memory_row and _REDACTED in memory_row:
                 return False
             cursor = db.execute(
                 """
@@ -768,7 +943,10 @@ class OblivionCore:
         import re
 
         terms = {token.lower() for token in re.findall(r"[\w']{3,}", query)}
-        memories = self.active_memories(limit=500)
+        memories = [
+            item for item in self.active_memories(limit=500)
+            if not contains_sensitive_data(item["content"], item["evidence"])
+        ]
         profile_categories = {
             "fact", "preference", "relationship", "project",
             "decision", "goal", "boundary",
@@ -861,6 +1039,8 @@ class OblivionCore:
         lesson = " ".join(lesson.split())[:600]
         feedback_quote = " ".join(feedback_quote.split())[:600]
         if not lesson or not feedback_quote:
+            return None
+        if contains_sensitive_data(lesson, feedback_quote):
             return None
         confidence = float(confidence)
         confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
