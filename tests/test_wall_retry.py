@@ -30,13 +30,14 @@ class FakeModel:
         self.consumed: list[int] = []
 
     def stream(self, messages, *, max_tokens, temperature, cancel=None,
-               show_thinking=False):
+               show_thinking=False, thinking_enabled=True):
         index = len(self.calls)
         self.calls.append({
             "messages": [dict(item) for item in messages],
             "max_tokens": max_tokens,
             "temperature": temperature,
             "show_thinking": show_thinking,
+            "thinking_enabled": thinking_enabled,
         })
         self.consumed.append(0)
         for chunk in self.scripts[index]:
@@ -106,3 +107,27 @@ def test_cancelled_turn_is_not_retried():
     assert visible == 0
     assert text == ""
     assert len(model.calls) == 1
+
+
+def _narration_chunks(lines: int = 20) -> list[str]:
+    chunks = [
+        'The user is greeting me with "Morning". I should respond '
+        "directly and naturally.\n",
+    ]
+    for index in range(lines):
+        chunks.append(
+            f"I need to stay in character and acknowledge the time "
+            f"change naturally, point {index}.\n"
+        )
+    chunks.append("Morning, Melody.\n")
+    return chunks
+
+
+def test_narration_only_monologue_aborts_early_and_retries():
+    narration = _narration_chunks()
+    model = FakeModel([narration, ["Morning, Melody."]])
+    visible, text = _run(model)
+    assert text == "Morning, Melody."
+    assert visible == len("Morning, Melody.")
+    assert len(model.calls) == 2
+    assert model.consumed[0] < len(narration)

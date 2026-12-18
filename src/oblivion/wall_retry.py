@@ -41,6 +41,7 @@ def _attempt(
     temperature: float,
     cancel: Event | None,
     show_thinking: bool,
+    thinking_enabled: bool = True,
     emit: Callable[[str], None],
 ) -> tuple[int, bool, OutputSanitizer]:
     """Stream one attempt through the sanitizer.
@@ -49,12 +50,15 @@ def _attempt(
     text is handed to ``emit`` as it arrives; discarded wall text never
     reaches it, so nothing about the wall is displayed or persisted.
     """
-    sanitizer = OutputSanitizer(allow_internal_reasoning=show_thinking)
+    sanitizer = OutputSanitizer(
+        allow_internal_reasoning=show_thinking and thinking_enabled,
+    )
     visible_characters = 0
     aborted = False
     stream = iter(model.stream(
         messages, max_tokens=max_tokens, temperature=temperature,
         cancel=cancel, show_thinking=show_thinking,
+        thinking_enabled=thinking_enabled,
     ))
     try:
         for part in stream:
@@ -99,6 +103,7 @@ def stream_with_wall_retry(
     temperature: float,
     cancel: Event | None = None,
     show_thinking: bool = False,
+    thinking_enabled: bool = True,
     emit: Callable[[str], None],
 ) -> int:
     """Stream a chat reply, aborting and retrying once on a reasoning wall.
@@ -109,9 +114,10 @@ def stream_with_wall_retry(
     """
     visible, aborted, sanitizer = _attempt(
         model, messages, max_tokens=max_tokens, temperature=temperature,
-        cancel=cancel, show_thinking=show_thinking, emit=emit,
+        cancel=cancel, show_thinking=show_thinking,
+        thinking_enabled=thinking_enabled, emit=emit,
     )
-    if visible > 0 or show_thinking:
+    if visible > 0 or (show_thinking and thinking_enabled):
         return visible
     if cancel is not None and cancel.is_set():
         return visible
@@ -132,6 +138,7 @@ def stream_with_wall_retry(
         model, retry_messages,
         max_tokens=min(max_tokens, RETRY_MAX_TOKENS),
         temperature=RETRY_TEMPERATURE,
-        cancel=cancel, show_thinking=show_thinking, emit=emit,
+        cancel=cancel, show_thinking=show_thinking,
+        thinking_enabled=thinking_enabled, emit=emit,
     )
     return retry_visible

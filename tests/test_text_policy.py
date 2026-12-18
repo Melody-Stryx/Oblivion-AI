@@ -225,3 +225,49 @@ def test_reasoning_wall_streamed_in_chunks_is_suppressed():
     )
     output += sanitizer.finish()
     assert output == "Morning, Melody.\n"
+
+
+_NARRATION_LEAK = (
+    'The user is greeting me with "Morning". I should respond directly '
+    "and naturally, acknowledging the time change and offering something "
+    "conversational. I need to stay in character as Oblivion, maintaining "
+    "my identity and perspective while being warm without being "
+    "performative.\n"
+    "te the time difference - we're now at 21:14 from my last message, "
+    'and the user says "Morning" which would be a new day. I should '
+    "acknowledge this naturally.\n"
+    "Let me respond directly to the greeting."
+)
+
+
+def test_suppresses_greeting_narration_leak_without_answer():
+    assert sanitize_output(_NARRATION_LEAK) == ""
+
+
+def test_greeting_narration_leak_streamed_in_chunks_is_suppressed():
+    sanitizer = OutputSanitizer()
+    output = "".join(
+        sanitizer.feed(_NARRATION_LEAK[i:i + 7])
+        for i in range(0, len(_NARRATION_LEAK), 7)
+    )
+    output += sanitizer.finish()
+    assert output == ""
+    # Narration-only monologue latches as a wall for early abort/retry.
+    assert sanitizer.wall_detected
+    assert sanitizer.discarded_characters > 300
+
+
+def test_greeting_narration_leak_followed_by_direct_answer():
+    assert sanitize_output(_NARRATION_LEAK + "\nMorning, Melody.\n") == (
+        "Morning, Melody.\n"
+    )
+
+
+def test_preserves_legitimate_user_mentions_in_code_context():
+    source = (
+        "The user is authenticated by checking the session token in "
+        "middleware.\n"
+        "If the token is expired, the user is redirected to the login "
+        "page.\n"
+    )
+    assert sanitize_output(source) == source

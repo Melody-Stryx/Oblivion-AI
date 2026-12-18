@@ -518,26 +518,34 @@ class LocalModel:
         temperature: float = 0.7,
         cancel: Event | None = None,
         show_thinking: bool = False,
+        thinking_enabled: bool = True,
     ) -> Iterator[str]:
         with self._lock:
             if self._model is None:
                 raise ModelNotConfiguredError("No model is loaded. Select a GGUF model in Settings.")
             self._set_native_threads(self._configured_threads)
             bounded_max_tokens = max(64, min(8192, int(max_tokens)))
-            # Preserve Qwen3 reasoning for ordinary conversation. The
-            # /no_think switch is reserved for structured execution actions.
-            reasoning_budget = self._reasoning_budget(messages)
-            # show_thinking controls visibility only. It must not turn a
-            # routine exchange into a reasoning task.
+            latest_user = next((
+                self._message_text(item.get("content", ""))
+                for item in reversed(messages) if item.get("role") == "user"
+            ), "")
+            routine_turn = is_routine_turn(latest_user)
+            # Thinking toggle: off means no deliberation on any turn.
+            # On preserves the adaptive budget. show_thinking controls
+            # visibility only and cannot show what was never generated.
+            reasoning_budget = (
+                self._reasoning_budget(messages) if thinking_enabled else 0
+            )
+            effective_show_thinking = show_thinking and thinking_enabled
             fast_path = reasoning_budget == 0
-            if fast_path:
+            # Lean prompt/output caps are for routine turns. A substantive
+            # turn with thinking off keeps full context and token budget;
+            # only deliberation is off.
+            lean_path = fast_path and (thinking_enabled or routine_turn)
+            if lean_path:
                 # A greeting does not need a 1024-token allowance; the cap
                 # also shrinks the output reserve, leaving the prompt lean.
                 # Explicit long-form requests keep the configured budget.
-                latest_user = next((
-                    self._message_text(item.get("content", ""))
-                    for item in reversed(messages) if item.get("role") == "user"
-                ), "")
                 if not _LONG_OUTPUT_PATTERN.search(latest_user):
                     bounded_max_tokens = min(bounded_max_tokens, 256)
             # llama.cpp's max_tokens covers both reasoning and answer tokens.
@@ -551,7 +559,7 @@ class LocalModel:
                     available_context,
                 )
             response_limit = bounded_max_tokens + reasoning_reserve
-            prompt_context_limit = min(self._context_limit(), 3072) if fast_path else self._context_limit()
+            prompt_context_limit = min(self._context_limit(), 3072) if lean_path else self._context_limit()
             request_messages = self._fit_messages_to_context(
                 messages, response_limit,
                 context_limit_override=prompt_context_limit,
@@ -559,13 +567,18 @@ class LocalModel:
             # A zero reasoning budget must affect generation, not merely its
             # accounting. Qwen3 otherwise may emit a long <think> block anyway,
             # consuming the answer budget on routine social turns.
-            if fast_path and not show_thinking:
-                # Every model, not only Qwen3: a routine turn must not spend
-                # a minute generating an untagged planning wall ("Analyze
-                # the Input:", "Drafting the Response:", ...) that then has
-                # to be hidden. Hiding it does not reclaim the time.
+            if fast_path and not effective_show_thinking:
+                # Every model, not only Qwen3: a no-thinking turn must not
+                # spend a minute generating an untagged planning wall
+                # ("Analyze the Input:", "Drafting the Response:", ...)
+                # that then has to be hidden. Hiding it does not reclaim
+                # the time.
+                reason = (
+                    "This is a routine turn."
+                    if routine_turn else "Thinking is off."
+                )
                 direct_instruction = (
-                    "\n\nDIRECT ANSWER: This is a routine turn. Answer "
+                    f"\n\nDIRECT ANSWER: {reason} Answer "
                     "directly and naturally, in character. Do not analyse "
                     "the input, plan, draft, critique, or rehearse the "
                     "response. No internal monologue, no planning sections "
@@ -586,7 +599,7 @@ class LocalModel:
                     if message.get("role") == "user" and isinstance(message.get("content"), str):
                         message["content"] = message["content"].rstrip() + "\n/no_think"
                         break
-            if show_thinking and reasoning_budget:
+            if effective_show_thinking and reasoning_budget:
                 for item in request_messages:
                     if item.get("role") == "system":
                         item["content"] += (
@@ -654,7 +667,7 @@ class LocalModel:
                                 if isinstance(part, dict) and part.get("type") == "text"
                             )
                         reasoning = ""
-                        if show_thinking:
+                        if effective_show_thinking:
                             reasoning = next((
                                 value for value in (
                                     delta_payload.get("reasoning_content"),
@@ -710,7 +723,7 @@ class LocalModel:
 
             first_visible = False
             filtered = _filter_reasoning_chunks(
-                text_chunks(), include_reasoning=show_thinking,
+                text_chunks(), include_reasoning=effective_show_thinking,
             )
             try:
                 for visible in filtered:

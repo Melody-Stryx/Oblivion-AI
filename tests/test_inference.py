@@ -827,3 +827,59 @@ def test_long_output_request_keeps_configured_budget_on_fast_path():
         max_tokens=1024,
     ))
     assert fake.kwargs["max_tokens"] == 1024
+
+
+def test_thinking_off_forces_zero_budget_and_direct_instruction_on_deep_prompt():
+    class FakeModel:
+        def __init__(self):
+            self.messages = None
+            self.kwargs = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.messages = messages
+            self.kwargs = kwargs
+            return iter([{"choices": [{"delta": {"content": "Direct answer."}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._loaded_path = "C:/models/Qwen3-9B.gguf"
+    result = "".join(runtime.stream(
+        [
+            {"role": "system", "content": "You are Oblivion."},
+            {"role": "user", "content": "Debug this traceback and audit the codebase"},
+        ],
+        max_tokens=1024,
+        thinking_enabled=False,
+        show_thinking=True,
+    ))
+    assert result == "Direct answer."
+    assert fake.kwargs["reasoning_budget"] == 0
+    # Substantive turn: no routine 256 cap, no reasoning reserve.
+    assert fake.kwargs["max_tokens"] == 1024
+    system = next(m for m in fake.messages if m["role"] == "system")
+    assert "DIRECT ANSWER" in system["content"]
+    assert "Thinking is off" in system["content"]
+    assert "THOUGHT DEVELOPMENT" not in system["content"]
+    assert fake.messages[-1]["content"].endswith("\n/no_think")
+
+
+def test_thinking_on_preserves_deep_reasoning_budget():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return iter([{"choices": [{"delta": {"content": "Answer."}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    "".join(runtime.stream(
+        [{"role": "user", "content": "Debug this traceback and audit the codebase"}],
+        max_tokens=1024,
+        thinking_enabled=True,
+    ))
+    assert fake.kwargs["reasoning_budget"] == 384
+    assert fake.kwargs["max_tokens"] > 1024  # reasoning reserve added
