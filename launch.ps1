@@ -519,8 +519,21 @@ if (-not $NeedsInstall) {
     if ($SavedHash -ne $CurrentHash) { $NeedsInstall = $true }
 }
 if (-not $NeedsInstall) {
-    & $VenvPython -c "import PySide6, llama_cpp, oblivion; from importlib.util import find_spec; assert find_spec('oblivion.app') is not None and find_spec('oblivion.runtime') is not None" *> $null
-    if ($LASTEXITCODE -ne 0) { $NeedsInstall = $true }
+    # Windows PowerShell 5.1 turns native stderr into a terminating error
+    # when ErrorActionPreference is Stop, even with redirection. Probe with
+    # Continue so a failed import means "reinstall", not "launcher dies".
+    $PreviousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        & $VenvPython -c "import PySide6, llama_cpp, oblivion; from importlib.util import find_spec; assert find_spec('oblivion.app') is not None and find_spec('oblivion.runtime') is not None" *> $null
+        if ($LASTEXITCODE -ne 0) { $NeedsInstall = $true }
+    }
+    catch {
+        $NeedsInstall = $true
+    }
+    finally {
+        $ErrorActionPreference = $PreviousErrorActionPreference
+    }
 }
 
 if ($NeedsInstall) {
@@ -572,8 +585,20 @@ New-Item -ItemType Directory -Force -Path $ModelsPath | Out-Null
 # The recovery script must be parseable before it can validate other mods.
 # If its own override is malformed, restore the saved upstream copy first.
 $HealthScript = Join-Path $PSScriptRoot "src\oblivion\mod_health.py"
-& $VenvPython -m py_compile $HealthScript 2>$null
-if ($LASTEXITCODE -ne 0) {
+$HealthScriptValid = $true
+$PreviousErrorActionPreference = $ErrorActionPreference
+try {
+    $ErrorActionPreference = "Continue"
+    & $VenvPython -m py_compile $HealthScript 2>$null
+    if ($LASTEXITCODE -ne 0) { $HealthScriptValid = $false }
+}
+catch {
+    $HealthScriptValid = $false
+}
+finally {
+    $ErrorActionPreference = $PreviousErrorActionPreference
+}
+if (-not $HealthScriptValid) {
     $HealthBase = Join-Path $PSScriptRoot ".oblivion-mod-bases\src\oblivion\mod_health.py"
     if (Test-Path -LiteralPath $HealthBase) {
         Copy-Item -LiteralPath $HealthBase -Destination $HealthScript -Force
