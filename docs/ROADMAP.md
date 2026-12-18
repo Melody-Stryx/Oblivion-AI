@@ -1,76 +1,83 @@
-# Oblivion development roadmap
+# Development roadmap
 
-## Current build: fast local conversation
+## Foundational workstream: autonomous runtime
 
-- [x] Local GGUF inference with startup preload and GPU offload
-- [x] Prompt/KV cache for repeated conversation prefixes
-- [x] Keep hidden reasoning out of user-visible replies
-- [x] Automated unit tests for storage, memory learning, sensitive-data rejection, stream filtering, and the training dataset validator
-- [ ] Run the unit tests in CI (workflow prepared; needs repository workflow permission to land)
-- [x] Persistent SQLite conversations
-- [x] Restore the active conversation when the app restarts, with latest-conversation recovery if browser storage is lost
-- [x] Persistent identity and structured experience/reflection records, visible in the learning panel
-- [ ] Verify optional local Qwen3 VoiceDesign reference generation and native Qwen3 Base speech output on a fresh Windows/RTX install
-- [ ] Native Qwen3 frame-streaming audio aligned with streamed chat generation (sentence-segment PCM streaming is implemented; frame alignment is not yet verified)
+This is a cross-cutting architectural foundation, not a change to Oblivion's intended identity or final capabilities. It should be developed alongside the existing stages and expanded as perception, reasoning, memory, tools, and self-improvement mature. The desktop chat application is one interface to Oblivion, not the process that defines or contains her.
 
-## Model adaptation (QLoRA)
+- [ ] Establish a persistent runtime supervisor that can operate independently of the desktop chat interface (initial process-lifecycle foundation implemented; target-Windows acceptance pending).
+- [ ] Implement continuous, lightweight monitoring of relevant system and application events, resource availability, active workloads, errors, and runtime health (CPU, RAM, swap, process, desktop-process, NVIDIA utilisation and VRAM telemetry implemented; bounded event history now records desktop-process lifecycle, resource-pressure threshold transitions, and monitor-error transitions; CI and target-Windows validation pending).
+- [ ] Maintain a live operational self-model covering available capabilities, loaded models, connected services, current tasks, resource state, and known limitations.
+  - [ ] Develop an expressive, persistent individual perspective through grounded interests, observations, questions, opinions, and revisions, and allow relevant thoughts to surface naturally in conversation.
+    - [x] Persist source-grounded first-person reflections, questions and emerging interests from ordinary exchanges, retrieve them in future conversations, and use them as evidence when forming or revising independent opinions (implemented in code; target-Windows validation pending).
+    - [x] Turn independently selected research into source-grounded reflections, preserve the decision to investigate, and resume reflection if background inference is interrupted (implemented in code; target-Windows validation pending).
+  - [x] Synthesize an evidence-linked developmental self-model covering demonstrated strengths, recurring reasoning patterns, interests, open questions, limitations, and growth areas; require independent evidence for stable patterns, preserve revision history, and keep subjective experience explicitly unknown (implemented in code; target-Windows validation pending).
+- [ ] Build an event-driven autonomous loop: observe, update context, identify worthwhile goals or tasks, prioritise, plan, act, verify outcomes, and retain relevant experience.
+- [ ] Persist goals, plans, task state, decisions, and execution results so work can resume safely after interruption or restart.
+- [ ] Coordinate foreground conversation, perception, research, memory, learning, and self-improvement through a shared resource-aware scheduler.
+  - [ ] Defer background inference under high CPU or RAM pressure and reduce its CPU thread count when it does run.
+  - [x] Add conservative desktop inference defaults: cap CPU threads at 8, reduce prompt batch size to 128, avoid recommending GPT-OSS-20B on 16 GB GPUs, and preserve the configured model at startup.
+  - [ ] Enforce a live inference-time GPU/VRAM budget and adapt generation/offload to competing desktop workloads.
+- [ ] Support autonomous initiation of useful research, investigation, maintenance, and development without requiring a user prompt for each activity.
+- [ ] Let the runtime adapt its reasoning depth and workload to task importance, uncertainty, deadlines, and available resources. Continuous operation must not require continuous large-model inference.
+- [x] Improve visible-thinking behaviour: expose reasoning only when the task warrants it, keep routine greetings on the fast path even when thought display is enabled, and guide deeper reconsideration through new evidence or interpretations rather than repetitive self-instruction.
+- [ ] Provide observable status, diagnostics, and an auditable history of autonomous decisions and actions.
+- [ ] Validate actions and their outcomes; distinguish completed work from attempted, failed, interrupted, or merely planned work.
+- [ ] Preserve recovery paths for self-modification and persistent-state changes, with appropriate permission boundaries for consequential external actions.
+- [ ] Verify that the supervisor starts, remains operational, handles failures, and resumes persisted work on the target Windows machine.
 
-**Core principle:** Behavioural prompts guide how Oblivion thinks and behaves, never
-what she must think. Her learned beliefs and opinions must not be overwritten merely
-because a behavioural prompt suggests a different conclusion. Training must reward
-evidence-based reasoning, intellectual honesty, and justified revision, not conformity
-to a predetermined viewpoint.
+Acceptance criteria: Oblivion can remain operational without the chat window being active; react to relevant events; maintain an accurate view of her runtime state; independently select and execute appropriate tasks; coordinate work without starving foreground interaction; recover from interruption; and report verifiable outcomes. The supervisor should remain lightweight while idle and invoke deeper model reasoning when useful.
 
-- [x] Select QLoRA as the initial parameter-efficient training method
-- [x] Add an isolated Qwen3-14B QLoRA training scaffold using Unsloth
-- [x] Define a local-only conversational dataset format and curation rules
-- [x] Define a fixed belief-integrity evaluation suite before curating training examples ([evaluation spec](../training/evaluation/belief-integrity.md))
-- [ ] Prepare and review a diverse, high-quality training dataset
-- [ ] Verify the isolated training environment on the RTX 4090 Laptop GPU
-- [ ] Train the first adapter and record baseline/evaluation metrics
-- [ ] Compare base and adapted models on a fixed behavioural evaluation set
-- [ ] Export the accepted adapter for llama.cpp inference
-- [ ] Integrate adapter activation with a reversible off switch
-- [ ] Verify response quality, latency, memory use, and reasoning regressions
+## Interaction workstream: intent-driven agency and contextual reasoning
 
-## Interaction learning
+This cross-cutting workstream defines how Oblivion should understand requests and turn reasoning into useful outcomes. The target is natural, context-sensitive intent understanding combined with the depth and precision needed for complex technical work. This is not an instruction to imitate a particular voice interface or to trade reasoning quality for conversational fluency.
 
-- [x] Extract durable knowledge from user messages using the local model
-- [x] Require exact source-message evidence for every extracted memory
-- [x] Deterministically exclude credentials, sensitive identifiers, transient questions, hypotheticals, and quoted third-party text from learned memories
-- [x] Track evidence, confidence, occurrences, and independent conversations
-- [x] Reinforce repeated and paraphrased observations instead of creating duplicates, with negation/number guards
-- [x] Reflect on explicit corrections and clear confirmations of prior responses
-- [x] Automatically activate explicit memories at confidence >= 0.70
-- [x] Keep uncertain or inferred memories in a review queue
-- [x] Let the user approve, dismiss, correct, or forget learned memories
-- [x] Run learning after an idle period so it does not delay foreground replies
-- [x] Retrieve relevant learned memories in future conversations
-- [ ] Verify incremental learning across complete conversations, including historical backfill
-- [ ] Build and maintain a coherent user profile from personal details and recurring conversational context
-- [x] Provide an explicit `/name {name}` command that persists the user's name in the profile
-- [x] Use the persistent profile name in model-visible timestamps and chat labels
-- [ ] Verify reliable profile recall independently of the wording of the current question
-- [ ] Verify that Oblivion asks naturally when relevant user information is unknown, and does not repeat questions once learned
-- [ ] Consolidate related memories: merge duplicates, refine wording, and connect concepts
-- [ ] Detect contradictions across observations and preserve competing evidence until resolved
-- [ ] Re-evaluate confidence using recency, recurrence, source quality, and correction history
-- [ ] Distinguish user knowledge, shared experience, and Oblivion's own evidence-based conclusions
-- [ ] Develop durable, revisable opinions from accumulated evidence rather than merely copying user preferences
-- [ ] Add periodic learning summaries and visible change history
+- [ ] Interpret the user's intended outcome rather than relying on exact wording, rigid command phrases, or narrow trigger patterns.
+- [ ] Resolve informal, incomplete, and context-dependent requests using the conversation, project state, established preferences, and relevant prior decisions.
+- [ ] Maintain task continuity across turns: preserve constraints and completed steps, update only what has changed, and resume from the next unresolved step.
+- [ ] Select and carry out the next sensible action when the goal and authority are clear, rather than defaulting to explanations of what could be done.
+- [ ] Ask for clarification only when a genuinely necessary detail is missing or an action would exceed the authority already granted.
+- [ ] Translate intent into an appropriate plan and tool sequence, adapting when evidence or intermediate results change the best approach.
+- [ ] Verify execution results and clearly distinguish what was considered, planned, attempted, changed, tested, and successfully completed.
+- [ ] Preserve technical depth, factual accuracy, and explicit uncertainty while keeping interaction concise and avoiding unnecessary friction.
+- [ ] Apply the same intent understanding and execution standards to ordinary conversation, project work, research, and autonomous tasks.
 
-## Active learning and initiative
+Acceptance criteria: users can express goals naturally without memorising command syntax; Oblivion correctly uses relevant context and preserves ongoing constraints; she takes appropriate action when authorised, asks only necessary questions, adapts to results, and verifies outcomes. Complex tasks retain rigorous reasoning and technical accuracy rather than being simplified for the sake of conversational speed.
 
-- [ ] Resume independent curiosity and investigation scheduling
-- [ ] Research questions that arise from conversations, with source provenance
-- [ ] Track open questions and revisit them when new evidence appears
-- [ ] Verify outcomes of advice and actions, not just user-stated facts
+## Stage 1: dependable local chat
 
-## Autonomy
+- [x] Clean application foundation
+- [x] Desktop chat shell
+- [x] Local SQLite conversation persistence
+- [x] Replaceable llama.cpp adapter
+- [x] Basic unit tests
+- [ ] Validate model loading on the target Windows machine
+- [ ] Validate real streamed generation and cancellation
+- [ ] Add robust context budgeting and recoverable context overflow
+- [ ] Add model download and hardware-aware configuration
+- [ ] Package a stable Windows application
 
-- [ ] Restore source-code study and architecture understanding
-- [ ] Restore evidence-gated self-review and reversible self-improvement
-- [ ] Restore resource-aware background scheduling
-- [ ] Add screen and application awareness with explicit privacy controls
+## Stage 2: ChatGPT-quality interaction
 
-A capability is not complete because a module exists. It must be integrated, exercised, and verified in the running application.
+- [ ] Message editing and regeneration
+- [ ] Conversation search and management
+- [ ] Markdown/code rendering and copy actions
+- [ ] Attachments and image understanding
+- [ ] Reliable token counting and context summarisation
+
+## Stage 3: intelligence and knowledge
+
+- [ ] Pluggable model routing
+- [ ] Optional local research and source verification
+- [x] Project-scoped structured tool calling with enforced capability boundaries (shared by conversation and autonomous self-improvement) (implemented in code; target-Windows validation pending)
+- [ ] Broader external integrations with separately scoped permissions
+- [ ] Structured reasoning and calculation tools
+
+## Stage 4: personal companion capabilities
+
+- [ ] Persistent identity and long-term memory (implemented in code; not yet validated on the target Windows machine)
+- [x] Deterministically exclude credentials and sensitive identifiers from learned memories
+- [ ] Voice input and output
+- [ ] Screen observation
+- [ ] Resource-aware scheduling and controlled autonomy
+
+A stage is not considered complete until its acceptance tests pass on the target machine. A feature is not considered implemented merely because its module exists.
