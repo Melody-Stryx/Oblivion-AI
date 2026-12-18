@@ -5,11 +5,12 @@
 - [x] Local GGUF inference with startup preload and GPU offload
 - [x] Prompt/KV cache for repeated conversation prefixes
 - [x] Keep hidden reasoning out of user-visible replies
+- [x] Automated unit tests and CI for storage, memory learning, sensitive-data rejection, stream filtering, and the training dataset validator
 - [x] Persistent SQLite conversations
-- [x] Restore the active conversation when the app restarts
-- [x] Persistent identity and structured experience records
-- [x] Optional local Qwen3 VoiceDesign speech output
-- [ ] Native Qwen3 frame-streaming audio aligned with streamed chat generation
+- [x] Restore the active conversation when the app restarts, with latest-conversation recovery if browser storage is lost
+- [x] Persistent identity and structured experience/reflection records, visible in the learning panel
+- [ ] Verify optional local Qwen3 VoiceDesign reference generation and native Qwen3 Base speech output on a fresh Windows/RTX install
+- [ ] Native Qwen3 frame-streaming audio aligned with streamed chat generation (sentence-segment PCM streaming is implemented; frame alignment is not yet verified)
 
 ## Model adaptation (QLoRA)
 
@@ -35,13 +36,13 @@ to a predetermined viewpoint.
 
 - [x] Extract durable knowledge from user messages using the local model
 - [x] Require exact source-message evidence for every extracted memory
-- [x] Exclude credentials, sensitive identifiers, transient questions, hypotheticals, and quoted third-party text
+- [x] Deterministically exclude credentials, sensitive identifiers, transient questions, hypotheticals, and quoted third-party text from learned memories
 - [x] Track evidence, confidence, occurrences, and independent conversations
-- [x] Reinforce repeated observations instead of creating duplicates
+- [x] Reinforce repeated and paraphrased observations instead of creating duplicates, with negation/number guards
 - [x] Reflect on explicit corrections and clear confirmations of prior responses
 - [x] Automatically activate explicit memories at confidence >= 0.70
 - [x] Keep uncertain or inferred memories in a review queue
-- [x] Let the user approve, dismiss, or forget learned memories
+- [x] Let the user approve, dismiss, correct, or forget learned memories
 - [x] Run learning after an idle period so it does not delay foreground replies
 - [x] Retrieve relevant learned memories in future conversations
 - [ ] Verify incremental learning across complete conversations, including historical backfill

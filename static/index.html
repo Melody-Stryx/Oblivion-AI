@@ -324,21 +324,44 @@
       }
     }
 
+    async function loadConversation(id) {
+      const response = await fetch("/api/conversations/" + encodeURIComponent(id));
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error("Could not load conversation history.");
+      return response.json();
+    }
+
+    async function recoverLatestConversation() {
+      // localStorage can be cleared independently of the SQLite database.
+      // Recover the newest conversation with messages before creating one.
+      try {
+        const response = await fetch("/api/conversations", { cache: "no-store" });
+        if (!response.ok) return "";
+        const data = await response.json();
+        const conversations = Array.isArray(data.conversations) ? data.conversations : [];
+        const recovered = conversations.find(item => Number(item.message_count) > 0)
+          || conversations[0];
+        return recovered && recovered.conversation_id ? recovered.conversation_id : "";
+      } catch {
+        return "";
+      }
+    }
+
     async function ensureConversation() {
-      if (!conversationId) {
+      let data = conversationId ? await loadConversation(conversationId) : null;
+      if (!data) {
+        conversationId = await recoverLatestConversation();
+        data = conversationId ? await loadConversation(conversationId) : null;
+      }
+      if (!data) {
         const response = await fetch("/api/conversations", { method: "POST" });
         if (!response.ok) throw new Error("Could not create a conversation.");
-        const data = await response.json();
-        conversationId = data.conversation_id;
-        localStorage.setItem("oblivionConversationId", conversationId);
+        const created = await response.json();
+        conversationId = created.conversation_id;
+        data = await loadConversation(conversationId);
+        if (!data) throw new Error("Could not load conversation history.");
       }
-      const response = await fetch("/api/conversations/" + encodeURIComponent(conversationId));
-      if (response.status === 404) {
-        conversationId = "";
-        return ensureConversation();
-      }
-      if (!response.ok) throw new Error("Could not load conversation history.");
-      const data = await response.json();
+      localStorage.setItem("oblivionConversationId", conversationId);
       if (typeof data.profile_name === "string" && data.profile_name.trim()) {
         currentUserName = data.profile_name.trim();
       }
@@ -396,6 +419,46 @@
         });
         actions.append(approve, dismiss);
       } else {
+        const correct = document.createElement("button");
+        correct.textContent = "Correct";
+        correct.addEventListener("click", () => {
+          const editor = document.createElement("textarea");
+          editor.value = item.content;
+          editor.rows = 3;
+          editor.style.width = "100%";
+          const save = document.createElement("button");
+          save.textContent = "Save correction";
+          const cancel = document.createElement("button");
+          cancel.textContent = "Cancel";
+          cancel.addEventListener("click", () => loadLearning());
+          save.addEventListener("click", async () => {
+            const corrected = editor.value.trim();
+            if (!corrected || corrected === item.content) {
+              loadLearning();
+              return;
+            }
+            save.disabled = true;
+            try {
+              const response = await fetch(
+                "/api/learning/" + encodeURIComponent(item.id) + "/correct",
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ content: corrected }),
+                }
+              );
+              if (!response.ok) throw new Error("Could not correct this memory.");
+              await loadLearning();
+            } catch (error) {
+              save.disabled = false;
+              meta.textContent = error.message;
+            }
+          });
+          content.replaceChildren(editor);
+          actions.replaceChildren(save, cancel);
+          editor.focus();
+        });
+        actions.appendChild(correct);
         const forget = document.createElement("button");
         forget.textContent = "Forget";
         forget.addEventListener("click", () => {
@@ -490,6 +553,68 @@
               restored.className = "muted";
               restored.textContent = "Restored";
               wrapper.appendChild(restored);
+            }
+            learningContent.appendChild(wrapper);
+          });
+        }
+        const experiencesHeading = document.createElement("div");
+        experiencesHeading.className = "learning-section";
+        experiencesHeading.textContent = "Recent experiences";
+        learningContent.appendChild(experiencesHeading);
+        const experiences = Array.isArray(data.experiences) ? data.experiences : [];
+        if (!experiences.length) {
+          const empty = document.createElement("div");
+          empty.className = "muted";
+          empty.textContent = "No recorded experiences yet.";
+          learningContent.appendChild(empty);
+        } else {
+          experiences.forEach(item => {
+            const wrapper = document.createElement("div");
+            wrapper.className = "learning-item";
+            const summary = document.createElement("div");
+            summary.textContent = item.summary || "";
+            const meta = document.createElement("div");
+            meta.className = "learning-meta";
+            meta.textContent = (item.kind || "experience") + " · " +
+              new Date(item.created_at).toLocaleString();
+            wrapper.append(summary, meta);
+            if (item.details) {
+              const details = document.createElement("div");
+              details.className = "muted";
+              details.textContent = item.details;
+              wrapper.appendChild(details);
+            }
+            learningContent.appendChild(wrapper);
+          });
+        }
+
+        const reflectionsHeading = document.createElement("div");
+        reflectionsHeading.className = "learning-section";
+        reflectionsHeading.textContent = "Recent reflections";
+        learningContent.appendChild(reflectionsHeading);
+        const reflections = Array.isArray(data.reflections) ? data.reflections : [];
+        if (!reflections.length) {
+          const empty = document.createElement("div");
+          empty.className = "muted";
+          empty.textContent = "No recorded reflections yet.";
+          learningContent.appendChild(empty);
+        } else {
+          reflections.forEach(item => {
+            const wrapper = document.createElement("div");
+            wrapper.className = "learning-item";
+            const lesson = document.createElement("div");
+            lesson.textContent = item.lesson || "";
+            const meta = document.createElement("div");
+            meta.className = "learning-meta";
+            meta.textContent = (item.outcome || "reflection") + " · confidence " +
+              Number(item.confidence || 0).toFixed(2) + " · " +
+              new Date(item.created_at).toLocaleString();
+            wrapper.append(lesson, meta);
+            if (item.feedback_quote) {
+              const quote = document.createElement("div");
+              quote.className = "muted";
+              quote.textContent = "Feedback: “" + item.feedback_quote + "”";
+              wrapper.appendChild(quote);
             }
             learningContent.appendChild(wrapper);
           });
