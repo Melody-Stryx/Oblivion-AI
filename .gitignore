@@ -11,3 +11,4 @@ _dist/
 build/
 dist/
 *.spec
+*.egg-info/
