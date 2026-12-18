@@ -15,13 +15,14 @@ from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import QObject, QThread, Signal, Qt, QTimer
-from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument
+from PySide6.QtGui import QColor, QPainter, QPalette, QPixmap, QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QCheckBox, QDialog, QInputDialog, QMainWindow, QMessageBox, QPushButton, QTextBrowser,
     QTextEdit, QVBoxLayout, QWidget, QSpinBox, QDoubleSpinBox,
 )
 
+from oblivion.assets import void_eye_jpeg_bytes
 from oblivion.config import Settings
 from oblivion.code_mods import resolve_code_change_request
 from oblivion.execution import ExecutionEnvironment
@@ -52,6 +53,69 @@ class MessageComposer(QTextEdit):
             self.send_requested.emit()
             return
         super().keyPressEvent(event)
+
+
+class ChatTranscript(QTextBrowser):
+    """Chat transcript over a black background with the void-eye image.
+
+    The image is painted at its original 300x300 size, centered in the
+    viewport, behind the text. It is viewport background, not document
+    content, so it stays centered while scrolling and on resize.
+    """
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("chatTranscript")
+        self._background_pixmap = QPixmap()
+        self._background_pixmap.loadFromData(void_eye_jpeg_bytes(), "JPEG")
+        # Let paintEvent own the background: no palette/document fill may
+        # paint over the black + image layer.
+        self.setAutoFillBackground(False)
+        self.viewport().setAutoFillBackground(False)
+        palette = self.palette()
+        palette.setColor(QPalette.ColorRole.Base, QColor(0, 0, 0, 0))
+        palette.setColor(QPalette.ColorRole.Text, QColor("#F5EEF2"))
+        self.setPalette(palette)
+        self.viewport().setPalette(palette)
+        self.document().setDefaultStyleSheet(
+            "body { background: transparent; color: #F5EEF2; } "
+            "a { color: #C9A7FF; }"
+        )
+        self.setStyleSheet(
+            "QTextBrowser#chatTranscript {"
+            " background: transparent;"
+            " color: #F5EEF2;"
+            " selection-background-color: #5B2A86;"
+            " selection-color: #FFFFFF;"
+            " border: 1px solid #EBC6D1;"
+            " border-radius: 9px;"
+            " padding: 7px;"
+            "}"
+        )
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self.viewport())
+        painter.setClipRect(event.rect())
+        painter.fillRect(event.rect(), QColor("#000000"))
+        pixmap = self._background_pixmap
+        if not pixmap.isNull():
+            viewport = self.viewport().rect()
+            # Original size: draw the 300x300 pixmap unscaled, centered.
+            x = viewport.x() + (viewport.width() - pixmap.width()) // 2
+            y = viewport.y() + (viewport.height() - pixmap.height()) // 2
+            painter.drawPixmap(x, y, pixmap)
+        painter.end()
+        super().paintEvent(event)
+
+    def scrollContentsBy(self, dx: int, dy: int) -> None:
+        super().scrollContentsBy(dx, dy)
+        # Scroll blitting would drag the background image with the text;
+        # repaint the whole viewport so it stays centered.
+        self.viewport().update()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.viewport().update()
 
 
 class GenerationWorker(QObject):
@@ -1076,7 +1140,7 @@ class ChatWindow(QMainWindow):
         toolbar.addWidget(settings_button)
         toolbar.addWidget(models_button)
         panel_layout.addLayout(toolbar)
-        self.transcript = QTextBrowser()
+        self.transcript = ChatTranscript()
         self.transcript.setOpenExternalLinks(True)
         self.transcript.setOpenLinks(False)
         self.transcript.anchorClicked.connect(self._transcript_link_clicked)
