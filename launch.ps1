@@ -519,7 +519,7 @@ if (-not $NeedsInstall) {
     if ($SavedHash -ne $CurrentHash) { $NeedsInstall = $true }
 }
 if (-not $NeedsInstall) {
-    & $VenvPython -c "import PySide6, llama_cpp" *> $null
+    & $VenvPython -c "import PySide6, llama_cpp, oblivion; from importlib.util import find_spec; assert find_spec('oblivion.app') is not None and find_spec('oblivion.runtime') is not None" *> $null
     if ($LASTEXITCODE -ne 0) { $NeedsInstall = $true }
 }
 
@@ -614,6 +614,12 @@ Write-Host "Checking local mods..."
 & $VenvPython $HealthScript
 if ($LASTEXITCODE -ne 0) {
     Write-Host "The mod health check could not complete. Continuing with the current installation." -ForegroundColor Yellow
+}
+
+Write-Host "Starting Oblivion runtime supervisor..."
+& $VenvPython -m oblivion.runtime start
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "The independent runtime supervisor could not start. See the runtime log; the chat application will still launch." -ForegroundColor Yellow
 }
 
 Write-Host "Starting Oblivion..."

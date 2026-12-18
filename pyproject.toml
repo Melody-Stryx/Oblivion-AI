@@ -23,6 +23,7 @@ dev = ["pytest>=8.0", "pytest-qt>=4.4"]
 [project.scripts]
 oblivion = "oblivion.app:main"
 oblivion-benchmark = "oblivion.benchmark:main"
+oblivion-runtime = "oblivion.runtime:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
