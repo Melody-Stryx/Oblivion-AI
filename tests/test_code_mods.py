@@ -62,6 +62,11 @@ def test_change_request_detection_is_not_ui_limited():
     assert not is_code_change_request("The UI looks good")
     assert not is_code_change_request("Explain how inference works")
     assert not is_code_change_request("How do I delete a file in Python?")
+    assert not is_code_change_request(
+        "Inspect your current architecture and identify one worthwhile optimization."
+    )
+    assert not is_code_change_request("Review the inference engine and assess its performance.")
+
 
 
 def test_acceptance_resolves_only_a_concrete_preceding_code_proposal():

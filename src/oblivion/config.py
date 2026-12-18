@@ -19,12 +19,14 @@ def data_directory() -> Path:
 @dataclass(slots=True)
 class Settings:
     model_path: str = ""
+    fallback_model_path: str = ""
     mmproj_path: str = ""
     context_size: int = 8192
     max_tokens: int = 1024
     temperature: float = 0.7
+    show_thinking: bool = False
     threads: int = max(2, min(8, (os.cpu_count() or 4) - 2))
-    username: str = "You"
+    username: str = "Melody"
     observation_interval_seconds: int = 4
     game_observation_interval_seconds: int = 8
     observation_auto_accept_threshold: float = 0.70
@@ -39,12 +41,14 @@ class Settings:
             raw = json.loads(target.read_text(encoding="utf-8"))
             return cls(
                 model_path=str(raw.get("model_path", "")),
+                fallback_model_path=str(raw.get("fallback_model_path", "")),
                 mmproj_path=str(raw.get("mmproj_path", "")),
                 context_size=_bounded_int(raw.get("context_size"), 8192, 2048, 32768),
                 max_tokens=_bounded_int(raw.get("max_tokens"), 1024, 64, 8192),
                 temperature=_bounded_float(raw.get("temperature"), 0.7, 0.0, 2.0),
+                show_thinking=bool(raw.get("show_thinking", False)),
                 threads=_bounded_int(raw.get("threads"), cls().threads, 1, 64),
-                username=str(raw.get("username", "You")).strip() or "You",
+                username=("Melody" if str(raw.get("username", "Melody")).strip().casefold() in {"", "you"} else str(raw.get("username")).strip()),
                 observation_interval_seconds=_bounded_int(raw.get("observation_interval_seconds"), 4, 1, 300),
                 game_observation_interval_seconds=_bounded_int(raw.get("game_observation_interval_seconds"), 8, 1, 300),
                 observation_auto_accept_threshold=_bounded_float(raw.get("observation_auto_accept_threshold"), 0.70, 0.0, 1.0),

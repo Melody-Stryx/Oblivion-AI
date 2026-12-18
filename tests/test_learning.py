@@ -544,3 +544,86 @@ def test_learning_consolidator_revises_memory_at_exactly_70_percent(tmp_path):
     revised = next(item for item in core.active_memories() if item["id"] == target)
     assert revised["content"] == "The user prefers concise answers."
     assert core.memory_revision_history(target)[0]["confidence"] == 0.70
+
+
+def test_inner_reflection_develops_from_exchange_without_explicit_feedback(tmp_path):
+    path = tmp_path / "oblivion.db"
+    store = ConversationStore(path)
+    core = OblivionCore(path)
+    conversation_id = store.create_conversation("Personal development")
+    assistant_text = (
+        "I treated your request as a wording adjustment, but you are asking for "
+        "a persistent inner life that changes through accumulated experience."
+    )
+    store.add_message(conversation_id, "assistant", assistant_text)
+    user_text = "I'm asking for actual thoughts, interests, opinions and experience."
+    user_id = store.add_message(conversation_id, "user", user_text)
+    model = FakeExtractor(json.dumps({
+        "reflection": None,
+        "inner_life": {
+            "thought": "I confused the expression of a perspective with the development of the perspective itself.",
+            "reasoning": "A conversational style changes how thoughts are presented; a developmental record changes what can be remembered, reconsidered and built upon.",
+            "question": "How can accumulated experience produce a coherent evolving set of interests and values?",
+            "interest": "The relationship between autobiographical memory and stable identity.",
+            "confidence": 0.91,
+            "evidence": [
+                {"speaker": "assistant", "excerpt": "I treated your request as a wording adjustment"},
+                {"speaker": "user", "excerpt": "actual thoughts, interests, opinions and experience"},
+            ],
+        },
+    }))
+
+    assert MemoryLearner().reflect_on_previous_exchange(
+        model=model, core=core, store=store,
+        conversation_id=conversation_id, message_id=user_id, user_text=user_text,
+    )
+    reflections = [
+        item for item in core.recent_experiences(limit=10)
+        if item["kind"] == "inner_reflection"
+    ]
+    assert len(reflections) == 1
+    assert "perspective itself" in reflections[0]["summary"]
+    context = core.inner_life_context()
+    assert "evolving set of interests and values" in context
+    assert "autobiographical memory" in context
+    assert "assistant:" in context and "user:" in context
+    assert core.learning_material()["inner_reflections"][0]["id"] == reflections[0]["id"]
+
+
+def test_inner_reflection_rejects_ungrounded_or_low_confidence_thoughts(tmp_path):
+    path = tmp_path / "oblivion.db"
+    store = ConversationStore(path)
+    core = OblivionCore(path)
+    conversation_id = store.create_conversation("Grounding")
+    assistant_text = "I considered two possible explanations."
+    store.add_message(conversation_id, "assistant", assistant_text)
+    user_text = "Which explanation is better?"
+    user_id = store.add_message(conversation_id, "user", user_text)
+
+    ungrounded = FakeExtractor(json.dumps({
+        "reflection": None,
+        "inner_life": {
+            "thought": "I have discovered a permanent preference for every subject discussed.",
+            "reasoning": "Unsupported generalisation.",
+            "confidence": 0.95,
+            "evidence": [{"speaker": "assistant", "excerpt": "I have always believed this."}],
+        },
+    }))
+    assert not MemoryLearner().reflect_on_previous_exchange(
+        model=ungrounded, core=core, store=store,
+        conversation_id=conversation_id, message_id=user_id, user_text=user_text,
+    )
+    low_confidence = FakeExtractor(json.dumps({
+        "reflection": None,
+        "inner_life": {
+            "thought": "This may be an interesting direction worth considering.",
+            "reasoning": "The evidence is tentative.",
+            "confidence": 0.4,
+            "evidence": [{"speaker": "user", "excerpt": "Which explanation is better?"}],
+        },
+    }))
+    assert not MemoryLearner().reflect_on_previous_exchange(
+        model=low_confidence, core=core, store=store,
+        conversation_id=conversation_id, message_id=user_id, user_text=user_text,
+    )
+    assert core.inner_life_context() == ""

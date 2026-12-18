@@ -5,6 +5,15 @@ from oblivion.storage import ConversationStore
 from oblivion.self_knowledge import CodeStudyEngine
 
 
+def _mark_curiosity_not_due(engine):
+    from datetime import datetime, timezone
+    curiosity_path = engine.path.with_name("curiosity.json")
+    curiosity_path.write_text(
+        json.dumps({"queue": [], "last_discovery_at": datetime.now(timezone.utc).isoformat()}),
+        encoding="utf-8",
+    )
+
+
 def test_review_runs_after_one_new_user_message(tmp_path, monkeypatch):
     from oblivion.mod_health import ModHealth
     monkeypatch.setattr(ModHealth, "pending_failures", lambda self: [])
@@ -24,6 +33,7 @@ def test_review_runs_after_one_new_user_message(tmp_path, monkeypatch):
         "last_self_evaluation_attempt_at": recent,
         "last_opinion_review_attempt_at": recent,
     })
+    _mark_curiosity_not_due(engine)
     assert not engine.should_run(store)
 
     store.add_message(conversation, "user", "Another new message")
@@ -146,6 +156,7 @@ def test_time_based_reviews_are_independent_of_learning_count(tmp_path, monkeypa
         "last_self_evaluation_attempt_at": recent,
         "last_opinion_review_attempt_at": recent,
     })
+    _mark_curiosity_not_due(engine)
     assert not engine.should_run(store, core=core)
 
     for index in range(6):
@@ -497,3 +508,228 @@ def test_studied_source_chunk_does_not_skip_architecture_evaluation(tmp_path, mo
 
     assert result["self_evaluation"]["assessment_scope"] == "provisional"
     assert result["code_study"]["status"] == "studied"
+
+def test_autonomous_review_receives_bounded_active_goals(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    goal_id = core.add_goal(
+        "Improve independent judgement",
+        "Develop better evidence-based decisions without relying on fixed scripts.",
+    )
+    engine = SelfImprovementEngine(project_root=tmp_path, state_path=tmp_path / "review.json")
+
+    goals = engine._active_goal_context(core)
+
+    assert goals == [{
+        "id": goal_id,
+        "title": "Improve independent judgement",
+        "description": "Develop better evidence-based decisions without relying on fixed scripts.",
+        "created_at": goals[0]["created_at"],
+        "updated_at": goals[0]["updated_at"],
+    }]
+    core.update_goal(goal_id, status="paused")
+    assert engine._active_goal_context(core) == []
+
+def test_curiosity_queue_discovers_and_deduplicates_questions(tmp_path):
+    from oblivion.self_improvement import CuriosityEngine
+
+    core = OblivionCore(tmp_path / "curiosity.db")
+    engine = CuriosityEngine(state_path=tmp_path / "curiosity.json")
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            return json.dumps({"investigations": [
+                {"question": "How does adaptive scheduling improve local AI responsiveness?",
+                 "reason": "It may improve resource-aware background work.",
+                 "expected_learning": "Understand scheduling strategies and trade-offs."},
+                {"question": "How does adaptive scheduling improve local AI responsiveness?",
+                 "reason": "Duplicate.", "expected_learning": "Duplicate."},
+                {"question": "What is the user's private address?",
+                 "reason": "Not appropriate.", "expected_learning": "Private data."},
+            ]})
+
+    state = engine._load()
+    assert engine._discover(model=Model(), core=core, state=state) == 1
+    saved = engine._load()
+    assert len(saved["queue"]) == 1
+    assert saved["queue"][0]["status"] == "queued"
+    assert saved["queue"][0]["question"].startswith("How does adaptive scheduling")
+
+
+def test_curiosity_parser_rejects_invalid_payload(tmp_path):
+    import pytest
+    from oblivion.self_improvement import CuriosityEngine
+
+    with pytest.raises(ValueError):
+        CuriosityEngine(state_path=tmp_path / "curiosity.json")._parse('{"questions":[]}')
+
+
+def test_autonomous_research_becomes_grounded_inner_reflection(tmp_path):
+    from oblivion.self_improvement import CuriosityEngine
+
+    core = OblivionCore(tmp_path / "curiosity.db")
+    engine = CuriosityEngine(state_path=tmp_path / "curiosity.json")
+    answer = (
+        "Event-driven systems react to state changes instead of polling continuously. "
+        "This can reduce idle work while preserving prompt responses to meaningful events."
+    )
+    pending = {
+        "question": "How can event-driven scheduling reduce idle inference work?",
+        "reason": "Understand a more efficient autonomous runtime.",
+        "expected_learning": "Clarify the trade-off between polling and event-driven execution.",
+        "summary": answer,
+        "research_id": "research-123",
+    }
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            assert "independently chose" in messages[1]["content"]
+            return json.dumps({
+                "thought": "Event-driven scheduling is a better fit for an idle-aware runtime.",
+                "reasoning": "The finding connects lower idle overhead with responding to meaningful state changes.",
+                "question": "Which runtime events deserve immediate attention?",
+                "interest": "Event-driven cognitive architectures",
+                "evidence_excerpt": "Event-driven systems react to state changes instead of polling continuously.",
+                "confidence": 0.82,
+            })
+
+    result = engine._reflect_on_result(model=Model(), core=core, pending=pending)
+    assert result["status"] == "recorded"
+    context = core.inner_life_context()
+    assert "Event-driven scheduling is a better fit" in context
+    assert "Which runtime events deserve immediate attention?" in context
+    assert "Event-driven systems react to state changes" in context
+
+
+def test_autonomous_research_reflection_rejects_ungrounded_evidence(tmp_path):
+    from oblivion.self_improvement import CuriosityEngine
+
+    core = OblivionCore(tmp_path / "curiosity.db")
+    engine = CuriosityEngine(state_path=tmp_path / "curiosity.json")
+    pending = {
+        "question": "How can event-driven scheduling reduce idle inference work?",
+        "summary": "Event-driven systems react to state changes.",
+        "research_id": "research-456",
+    }
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            return json.dumps({
+                "thought": "A conclusion that is not supported by this source.",
+                "reasoning": "The model attempted to cite a fabricated passage.",
+                "evidence_excerpt": "This exact sentence does not appear in the findings.",
+                "confidence": 0.9,
+            })
+
+    result = engine._reflect_on_result(model=Model(), core=core, pending=pending)
+    assert result["status"] == "rejected"
+    assert core.inner_life_context() == ""
+
+
+
+def test_developed_self_model_requires_exact_evidence_and_independent_sources(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+    first = core.record_experience(
+        "screen_observation", "I inspected the runtime supervisor.",
+        details="The supervisor records process lifecycle events.",
+        source="test:runtime", confidence=0.95,
+    )
+    second = core.record_experience(
+        "screen_observation", "I verified the scheduler behaviour.",
+        details="The scheduler defers background inference under pressure.",
+        source="test:scheduler", confidence=0.95,
+    )
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            return json.dumps({
+                "strengths": [{
+                    "claim": "I can connect runtime events to scheduler behaviour.",
+                    "rationale": "Two distinct inspected records support this demonstrated ability.",
+                    "confidence": 0.84,
+                    "evidence": [
+                        {"source": f"experience:{first}", "excerpt": "The supervisor records process lifecycle events."},
+                        {"source": f"experience:{second}", "excerpt": "The scheduler defers background inference under pressure."},
+                    ],
+                }],
+                "reasoning_patterns": [{
+                    "claim": "I check operational consequences before accepting a change.",
+                    "rationale": "This pattern appears in two independent recorded observations.",
+                    "confidence": 0.82,
+                    "evidence": [
+                        {"source": f"experience:{first}", "excerpt": "The supervisor records process lifecycle events."},
+                        {"source": f"experience:{second}", "excerpt": "The scheduler defers background inference under pressure."},
+                    ],
+                }],
+                "interests": [{
+                    "claim": "I want to understand how runtime supervision can recover after interruption.",
+                    "rationale": "The recorded supervisor work raises this concrete question.",
+                    "confidence": 0.68,
+                    "evidence": [
+                        {"source": f"experience:{first}", "excerpt": "The supervisor records process lifecycle events."},
+                    ],
+                }],
+                "open_questions": [], "limitations": [], "growth_areas": [],
+            })
+
+    result = engine._develop_self_model(model=Model(), core=core)
+    snapshot = core.get_state("developed_self_model")
+
+    assert result == {"status": "completed", "accepted": 3, "version": 1}
+    assert snapshot["version"] == 1
+    assert snapshot["categories"]["strengths"][0]["evidence_source_count"] == 2
+    assert snapshot["categories"]["interests"][0]["status"] == "provisional"
+    assert "subjective experience" in " ".join(snapshot["known_unknowns"])
+    assert core.recent_experiences(limit=1)[0]["kind"] == "self_model_revision"
+
+
+def test_developed_self_model_rejects_fabricated_and_single_source_stable_claims(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    engine = SelfImprovementEngine(
+        project_root=tmp_path, state_path=tmp_path / "review.json"
+    )
+    experience_id = core.record_experience(
+        "screen_observation", "A single observed event.",
+        details="One source only.", source="test:single", confidence=0.9,
+    )
+    core.record_experience(
+        "screen_observation", "A separate unrelated event.",
+        details="This second record does not support the proposed claims.",
+        source="test:unrelated", confidence=0.9,
+    )
+
+    class Model:
+        def complete(self, messages, **kwargs):
+            return json.dumps({
+                "strengths": [{
+                    "claim": "Unsupported stable strength.",
+                    "rationale": "This should not pass with one source.",
+                    "confidence": 0.95,
+                    "evidence": [{
+                        "source": f"experience:{experience_id}",
+                        "excerpt": "One source only.",
+                    }],
+                }],
+                "interests": [{
+                    "claim": "Fabricated interest.",
+                    "rationale": "The excerpt is not present in the evidence.",
+                    "confidence": 0.9,
+                    "evidence": [{
+                        "source": f"experience:{experience_id}",
+                        "excerpt": "I have always loved inventing things.",
+                    }],
+                }],
+            })
+
+    result = engine._develop_self_model(model=Model(), core=core)
+
+    assert result == {"status": "no_grounded_updates", "accepted": 0}
+    import pytest
+    with pytest.raises(KeyError):
+        core.get_state("developed_self_model")
+    assert not any(
+        item["kind"] == "self_model_revision"
+        for item in core.recent_experiences(limit=10)
+    )

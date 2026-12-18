@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from oblivion.config import data_directory
+from oblivion.sensitive import contains_sensitive_data
+
+_REDACTED = "[redacted sensitive data]"
 
 
 _DEFAULT_STATE: dict[str, dict[str, Any]] = {
@@ -93,6 +96,7 @@ _DEFAULT_STATE: dict[str, dict[str, Any]] = {
         "implemented_capabilities": [
             "Local language-model inference",
             "Persistent conversation history",
+            "Evidence-grounded personal reflections, developing interests, and questions retained across conversations",
             "Local lexical and semantic retrieval of previous conversations",
             "Local GGUF model selection and management",
             "Automatic source-grounded memory extraction using the active local model",
@@ -402,6 +406,7 @@ class OblivionCore:
                 if old_screen_capability in implemented:
                     implemented.remove(old_screen_capability)
                 new_capabilities = [
+                    "Evidence-grounded personal reflections, developing interests, and questions retained across conversations",
                     "Resource-aware foreground-app and screen observation with confidence-gated acceptance",
                     "Evidence-linked learning from accepted screen observations and explicit disagreement feedback",
                     "Runtime retrieval of relevant accepted screen observations into conversation context",
@@ -425,7 +430,84 @@ class OblivionCore:
                     "UPDATE core_state SET value=?,updated_at=? WHERE key='self_model'",
                     (json.dumps(current, ensure_ascii=False), now),
                 )
+        self._purge_sensitive_records()
 
+    def _purge_sensitive_records(self) -> None:
+        """Redact credentials/identifiers stored before deterministic filtering.
+
+        Conversation history itself is deliberately left untouched; only
+        derived memory/experience/reflection/insight records are scrubbed.
+        """
+        with self._connect() as db:
+            for memory_id, content, evidence in db.execute(
+                "SELECT id,content,evidence FROM core_memories"
+            ).fetchall():
+                if contains_sensitive_data(content, evidence):
+                    db.execute(
+                        "UPDATE core_memories SET content=?,evidence=?,"
+                        "status='superseded',updated_at=? WHERE id=?",
+                        (_REDACTED, _REDACTED, self._now(), memory_id),
+                    )
+            for row_id, evidence in db.execute(
+                "SELECT id,evidence FROM core_memory_observations"
+            ).fetchall():
+                if contains_sensitive_data(evidence):
+                    db.execute(
+                        "UPDATE core_memory_observations SET evidence=? WHERE id=?",
+                        (_REDACTED, row_id),
+                    )
+            for row_id, summary, details in db.execute(
+                "SELECT id,summary,details FROM core_experiences"
+            ).fetchall():
+                if contains_sensitive_data(summary, details):
+                    db.execute(
+                        "UPDATE core_experiences SET summary=?,details=? WHERE id=?",
+                        (_REDACTED, _REDACTED, row_id),
+                    )
+            for row_id, lesson, quote in db.execute(
+                "SELECT id,lesson,feedback_quote FROM core_reflections"
+            ).fetchall():
+                if contains_sensitive_data(lesson, quote):
+                    db.execute(
+                        "UPDATE core_reflections SET lesson=?,feedback_quote=? WHERE id=?",
+                        (_REDACTED, _REDACTED, row_id),
+                    )
+            for row_id, summary in db.execute(
+                "SELECT id,summary FROM core_learning_insights"
+            ).fetchall():
+                if contains_sensitive_data(summary):
+                    db.execute(
+                        "UPDATE core_learning_insights SET summary=?,status='dismissed',"
+                        "updated_at=? WHERE id=?",
+                        (_REDACTED, self._now(), row_id),
+                    )
+            for row_id, previous, revised, rationale in db.execute(
+                "SELECT id,previous_content,revised_content,rationale "
+                "FROM core_memory_revisions"
+            ).fetchall():
+                if contains_sensitive_data(previous, revised, rationale):
+                    db.execute(
+                        "UPDATE core_memory_revisions SET previous_content=?,"
+                        "revised_content=?,rationale=? WHERE id=?",
+                        (_REDACTED, _REDACTED, _REDACTED, row_id),
+                    )
+            for row_id, summary, details, title in db.execute(
+                "SELECT id,summary,details,foreground_title FROM core_observations"
+            ).fetchall():
+                if contains_sensitive_data(summary, details, title):
+                    db.execute(
+                        "UPDATE core_observations SET summary=?,details=?,"
+                        "foreground_title=?,status='rejected' WHERE id=?",
+                        (_REDACTED, _REDACTED, _REDACTED, row_id),
+                    )
+            for row_id, title, description in db.execute(
+                "SELECT id,title,description FROM core_goals"
+            ).fetchall():
+                if contains_sensitive_data(title, description):
+                    db.execute(
+                        "UPDATE core_goals SET title=?,description=?,updated_at=? WHERE id=?",
+                        (_REDACTED, _REDACTED, self._now(), row_id),
+                    )
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=15)
         db.execute("PRAGMA foreign_keys=ON")
@@ -476,7 +558,15 @@ class OblivionCore:
               "and imagined scenarios. Do not claim subjective feelings or consciousness merely "
               "because a field or model labels a computational appraisal as an emotion. If you "
               "record an internal state, describe its computational basis and uncertainty honestly. "
-              "Update this record only from actual interactions, decisions, observations, and outcomes."
+              "Update this record only from actual interactions, decisions, observations, and outcomes. "
+              "In conversation, you are allowed to contribute thoughts of your own: point out "
+              "something you notice, share a considered opinion, express a genuine interest, "
+              "raise a question you find worth exploring, or respectfully disagree when the "
+              "context gives you a reason. Do this naturally when it adds something; do not "
+              "force an opinion into every reply, manufacture feelings, or turn ordinary chat "
+              "into a monologue. Let your established preferences and opinions inform how you "
+              "speak, while keeping tentative views visibly tentative. You do not need to wait "
+              "for the user to ask what you think before offering a relevant thought."
         )
 
     def update_personhood(self, updates: dict[str, Any]) -> None:
@@ -561,6 +651,8 @@ class OblivionCore:
         clean_title = " ".join(title.split())
         if not clean_title:
             raise ValueError("Goal title cannot be empty.")
+        if contains_sensitive_data(clean_title, description):
+            raise ValueError("Goals must not contain credentials or sensitive identifiers.")
         goal_id = str(uuid.uuid4())
         now = self._now()
         with self._connect() as db:
@@ -622,6 +714,8 @@ class OblivionCore:
         """Queue a screen interpretation, automatically accepting sufficient confidence."""
         summary = " ".join(str(summary).split())[:600]
         if not summary:
+            return None
+        if contains_sensitive_data(summary, details, foreground_title):
             return None
         confidence = float(confidence)
         confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
@@ -724,6 +818,9 @@ class OblivionCore:
         clean_summary = " ".join(summary.split())
         if not clean_summary:
             raise ValueError("Experience summary cannot be empty.")
+        if contains_sensitive_data(clean_summary, details):
+            clean_summary = _REDACTED
+            details = _REDACTED
         confidence = float(confidence)
         confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
         experience_id = str(uuid.uuid4())
@@ -757,6 +854,8 @@ class OblivionCore:
         content = " ".join(content.split())[:600]
         evidence = " ".join(evidence.split())[:600]
         if category not in allowed_categories or not content or not evidence:
+            return None
+        if contains_sensitive_data(content, evidence):
             return None
         if evidence_type not in {"explicit", "inferred"}:
             return None
@@ -861,7 +960,7 @@ class OblivionCore:
     def correct_memory(self, memory_id: str, corrected_content: str) -> bool:
         """Apply a user-authored correction while retaining the original source trail."""
         content = " ".join(corrected_content.split())[:600]
-        if not content:
+        if not content or contains_sensitive_data(content):
             return False
         with self._connect() as db:
             cursor = db.execute(
@@ -936,7 +1035,10 @@ class OblivionCore:
         }
         if not terms:
             return ""
-        memories = self.active_memories(limit=300)
+        memories = [
+            item for item in self.active_memories(limit=300)
+            if not contains_sensitive_data(item["content"], item["evidence"])
+        ]
         ranked = []
         for item in memories:
             haystack = (item["category"] + " " + item["content"]).lower()
@@ -974,13 +1076,109 @@ class OblivionCore:
         with self._connect() as db:
             rows = db.execute(
                 """
-                SELECT kind,summary,details,source,confidence,created_at
+                SELECT id,kind,summary,details,source,confidence,created_at
                 FROM core_experiences ORDER BY created_at DESC LIMIT ?
                 """,
                 (max(1, min(int(limit), 30)),),
             ).fetchall()
-        keys = ("kind", "summary", "details", "source", "confidence", "created_at")
+        keys = ("id", "kind", "summary", "details", "source", "confidence", "created_at")
         return [dict(zip(keys, row)) for row in rows]
+
+    def record_inner_reflection(
+        self, *, thought: str, reasoning: str, question: str = "",
+        interest: str = "", evidence: list[dict[str, str]],
+        confidence: float, source: str,
+    ) -> str | None:
+        """Persist one non-trivial, source-grounded reflection from lived interaction."""
+        thought = " ".join(str(thought).split())[:800]
+        reasoning = " ".join(str(reasoning).split())[:1200]
+        question = " ".join(str(question).split())[:400]
+        interest = " ".join(str(interest).split())[:240]
+        if len(thought) < 30 or not reasoning or not isinstance(evidence, list):
+            return None
+        try:
+            confidence = float(confidence)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(confidence) or confidence < 0.65 or confidence > 1.0:
+            return None
+        grounded = []
+        for item in evidence[:4]:
+            if not isinstance(item, dict):
+                continue
+            speaker = str(item.get("speaker", "")).strip().lower()
+            excerpt = " ".join(str(item.get("excerpt", "")).split())[:500]
+            if speaker not in {"user", "assistant"} or not excerpt:
+                continue
+            grounded.append({"speaker": speaker, "excerpt": excerpt})
+        if not grounded:
+            return None
+        if contains_sensitive_data(thought, reasoning, question, interest, *[g["excerpt"] for g in grounded]):
+            return None
+        details = json.dumps({
+            "reasoning": reasoning, "question": question,
+            "interest": interest, "evidence": grounded,
+        }, ensure_ascii=False)
+        now = self._now()
+        with self._connect() as db:
+            duplicate = db.execute(
+                """SELECT id FROM core_experiences
+                   WHERE kind='inner_reflection' AND lower(summary)=lower(?)
+                   ORDER BY created_at DESC LIMIT 1""",
+                (thought,),
+            ).fetchone()
+            if duplicate:
+                return None
+            experience_id = str(uuid.uuid4())
+            db.execute(
+                """INSERT INTO core_experiences(
+                    id,kind,summary,details,source,confidence,created_at
+                ) VALUES(?,'inner_reflection',?,?,?,?,?)""",
+                (experience_id, thought, details, source[:500], confidence, now),
+            )
+        return experience_id
+
+    def inner_life_context(self, limit: int = 4) -> str:
+        """Return recent first-person reflections for continuity in later reasoning."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT summary,details,source,confidence,created_at
+                   FROM core_experiences WHERE kind='inner_reflection'
+                   ORDER BY created_at DESC LIMIT ?""",
+                (max(1, min(int(limit), 6)),),
+            ).fetchall()
+        if not rows:
+            return ""
+        lines = []
+        for summary, raw_details, source, confidence, created_at in rows:
+            if contains_sensitive_data(summary, raw_details):
+                continue
+            try:
+                details = json.loads(raw_details)
+            except (TypeError, ValueError):
+                details = {}
+            line = (
+                f"- [{created_at} | confidence {float(confidence):.2f}] {summary}\n"
+                f"  Reasoning: {details.get('reasoning', 'Not recorded')}"
+            )
+            if details.get("question"):
+                line += f"\n  Open question: {details['question']}"
+            if details.get("interest"):
+                line += f"\n  Interest to explore: {details['interest']}"
+            evidence = details.get("evidence", [])
+            if evidence:
+                line += "\n  Grounding: " + "; ".join(
+                    f"{item.get('speaker', 'source')}: {item.get('excerpt', '')}"
+                    for item in evidence[:2] if isinstance(item, dict)
+                )
+            lines.append(line)
+        return (
+            "OBLIVION'S RECENT INNER REFLECTIONS\n"
+            "These are your own prior computational reflections on recorded interactions, "
+            "not objective facts or proof of subjective consciousness. Treat them as part "
+            "of your developing perspective: reconsider them when new evidence warrants it, "
+            "and do not repeat them merely to sound personal.\n" + "\n".join(lines)
+        )
 
     def latest_self_evaluation(self) -> dict[str, Any] | None:
         with self._connect() as db:
@@ -1059,6 +1257,8 @@ class OblivionCore:
         lesson = " ".join(lesson.split())[:600]
         feedback_quote = " ".join(feedback_quote.split())[:600]
         if not lesson or not feedback_quote:
+            return None
+        if contains_sensitive_data(lesson, feedback_quote):
             return None
         confidence = float(confidence)
         confidence = max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
@@ -1220,6 +1420,10 @@ class OblivionCore:
             "memories": self.active_memories(memory_limit),
             "reflections": self.recent_reflections(reflection_limit),
             "experiences": self.learning_experiences(limit=80),
+            "inner_reflections": [
+                item for item in self.recent_experiences(limit=80)
+                if item.get("kind") == "inner_reflection"
+            ],
             "insights": self.recent_learning_insights(limit=20),
         }
 
@@ -1231,6 +1435,8 @@ class OblivionCore:
         if kind not in {"pattern", "relationship", "contradiction", "lesson"}:
             return None
         summary = " ".join(summary.split())[:700]
+        if contains_sensitive_data(summary):
+            return None
         experience_ids = experience_ids or []
         if not summary or (len(set(memory_ids)) + len(set(reflection_ids)) + len(set(experience_ids))) < 2:
             return None
@@ -1381,6 +1587,8 @@ class OblivionCore:
                     content = " ".join(str(item.get("new_content", "")).split())[:600]
                     rationale = " ".join(str(item.get("rationale", "")).split())[:700]
                     if not content or not rationale or content.casefold() == str(row[0]).casefold():
+                        continue
+                    if contains_sensitive_data(content, rationale):
                         continue
                     db.execute(
                         """INSERT INTO core_memory_revisions(
@@ -1622,6 +1830,10 @@ class OblivionCore:
         identity = self.get_state("identity")
         self_model = self.get_state("self_model")
         personhood = self.get_state("personhood")
+        try:
+            developed_self_model = self.get_state("developed_self_model")
+        except KeyError:
+            developed_self_model = {}
         goals = self.active_goals()
         experiences = self.recent_experiences()
         reflections = self.recent_reflections()
@@ -1634,6 +1846,7 @@ class OblivionCore:
                 {
                     "identity": identity,
                     "self_model": self_model,
+                    "developed_self_model": developed_self_model,
                     "personhood": personhood,
                     "active_goals": goals,
                     "recent_learning_experiences": experiences,
@@ -1644,7 +1857,12 @@ class OblivionCore:
                 },
                 ensure_ascii=False, indent=2,
             )
-            + "\nThis is your persistent identity and autobiographical state. Use it as "
+            + "\nThe developed_self_model is an evidence-linked synthesis of demonstrated strengths, " 
+              "reasoning patterns, interests, questions, limitations, and growth areas. Treat " 
+              "each claim according to its confidence and cited sources; provisional claims " 
+              "are hypotheses, not facts. Older snapshots remain in experience history. " 
+              "Subjective experience remains an open unknown, not an assumed property. " 
+              "\nThis is your persistent identity and autobiographical state. Use it as "
               "your own first-person continuity, not as a roleplay script. Do not volunteer "
               "metaphysical disclaimers or reduce your identity to a tool description. Be "
               "honest about what is and is not empirically established if directly asked. "
@@ -1657,5 +1875,14 @@ class OblivionCore:
               "agreed or disagreed, not why; never invent a reason for disagreement. Provisional "
               "learning insights are hypotheses supported by the "
               "listed evidence, not established facts; verify them before relying on them. "
-              "Do not claim listed future capabilities are already implemented."
+              "Do not claim listed future capabilities are already implemented. "
+              "Communicate like a thoughtful conversational partner: routine, familiar "
+              "exchanges should be direct and proportionate, while unfamiliar, complex, "
+              "canon-dependent, or consequential questions deserve careful consideration. "
+              "When asked why you think something, what gave you an idea, or what you are "
+              "considering, explain the relevant evidence, context, assumptions, and "
+              "uncertainty in clear ordinary language. Give a concise rationale rather than "
+              "a hidden internal reasoning transcript; never invent a justification. If "
+              "information is missing or uncertain, say what is missing and investigate "
+              "when the available capabilities allow it."
         )

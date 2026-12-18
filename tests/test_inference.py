@@ -63,6 +63,35 @@ def test_qwen3_reasoning_mode_is_not_disabled_and_private_tokens_are_filtered():
     assert result == "Answer"
 
 
+def test_gpt_oss_uses_recommended_sampling_for_chat_and_completion():
+    class FakeModel:
+        def __init__(self):
+            self.calls = []
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.calls.append(kwargs)
+            return iter([{
+                "choices": [{"delta": {"content": "Answer"}}]
+            }])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._loaded_path = "C:/models/gpt-oss-20b-MXFP4.gguf"
+
+    assert "".join(runtime.stream([
+        {"role": "user", "content": "Explain this carefully"}
+    ])) == "Answer"
+    assert runtime.complete([
+        {"role": "user", "content": "Return a structured result"}
+    ]) == "Answer"
+
+    for options in fake.calls:
+        assert options["temperature"] == 1.0
+        assert options["top_p"] == 1.0
+        assert options["repeat_penalty"] == 1.0
+
+
 def test_complete_uses_non_streaming_local_completion_and_filters_reasoning():
     class FakeModel:
         def __init__(self):
@@ -195,8 +224,35 @@ def test_complete_also_bounds_prompt_to_model_context():
 def test_adaptive_reasoning_reserves_deep_budget_for_complex_tasks():
     runtime = LocalModel()
     assert runtime._reasoning_budget([{"role": "user", "content": "Hello"}]) == 0
-    assert runtime._reasoning_budget([{"role": "user", "content": "Debug this traceback"}]) == 256
-    assert runtime._reasoning_budget([{"role": "user", "content": "Please implement and refactor this module"}]) == 256
+    assert runtime._reasoning_budget([{"role": "user", "content": "Debug this traceback"}]) == 384
+    assert runtime._reasoning_budget([{"role": "user", "content": "Please implement and refactor this module"}]) == 384
+
+
+def test_adaptive_reasoning_recognises_buffy_canon_and_lore_questions():
+    runtime = LocalModel()
+    messages = [
+        {"role": "user", "content": "Let's play a Buffy game."},
+        {"role": "assistant", "content": "All right."},
+        {"role": "user", "content": "How does the resurrection spell work in canon?"},
+    ]
+    assert runtime._reasoning_budget(messages) == 384
+
+
+def test_routine_replies_stay_on_fast_path_even_in_a_complex_conversation():
+    runtime = LocalModel()
+    messages = [
+        {"role": "user", "content": "We're discussing Buffy canon and timelines."},
+        {"role": "assistant", "content": "Understood."},
+        {"role": "user", "content": "Okay."},
+    ]
+    assert runtime._reasoning_budget(messages) == 0
+
+
+def test_adaptive_reasoning_uses_medium_budget_for_open_ended_questions():
+    runtime = LocalModel()
+    assert runtime._reasoning_budget([
+        {"role": "user", "content": "Can you explain how this works?"}
+    ]) == 128
 
 
 def test_token_count_cache_reuses_unchanged_prompt_tokens():
@@ -215,7 +271,7 @@ def test_token_count_cache_reuses_unchanged_prompt_tokens():
     assert fake.calls == 1
 
 
-def test_fast_path_caps_output_tokens_and_disables_reasoning():
+def test_fast_path_uses_configured_output_budget_and_disables_reasoning():
     class FakeModel:
         def __init__(self):
             self.kwargs = None
@@ -228,7 +284,7 @@ def test_fast_path_caps_output_tokens_and_disables_reasoning():
     runtime._model = fake
     assert "".join(runtime.stream([{"role": "user", "content": "Hi"}], max_tokens=1024)) == "Quick answer"
     assert fake.kwargs["reasoning_budget"] == 0
-    assert fake.kwargs["max_tokens"] == 384
+    assert fake.kwargs["max_tokens"] == 1024
 
 
 def test_fast_path_uses_smaller_context_budget():
@@ -257,6 +313,32 @@ def test_fast_path_uses_smaller_context_budget():
     assert fitted[-1]["content"] == "latest question"
     assert sum(runtime._message_token_count(item) for item in fitted) <= 4096 - 384 - 128
 
+
+
+def test_live_source_evidence_precedes_optional_system_context():
+    class FakeModel:
+        def tokenize(self, content, add_bos=False):
+            return content.decode("utf-8").split()
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+    messages = [
+        {"role": "system", "content": "CORE INSTRUCTIONS " * 80},
+        {"role": "system", "content": "OPTIONAL MEMORY CONTEXT " * 500},
+        {"role": "system", "content": "CURRENT SOURCE INSPECTION\nclass Runtime: pass " * 180},
+        {"role": "user", "content": "Inspect the current architecture."},
+    ]
+
+    fitted = runtime._fit_messages_to_context(
+        messages, 1024, context_limit_override=4096,
+    )
+    system_text = "\n".join(
+        item["content"] for item in fitted if item["role"] == "system"
+    )
+
+    assert "CORE INSTRUCTIONS" in system_text
+    assert "CURRENT SOURCE INSPECTION" in system_text
+    assert system_text.count("class Runtime: pass") == 180
 
 
 def test_token_count_cache_is_bounded_by_bytes_and_entry_count():
@@ -348,4 +430,324 @@ def test_load_configures_native_multimodal_handler(tmp_path, monkeypatch):
 
     assert runtime.supports_vision
     assert captured["mmproj_path"] == str(projector_path)
+    assert captured["n_batch"] == 128
+    assert captured["n_gpu_layers"] == -1
     assert "chat_handler" not in captured
+
+
+def test_structured_json_uses_supported_qwen3_thinking_switch_and_schema():
+    class FakeModel:
+        def __init__(self):
+            self.messages = None
+            self.kwargs = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.messages = messages
+            self.kwargs = kwargs
+            return iter([{"choices": [{"delta": {"content": '{\"action\":\"finish\",\"answer\":\"ok\"}'}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._loaded_path = "C:/models/Qwen3-14B-Q4_K_M.gguf"
+
+    assert runtime.complete(
+        [{"role": "system", "content": "Return an action."},
+         {"role": "user", "content": "Inspect the project."}],
+        structured_json=True,
+    ) == '{"action":"finish","answer":"ok"}'
+    assert fake.messages[-1]["content"].endswith("\n/no_think")
+    assert fake.kwargs["reasoning_budget"] == 0
+    assert "chat_template_kwargs" not in fake.kwargs
+    assert fake.kwargs["response_format"]["type"] == "json_object"
+    assert "schema" in fake.kwargs["response_format"]
+    assert "json_schema" not in fake.kwargs["response_format"]
+
+def test_reasoning_is_visible_only_when_debug_setting_is_enabled():
+    chunks = iter(["Answer ", "<think>private reasoning", "</think>", " done"])
+    assert "".join(_filter_reasoning_chunks(chunks, include_reasoning=True)) == (
+        "Answer private reasoning done"
+    )
+
+    hidden = iter(["Answer ", "<think>private reasoning", "</think>", " done"])
+    assert "".join(_filter_reasoning_chunks(hidden)) == "Answer  done"
+
+
+
+def test_fast_path_uses_configured_output_token_budget():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return iter([
+                {"choices": [{"delta": {"content": "Answer"}}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            ])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    assert "".join(runtime.stream(
+        [{"role": "user", "content": "Hi"}], max_tokens=1024
+    )) == "Answer"
+    assert fake.kwargs["max_tokens"] == 1024
+
+
+def test_stream_reports_output_token_limit_truncation():
+    class FakeModel:
+        def create_chat_completion(self, *, messages, **kwargs):
+            return iter([
+                {"choices": [{"delta": {"content": "Partial answer"}}]},
+                {"choices": [{"delta": {}, "finish_reason": "length"}]},
+            ])
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+    result = "".join(runtime.stream(
+        [{"role": "user", "content": "Explain"}], max_tokens=64
+    ))
+    assert "Partial answer" in result
+    assert "Generation limit reached" in result
+
+
+def test_debug_visible_thinking_does_not_force_reasoning_for_greetings():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+            self.messages = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.messages = messages
+            self.kwargs = kwargs
+            return iter([{
+                "choices": [{"delta": {"content": "Not much. You?"}}]
+            }])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+
+    result = "".join(runtime.stream(
+        [{"role": "user", "content": "Sup?"}],
+        show_thinking=True,
+    ))
+
+    assert fake.kwargs["reasoning_budget"] == 0
+    assert fake.kwargs["max_tokens"] == 1024
+    assert fake.messages[-1]["content"].endswith("\n/no_think")
+    assert "THOUGHT DEVELOPMENT" not in fake.messages[0]["content"]
+    assert result == "Not much. You?"
+
+
+def test_debug_visible_thinking_does_not_change_adaptive_budget_when_already_deep():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return iter([{"choices": [{"delta": {"content": "Answer"}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    list(runtime.stream(
+        [{"role": "user", "content": "Debug this traceback"}],
+        show_thinking=True,
+    ))
+    assert fake.kwargs["reasoning_budget"] == 384
+    # Deep reasoning gets a bounded reserve while preserving the answer budget.
+    assert fake.kwargs["max_tokens"] == 2560
+
+def test_template_system_order_error_retries_with_instructions_in_user_message():
+    class FakeModel:
+        def __init__(self):
+            self.calls = []
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.calls.append(messages)
+            if any(item.get("role") == "system" for item in messages):
+                raise ValueError("System message must be at the beginning.")
+            return iter([{
+                "choices": [{"delta": {"content": "Architecture inspection complete."}}]
+            }])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+
+    result = "".join(runtime.stream([
+        {"role": "user", "content": "Inspect your current architecture."},
+        {"role": "system", "content": "You are Oblivion. Be accurate."},
+    ]))
+
+    assert result == "Architecture inspection complete."
+    assert len(fake.calls) == 2
+    assert fake.calls[0][0]["role"] == "system"
+    assert all(item["role"] != "system" for item in fake.calls[1])
+    assert "You are Oblivion. Be accurate." in fake.calls[1][0]["content"]
+    assert "Inspect your current architecture." in fake.calls[1][0]["content"]
+
+
+def test_complete_also_retries_template_system_order_error():
+    class FakeModel:
+        def create_chat_completion(self, *, messages, **kwargs):
+            if any(item.get("role") == "system" for item in messages):
+                raise ValueError("System message must be at the beginning.")
+            return iter([{
+                "choices": [{"delta": {"content": "Recovered completion."}}]
+            }])
+
+    runtime = LocalModel()
+    runtime._model = FakeModel()
+
+    result = runtime.complete([
+        {"role": "system", "content": "Follow these instructions."},
+        {"role": "user", "content": "Explain the failure."},
+    ])
+
+    assert result == "Recovered completion."
+
+
+def test_complete_constrains_structured_json_without_unsupported_template_kwargs():
+    class FakeModel:
+        def __init__(self):
+            self.messages = None
+            self.kwargs = None
+
+        # Match the supported completion arguments used by the installed
+        # llama-cpp-python adapter. An unsupported keyword must fail this test.
+        def create_chat_completion(
+            self, *, messages, max_tokens, temperature, reasoning_budget,
+            stream, response_format,
+        ):
+            self.messages = messages
+            self.kwargs = {
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+                "reasoning_budget": reasoning_budget,
+                "stream": stream,
+                "response_format": response_format,
+            }
+            return iter([{
+                "choices": [{"delta": {"content": '{"action":"finish","answer":"Done."}'}}]
+            }])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._loaded_path = "C:/models/Qwen3-14B-Q4_K_M.gguf"
+
+    result = runtime.complete(
+        [{"role": "user", "content": "Choose an execution action."}],
+        structured_json=True,
+    )
+
+    assert result == '{"action":"finish","answer":"Done."}'
+    assert fake.messages[-1]["content"].endswith("\n/no_think")
+    assert fake.kwargs["reasoning_budget"] == 0
+    response_format = fake.kwargs["response_format"]
+    assert response_format["type"] == "json_object"
+    assert "schema" in response_format
+    assert "json_schema" not in response_format
+    schema = response_format["schema"]
+    assert schema["properties"]["action"]["enum"][-1] == "finish"
+    assert schema["required"] == ["action"]
+    assert fake.kwargs["stream"] is True
+
+
+def test_background_completion_defers_when_cpu_is_busy(monkeypatch):
+    import pytest
+    from oblivion.inference import InferenceInterruptedError
+
+    class Memory:
+        percent = 40.0
+        available = 16 * (1024 ** 3)
+
+    class FakeModel:
+        calls = 0
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.calls += 1
+            return iter([{"choices": [{"delta": {"content": "should not run"}}]}])
+
+    monkeypatch.setattr("oblivion.inference.psutil.cpu_percent", lambda interval=None: 82.0)
+    monkeypatch.setattr("oblivion.inference.psutil.virtual_memory", lambda: Memory())
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+
+    with pytest.raises(InferenceInterruptedError, match="CPU load is 82%"):
+        runtime.complete([{"role": "user", "content": "Background task"}], background=True)
+    assert fake.calls == 0
+
+
+def test_background_completion_uses_two_threads_and_foreground_restores_configured_threads(monkeypatch):
+    class Memory:
+        percent = 40.0
+        available = 16 * (1024 ** 3)
+
+    class FakeModel:
+        def __init__(self):
+            self.thread_counts = []
+
+        def set_n_threads(self, count):
+            self.thread_counts.append(count)
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            return iter([{"choices": [{"delta": {"content": "done"}}]}])
+
+    monkeypatch.setattr("oblivion.inference.psutil.cpu_percent", lambda interval=None: 12.0)
+    monkeypatch.setattr("oblivion.inference.psutil.virtual_memory", lambda: Memory())
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._configured_threads = 8
+
+    assert runtime.complete(
+        [{"role": "user", "content": "Background task"}], background=True
+    ) == "done"
+    assert fake.thread_counts == [2]
+
+    assert "".join(runtime.stream(
+        [{"role": "user", "content": "Foreground chat"}]
+    )) == "done"
+    assert fake.thread_counts == [2, 8]
+
+
+
+def test_visible_thinking_allows_reconsideration_without_forced_restart():
+    class FakeModel:
+        def __init__(self):
+            self.calls = 0
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.calls += 1
+            assert "THOUGHT DEVELOPMENT" in messages[0]["content"]
+            assert "new evidence" in messages[0]["content"]
+            return iter([{
+                "choices": [{"delta": {"reasoning_content": (
+                    "I should check the previous turn before answering. "
+                    "The previous output was an error, not a request. "
+                    "I can answer the greeting directly. "
+                    "I should check the previous turn before answering. "
+                    "The previous output was an error, not a request. "
+                    "I can answer the greeting directly. "
+                )}},
+                {"delta": {"content": "Sup? What's up?"}, "finish_reason": "stop"}]
+            }])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+
+    result = "".join(runtime.stream(
+        [{"role": "system", "content": "You are Oblivion."},
+         {"role": "user", "content": "Debug this reasoning loop and explain how to improve it."}],
+        show_thinking=True,
+    ))
+
+    assert "Sup? What's up?" in result
+    assert "Reasoning loop detected" not in result
+    assert fake.calls == 1

@@ -1,5 +1,5 @@
 import json
-from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine
+from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine, is_source_inspection_request
 
 
 def _project(tmp_path):
@@ -160,3 +160,143 @@ def test_failed_study_does_not_spin_and_retries_after_source_change(tmp_path):
 
     source.write_text("def start():\n    return False\n", encoding="utf-8")
     assert engine.has_pending()
+
+
+
+def test_on_demand_source_inspection_reads_current_architecture_files(tmp_path):
+    root = _project(tmp_path)
+    engine = CodeStudyEngine(root, tmp_path / "study.json")
+
+    inspected = engine.inspect_sources(
+        "Inspect your current architecture and identify one optimization."
+    )
+
+    assert "CURRENT SOURCE INSPECTION" in inspected
+    assert "src/oblivion/app.py" in inspected
+    assert "src/oblivion/inference.py" in inspected
+    assert "class LocalModel" in inspected
+    assert "No project code was executed" in inspected
+
+
+
+def test_source_inspection_selects_complete_definitions_beyond_large_file_prefix(tmp_path):
+    package = tmp_path / "src" / "oblivion"
+    package.mkdir(parents=True)
+    source = package / "inference.py"
+    source.write_text(
+        "# Large unrelated preamble\n" * 1800
+        + "class InferenceEngine:\n"
+        + "    def optimize_generation(self):\n"
+        + "        first_step = self.measure_latency()\n"
+        + "        second_step = self.reduce_redundant_work(first_step)\n"
+        + "        return second_step\n",
+        encoding="utf-8",
+    )
+    engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
+
+    inspected = engine.inspect_sources(
+        "Inspect architecture and identify an optimization.",
+        max_files=1,
+        max_chars=4000,
+    )
+
+    assert "InferenceEngine.optimize_generation" in inspected
+    assert "first_step = self.measure_latency()" in inspected
+    assert "return second_step" in inspected
+    assert "File excerpt truncated" not in inspected
+    assert "inference.py:" in inspected
+
+
+def test_source_inspection_reports_definitions_omitted_by_context_budget(tmp_path):
+    package = tmp_path / "src" / "oblivion"
+    package.mkdir(parents=True)
+    source = package / "service.py"
+    source.write_text(
+        "def first_operation():\n" + "    value = 1\n" * 600
+        + "    return value\n\n"
+        + "def second_operation():\n"
+        + "    return 'second'\n",
+        encoding="utf-8",
+    )
+    engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
+
+    inspected = engine.inspect_sources(
+        "Inspect service architecture.",
+        max_files=1,
+        max_chars=4000,
+    )
+
+    assert "second_operation" in inspected
+    assert "[Not included due to context budget: first_operation" in inspected
+
+
+def test_source_inspection_router_recognises_optimization_noun():
+    prompt = "Inspect your current architecture and identify one worthwhile optimization."
+
+    assert is_source_inspection_request(prompt)
+
+
+def test_source_inspection_router_recognises_british_and_american_spellings():
+    assert is_source_inspection_request("Review the architecture for an optimization.")
+    assert is_source_inspection_request("Review the architecture for an optimisation.")
+
+
+def test_source_inspection_router_does_not_capture_unrelated_reviews():
+    assert not is_source_inspection_request("Review my Buffy essay.")
+    assert not is_source_inspection_request("Can you inspect this screenshot?")
+    assert is_source_inspection_request("Run the project tests.")
+    assert is_source_inspection_request("Search the source code for GenerationWorker.")
+
+
+
+def test_source_snapshot_is_shared_between_engine_instances(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    package = tmp_path / "src" / "oblivion"
+    package.mkdir(parents=True)
+    source = package / "service.py"
+    source.write_text("def start():\n    return True\n", encoding="utf-8")
+    state_path = tmp_path / "study.json"
+
+    original_read_text = Path.read_text
+    source_reads = 0
+
+    def counted_read_text(path, *args, **kwargs):
+        nonlocal source_reads
+        if path == source:
+            source_reads += 1
+        return original_read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted_read_text)
+
+    first = CodeStudyEngine(tmp_path, state_path)
+    second = CodeStudyEngine(tmp_path, state_path)
+    assert first.has_pending()
+    assert second.has_pending()
+    assert source_reads == 1
+
+
+def test_source_snapshot_rechecks_changed_files_and_forced_inspection(tmp_path):
+    import os
+
+    package = tmp_path / "src" / "oblivion"
+    package.mkdir(parents=True)
+    source = package / "service.py"
+    source.write_text("def start():\n    return True\n", encoding="utf-8")
+    engine = CodeStudyEngine(tmp_path, tmp_path / "study.json")
+
+    initial = engine._source_snapshot()[0]
+    assert "return True" in initial["source"]
+
+    original_stat = source.stat()
+    source.write_text("def start():\n    return None\n", encoding="utf-8")
+    os.utime(source, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+
+    inspected = engine._source_snapshot(force_verify=True)[0]
+    assert "return None" in inspected["source"]
+    assert inspected["digest"] != initial["digest"]
+
+    source.write_text("def start():\n    return False\n", encoding="utf-8")
+    refreshed = engine._source_snapshot()[0]
+    assert "return False" in refreshed["source"]
+    assert refreshed["digest"] != inspected["digest"]

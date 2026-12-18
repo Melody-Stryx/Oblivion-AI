@@ -55,3 +55,13 @@ def test_game_observation_frequency_is_configurable():
         base_cooldown=5.0,
     )
     assert decision.analysis_cooldown == 25.0
+
+def test_resource_manager_primes_cpu_sampler_before_first_snapshot(monkeypatch):
+    calls = []
+    monkeypatch.setattr("oblivion.resource_manager.psutil.cpu_percent", lambda interval=None: calls.append(interval) or 0.0)
+    monkeypatch.setattr(ResourceManager, "_read_processes", staticmethod(dict))
+
+    manager = ResourceManager()
+
+    assert calls == [None]
+    assert manager._process_snapshot == {}
