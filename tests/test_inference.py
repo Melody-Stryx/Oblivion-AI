@@ -463,7 +463,7 @@ def test_structured_json_uses_supported_qwen3_thinking_switch_and_schema():
     assert "schema" in fake.kwargs["response_format"]
     assert "json_schema" not in fake.kwargs["response_format"]
 
-def test_reasoning_is_visible_only_when_debug_setting_is_enabled():
+def test_thoughts_are_visible_only_when_show_thinking_is_on():
     chunks = iter(["Answer ", "<think>private reasoning", "</think>", " done"])
     assert "".join(_filter_reasoning_chunks(chunks, include_reasoning=True)) == (
         "Answer private reasoning done"
@@ -511,7 +511,7 @@ def test_stream_reports_output_token_limit_truncation():
     assert "Generation limit reached" in result
 
 
-def test_debug_visible_thinking_does_not_force_reasoning_for_greetings():
+def test_show_thinking_routine_turn_gets_small_thought_budget():
     class FakeModel:
         def __init__(self):
             self.kwargs = None
@@ -529,18 +529,24 @@ def test_debug_visible_thinking_does_not_force_reasoning_for_greetings():
     runtime._model = fake
 
     result = "".join(runtime.stream(
-        [{"role": "user", "content": "Sup?"}],
+        [{"role": "system", "content": "You are Oblivion."},
+         {"role": "user", "content": "Sup?"}],
         show_thinking=True,
     ))
 
-    assert fake.kwargs["reasoning_budget"] == 0
-    assert fake.kwargs["max_tokens"] == 256
-    assert fake.messages[-1]["content"].endswith("\n/no_think")
-    assert "THOUGHT DEVELOPMENT" not in fake.messages[0]["content"]
+    # Shown thoughts: a greeting gets a small thought budget, a brief
+    # reserve on top of the lean 256-token reply cap, and the lifelike
+    # inner-voice instruction. No /no_think: she always thinks.
+    assert fake.kwargs["reasoning_budget"] == 64
+    assert fake.kwargs["max_tokens"] == 384
+    assert not fake.messages[-1]["content"].endswith("\n/no_think")
+    assert "SHOW YOUR THINKING" in fake.messages[0]["content"]
+    assert "italic" in fake.messages[0]["content"]
+    assert "DIRECT ANSWER" not in fake.messages[0]["content"]
     assert result == "Not much. You?"
 
 
-def test_debug_visible_thinking_does_not_change_adaptive_budget_when_already_deep():
+def test_show_thinking_does_not_change_adaptive_budget_when_already_deep():
     class FakeModel:
         def __init__(self):
             self.kwargs = None
@@ -724,19 +730,20 @@ def test_visible_thinking_allows_reconsideration_without_forced_restart():
 
         def create_chat_completion(self, *, messages, **kwargs):
             self.calls += 1
-            assert "THOUGHT DEVELOPMENT" in messages[0]["content"]
-            assert "new evidence" in messages[0]["content"]
-            return iter([{
-                "choices": [{"delta": {"reasoning_content": (
+            assert "SHOW YOUR THINKING" in messages[0]["content"]
+            assert "first-person inner voice" in messages[0]["content"]
+            return iter([
+                {"choices": [{"delta": {"reasoning_content": (
                     "I should check the previous turn before answering. "
                     "The previous output was an error, not a request. "
                     "I can answer the greeting directly. "
                     "I should check the previous turn before answering. "
                     "The previous output was an error, not a request. "
                     "I can answer the greeting directly. "
-                )}},
-                {"delta": {"content": "Sup? What's up?"}, "finish_reason": "stop"}]
-            }])
+                )}}]},
+                {"choices": [{"delta": {"content": "Sup? What's up?"},
+                              "finish_reason": "stop"}]},
+            ])
 
     runtime = LocalModel()
     fake = FakeModel()
@@ -757,9 +764,11 @@ def test_routine_turn_gets_direct_answer_instruction_for_any_model():
     class FakeModel:
         def __init__(self):
             self.messages = None
+            self.kwargs = None
 
         def create_chat_completion(self, *, messages, **kwargs):
             self.messages = messages
+            self.kwargs = kwargs
             return iter([{"choices": [{"delta": {"content": "Morning."}}]}])
 
     runtime = LocalModel()
@@ -774,6 +783,9 @@ def test_routine_turn_gets_direct_answer_instruction_for_any_model():
     system = next(m for m in fake.messages if m["role"] == "system")
     assert "DIRECT ANSWER" in system["content"]
     assert "no planning sections" in system["content"]
+    # Thoughts hidden: routine turn stays fast/direct, no thought budget.
+    assert fake.kwargs["reasoning_budget"] == 0
+    assert "SHOW YOUR THINKING" not in system["content"]
 
 
 def test_show_thinking_routine_turn_skips_direct_answer_instruction():
@@ -829,7 +841,7 @@ def test_long_output_request_keeps_configured_budget_on_fast_path():
     assert fake.kwargs["max_tokens"] == 1024
 
 
-def test_thinking_off_forces_zero_budget_and_direct_instruction_on_deep_prompt():
+def test_hidden_thinking_still_thinks_on_deep_prompt():
     class FakeModel:
         def __init__(self):
             self.messages = None
@@ -838,7 +850,7 @@ def test_thinking_off_forces_zero_budget_and_direct_instruction_on_deep_prompt()
         def create_chat_completion(self, *, messages, **kwargs):
             self.messages = messages
             self.kwargs = kwargs
-            return iter([{"choices": [{"delta": {"content": "Direct answer."}}]}])
+            return iter([{"choices": [{"delta": {"content": "Answer."}}]}])
 
     runtime = LocalModel()
     fake = FakeModel()
@@ -850,36 +862,35 @@ def test_thinking_off_forces_zero_budget_and_direct_instruction_on_deep_prompt()
             {"role": "user", "content": "Debug this traceback and audit the codebase"},
         ],
         max_tokens=1024,
-        thinking_enabled=False,
-        show_thinking=True,
+        show_thinking=False,
     ))
-    assert result == "Direct answer."
-    assert fake.kwargs["reasoning_budget"] == 0
-    # Substantive turn: no routine 256 cap, no reasoning reserve.
-    assert fake.kwargs["max_tokens"] == 1024
+    assert result == "Answer."
+    # Hidden is visibility only: she still deliberates, with reserve.
+    assert fake.kwargs["reasoning_budget"] == 384
+    assert fake.kwargs["max_tokens"] > 1024
     system = next(m for m in fake.messages if m["role"] == "system")
-    assert "DIRECT ANSWER" in system["content"]
-    assert "Thinking is off" in system["content"]
-    assert "THOUGHT DEVELOPMENT" not in system["content"]
-    assert fake.messages[-1]["content"].endswith("\n/no_think")
+    assert "DIRECT ANSWER" not in system["content"]
+    assert "SHOW YOUR THINKING" not in system["content"]
+    assert not fake.messages[-1]["content"].endswith("\n/no_think")
 
 
-def test_thinking_on_preserves_deep_reasoning_budget():
+def test_shown_thought_is_italic_blockquote_then_plain_reply():
     class FakeModel:
-        def __init__(self):
-            self.kwargs = None
-
         def create_chat_completion(self, *, messages, **kwargs):
-            self.kwargs = kwargs
-            return iter([{"choices": [{"delta": {"content": "Answer."}}]}])
+            return iter([
+                {"choices": [{"delta": {"reasoning_content":
+                    "Morning already. I wonder how she slept.\n"}}]},
+                {"choices": [{"delta": {"content": "Morning, Melody."},
+                              "finish_reason": "stop"}]},
+            ])
 
     runtime = LocalModel()
-    fake = FakeModel()
-    runtime._model = fake
-    "".join(runtime.stream(
-        [{"role": "user", "content": "Debug this traceback and audit the codebase"}],
-        max_tokens=1024,
-        thinking_enabled=True,
+    runtime._model = FakeModel()
+    result = "".join(runtime.stream(
+        [{"role": "system", "content": "You are Oblivion."},
+         {"role": "user", "content": "Morning"}],
+        show_thinking=True,
     ))
-    assert fake.kwargs["reasoning_budget"] == 384
-    assert fake.kwargs["max_tokens"] > 1024  # reasoning reserve added
+    assert result == (
+        "> *Morning already. I wonder how she slept.*\n\nMorning, Melody."
+    )

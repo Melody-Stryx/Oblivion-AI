@@ -8,7 +8,13 @@ import re
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 
 class OutputSanitizer:
-    """Suppress leaked internal narration while preserving the model output."""
+    """Suppress analysis walls/narration while preserving the model output.
+
+    With show_thinking, Oblivion's lifelike thoughts (italic blockquote
+    lines) pass through as visible inner voice, but analysis-wall
+    headings and third-person planning narration are still stripped:
+    showing her thinking must not mean showing a checklist.
+    """
 
     _INTERNAL_REASONING_HEADINGS = (
         "thinking process:", "internal reasoning:", "chain of thought:",
@@ -103,13 +109,13 @@ class OutputSanitizer:
         re.IGNORECASE,
     )
 
-    def __init__(self, *, allow_internal_reasoning: bool = False) -> None:
+    def __init__(self, *, show_thinking: bool = False) -> None:
         self._pending = ""
         self._fence_char = ""
         self._fence_length = 0
         self._inline_ticks = 0
         self._line_start = True
-        self._allow_internal_reasoning = allow_internal_reasoning
+        self._show_thinking = show_thinking
         self._discard_internal_reasoning = False
         self._discard_internal_narration = False
         # True once a reasoning wall (planning sections with prose/metadata
@@ -155,8 +161,7 @@ class OutputSanitizer:
             )
             probe = self._pending.lstrip().casefold()
             possible_reasoning_prefix = (
-                not self._allow_internal_reasoning
-                and self._line_start
+                self._line_start
                 and len(probe) <= 64
                 and any(
                     heading.startswith(probe.lstrip("#*_0123456789.) "))
@@ -164,8 +169,7 @@ class OutputSanitizer:
                 )
             )
             possible_narration_prefix = (
-                not self._allow_internal_reasoning
-                and self._line_start
+                self._line_start
                 and len(probe) <= 80
                 and any(prefix.startswith(probe) for prefix in (
                     "the user is asking", "the human is asking", "the person is asking",
@@ -181,8 +185,7 @@ class OutputSanitizer:
             # the line completes: token-sized chunks would otherwise leak
             # the first sentences before classification is possible.
             narration_partial = (
-                not self._allow_internal_reasoning
-                and self._line_start
+                self._line_start
                 and (
                     self._is_internal_narration(self._pending.strip())
                     or bool(re.match(
@@ -193,8 +196,7 @@ class OutputSanitizer:
                 )
             )
             possible_answer_prefix = (
-                not self._allow_internal_reasoning
-                and self._discard_internal_reasoning
+                self._discard_internal_reasoning
                 and self._line_start
                 and len(probe) <= 32
                 and any(marker.startswith(probe) for marker in ("final answer:", "answer:", "response:"))
@@ -313,7 +315,25 @@ class OutputSanitizer:
         return result
 
     def _process_line_inner(self, line: str, *, complete: bool) -> str:
-        if not self._allow_internal_reasoning and not self._fence_char:
+        if not self._fence_char:
+            if self._show_thinking:
+                stripped = line.strip()
+                if stripped.startswith(">"):
+                    # Visible thought (italic blockquote). It resumes
+                    # output after any discarded wall, unless the thought
+                    # itself is a wall heading or planning narration.
+                    inner = stripped.lstrip(">").strip().strip("*").strip()
+                    if inner and (
+                        self._section_heading(inner)
+                        or self._is_internal_narration(inner)
+                    ):
+                        self._line_start = line.endswith("\n") or line.endswith("\r")
+                        return ""
+                    self._discard_internal_reasoning = False
+                    self._discard_internal_narration = False
+                    self._reasoning_section_wall = False
+                    self._line_start = line.endswith("\n") or line.endswith("\r")
+                    return line
             if self._discard_internal_narration:
                 stripped = line.strip()
                 # Explicit answer/finding markers resume output; planning
@@ -366,6 +386,12 @@ class OutputSanitizer:
                         self._line_start = line.endswith("\n") or line.endswith("\r")
                         return ""
                     if self._reasoning_section_wall:
+                        self._line_start = line.endswith("\n") or line.endswith("\r")
+                        return ""
+                    if self._is_internal_narration(stripped):
+                        # Planning narration under a heading is wall
+                        # content, not the answer resuming.
+                        self._narration_discard_lines += 1
                         self._line_start = line.endswith("\n") or line.endswith("\r")
                         return ""
                     # Local models sometimes emit an untagged checklist before

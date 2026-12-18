@@ -6,7 +6,7 @@ from oblivion.storage import ConversationStore
 
 def test_settings_round_trip_and_bounds(tmp_path):
     path = tmp_path / "settings.json"
-    settings = Settings(model_path="model.gguf", fallback_model_path="fallback.gguf", mmproj_path="mmproj.gguf", context_size=8192, max_tokens=500, thinking_enabled=False, show_thinking=True)
+    settings = Settings(model_path="model.gguf", fallback_model_path="fallback.gguf", mmproj_path="mmproj.gguf", context_size=8192, max_tokens=500, show_thinking=True)
     settings.save(path)
     loaded = Settings.load(path)
     assert loaded.model_path == "model.gguf"
@@ -14,14 +14,23 @@ def test_settings_round_trip_and_bounds(tmp_path):
     assert loaded.mmproj_path == "mmproj.gguf"
     assert loaded.context_size == 8192
     assert loaded.max_tokens == 500
-    assert loaded.thinking_enabled is False
     assert loaded.show_thinking is True
     path.write_text(json.dumps({"context_size": 999999, "threads": -10}), encoding="utf-8")
     loaded = Settings.load(path)
     assert loaded.context_size == 32768
     assert loaded.threads == 1
-    assert loaded.thinking_enabled is True  # default preserves deliberation
     assert loaded.show_thinking is False
+    # Legacy thinking_enabled key (deliberation toggle, removed) is
+    # ignored gracefully: Oblivion always thinks, visibility only.
+    path.write_text(
+        json.dumps({"thinking_enabled": False, "show_thinking": True}),
+        encoding="utf-8",
+    )
+    loaded = Settings.load(path)
+    assert loaded.show_thinking is True
+    assert not hasattr(loaded, "thinking_enabled")
+    loaded.save(path)
+    assert "thinking_enabled" not in json.loads(path.read_text(encoding="utf-8"))
 
 
 def test_disabled_mods_round_trip_and_normalise(tmp_path):

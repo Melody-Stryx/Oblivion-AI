@@ -29,6 +29,16 @@ RETRY_INSTRUCTION = (
     "itself, in character. No analysis, no planning, no drafting, no "
     "headings, no checklist, no internal monologue. Just the reply."
 )
+# With thoughts shown, the retry keeps her inner voice: one brief lifelike
+# thought, then the reply. Legitimate shown thoughts are never the wall.
+RETRY_INSTRUCTION_SHOW_THINKING = (
+    "RETRY: Your previous attempt produced analysis headings/checklists "
+    "instead of thinking like yourself, so it was discarded. Now think "
+    "briefly in your own first-person inner voice as an italic blockquote "
+    "(> *...*), a sentence or two, then a blank line and your reply "
+    "itself, in character. No analysis headings, no checklist, no "
+    "planning narration, never \"the user\"."
+)
 
 _log = logging.getLogger(__name__)
 
@@ -41,7 +51,6 @@ def _attempt(
     temperature: float,
     cancel: Event | None,
     show_thinking: bool,
-    thinking_enabled: bool = True,
     emit: Callable[[str], None],
 ) -> tuple[int, bool, OutputSanitizer]:
     """Stream one attempt through the sanitizer.
@@ -50,15 +59,12 @@ def _attempt(
     text is handed to ``emit`` as it arrives; discarded wall text never
     reaches it, so nothing about the wall is displayed or persisted.
     """
-    sanitizer = OutputSanitizer(
-        allow_internal_reasoning=show_thinking and thinking_enabled,
-    )
+    sanitizer = OutputSanitizer(show_thinking=show_thinking)
     visible_characters = 0
     aborted = False
     stream = iter(model.stream(
         messages, max_tokens=max_tokens, temperature=temperature,
         cancel=cancel, show_thinking=show_thinking,
-        thinking_enabled=thinking_enabled,
     ))
     try:
         for part in stream:
@@ -103,7 +109,6 @@ def stream_with_wall_retry(
     temperature: float,
     cancel: Event | None = None,
     show_thinking: bool = False,
-    thinking_enabled: bool = True,
     emit: Callable[[str], None],
 ) -> int:
     """Stream a chat reply, aborting and retrying once on a reasoning wall.
@@ -114,10 +119,12 @@ def stream_with_wall_retry(
     """
     visible, aborted, sanitizer = _attempt(
         model, messages, max_tokens=max_tokens, temperature=temperature,
-        cancel=cancel, show_thinking=show_thinking,
-        thinking_enabled=thinking_enabled, emit=emit,
+        cancel=cancel, show_thinking=show_thinking, emit=emit,
     )
-    if visible > 0 or (show_thinking and thinking_enabled):
+    # Any visible text (a shown thought and/or the reply) means this was
+    # not a wall-only failure. Shown thoughts never trigger a retry; only
+    # a fully discarded wall with nothing visible does, in either mode.
+    if visible > 0:
         return visible
     if cancel is not None and cancel.is_set():
         return visible
@@ -133,12 +140,17 @@ def stream_with_wall_retry(
     # Copy so the retry scaffolding never mutates the caller's message
     # list or gets persisted into conversation history.
     retry_messages = [dict(item) for item in messages]
-    retry_messages.append({"role": "system", "content": RETRY_INSTRUCTION})
+    retry_messages.append({
+        "role": "system",
+        "content": (
+            RETRY_INSTRUCTION_SHOW_THINKING if show_thinking
+            else RETRY_INSTRUCTION
+        ),
+    })
     retry_visible, _, _ = _attempt(
         model, retry_messages,
         max_tokens=min(max_tokens, RETRY_MAX_TOKENS),
         temperature=RETRY_TEMPERATURE,
-        cancel=cancel, show_thinking=show_thinking,
-        thinking_enabled=thinking_enabled, emit=emit,
+        cancel=cancel, show_thinking=show_thinking, emit=emit,
     )
     return retry_visible

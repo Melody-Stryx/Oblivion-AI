@@ -30,14 +30,13 @@ class FakeModel:
         self.consumed: list[int] = []
 
     def stream(self, messages, *, max_tokens, temperature, cancel=None,
-               show_thinking=False, thinking_enabled=True):
+               show_thinking=False):
         index = len(self.calls)
         self.calls.append({
             "messages": [dict(item) for item in messages],
             "max_tokens": max_tokens,
             "temperature": temperature,
             "show_thinking": show_thinking,
-            "thinking_enabled": thinking_enabled,
         })
         self.consumed.append(0)
         for chunk in self.scripts[index]:
@@ -45,13 +44,14 @@ class FakeModel:
             yield chunk
 
 
-def _run(model, *, cancel=None):
+def _run(model, *, cancel=None, show_thinking=False):
     emitted: list[str] = []
     visible = stream_with_wall_retry(
         model,
         [{"role": "system", "content": "You are Oblivion."},
          {"role": "user", "content": "Morning"}],
         max_tokens=1024, temperature=0.7, cancel=cancel,
+        show_thinking=show_thinking,
         emit=emitted.append,
     )
     return visible, "".join(emitted)
@@ -131,3 +131,36 @@ def test_narration_only_monologue_aborts_early_and_retries():
     assert visible == len("Morning, Melody.")
     assert len(model.calls) == 2
     assert model.consumed[0] < len(narration)
+
+
+def test_shown_thought_and_answer_do_not_retry():
+    thought = "> *Morning already. I wonder how she slept.*\n\n"
+    model = FakeModel([[thought, "Morning, Melody."]])
+    visible, text = _run(model, show_thinking=True)
+    assert text == thought + "Morning, Melody."
+    assert visible == len(text)
+    assert len(model.calls) == 1
+
+
+def test_long_shown_thought_is_not_aborted_as_wall():
+    # A legitimate shown thought well past the wall-abort discard
+    # threshold is visible text, never discarded, so no abort/retry.
+    thought = "> *" + ("I keep turning that over in my head. " * 30) + "*\n\n"
+    model = FakeModel([[thought, "Morning, Melody."]])
+    visible, text = _run(model, show_thinking=True)
+    assert text == thought + "Morning, Melody."
+    assert len(model.calls) == 1
+    assert model.consumed[0] == 2
+
+
+def test_wall_with_thoughts_shown_retries_keeping_inner_voice():
+    model = FakeModel([
+        _wall_chunks(),
+        ["> *Morning already.*\n\n", "Morning, Melody."],
+    ])
+    visible, text = _run(model, show_thinking=True)
+    assert text == "> *Morning already.*\n\nMorning, Melody."
+    assert len(model.calls) == 2
+    retry_instruction = model.calls[1]["messages"][-1]["content"]
+    assert "inner voice" in retry_instruction
+    assert "italic blockquote" in retry_instruction

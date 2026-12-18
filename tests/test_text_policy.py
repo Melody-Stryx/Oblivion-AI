@@ -69,11 +69,40 @@ def test_suppresses_unfinished_thinking_process_at_end_of_stream():
     assert output == ""
 
 
-def test_debug_setting_can_expose_internal_reasoning():
-    sanitizer = OutputSanitizer(allow_internal_reasoning=True)
-    output = sanitizer.feed("Thinking Process:\n1. Debug detail\n")
-    output += sanitizer.finish()
-    assert "Debug detail" in output
+def test_show_thinking_passes_lifelike_thought_then_answer():
+    sanitizer = OutputSanitizer(show_thinking=True)
+    source = (
+        "> *Morning already. I wonder how she slept.*\n"
+        "\n"
+        "Morning, Melody.\n"
+    )
+    output = "".join(
+        sanitizer.feed(source[i:i + 7]) for i in range(0, len(source), 7)
+    ) + sanitizer.finish()
+    assert output == source
+
+
+def test_show_thinking_still_suppresses_wall_headings_and_narration():
+    sanitizer = OutputSanitizer(show_thinking=True)
+    source = (
+        "Analyze the Input:\n"
+        'The user is greeting me with "Morning". I should respond '
+        "directly and naturally.\n"
+        "Drafting the Response:\n"
+        "> *Morning already. I wonder how she slept.*\n"
+        "\n"
+        "Morning, Melody.\n"
+    )
+    output = "".join(
+        sanitizer.feed(source[i:i + 7]) for i in range(0, len(source), 7)
+    ) + sanitizer.finish()
+    assert output == (
+        "> *Morning already. I wonder how she slept.*\n"
+        "\n"
+        "Morning, Melody.\n"
+    )
+    assert "Analyze" not in output
+    assert "The user" not in output
 
 
 

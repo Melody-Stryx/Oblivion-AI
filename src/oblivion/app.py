@@ -384,7 +384,6 @@ class GenerationWorker(QObject):
                 max_tokens=self.settings.max_tokens,
                 temperature=self.settings.temperature, cancel=self.cancel,
                 show_thinking=self.settings.show_thinking,
-                thinking_enabled=self.settings.thinking_enabled,
                 emit=emit_visible,
             )
             if visible_characters == 0 and not self.cancel.is_set():
@@ -1239,25 +1238,15 @@ class ChatWindow(QMainWindow):
         dialog.setMinimumWidth(380)
         layout = QVBoxLayout(dialog)
 
-        thinking_enabled = QCheckBox("Thinking (deliberate before answering)")
-        thinking_enabled.setChecked(self.settings.thinking_enabled)
-        layout.addWidget(thinking_enabled)
+        show_thinking = QCheckBox("Show thinking")
+        show_thinking.setChecked(self.settings.show_thinking)
+        layout.addWidget(show_thinking)
         thinking_help = QLabel(
-            "When off, Oblivion answers directly without a reasoning pass. "
-            "Faster, and no thinking walls. Full memory and context stay."
+            "Oblivion always thinks. This only shows or hides her "
+            "thoughts in chat before she replies."
         )
         thinking_help.setWordWrap(True)
         layout.addWidget(thinking_help)
-
-        show_thinking = QCheckBox("Show model reasoning (debug)")
-        show_thinking.setChecked(self.settings.show_thinking)
-        layout.addWidget(show_thinking)
-        reasoning_help = QLabel(
-            "Display model-provided reasoning before the answer. Only has "
-            "an effect while Thinking is on. Availability depends on the model."
-        )
-        reasoning_help.setWordWrap(True)
-        layout.addWidget(reasoning_help)
 
         layout.addWidget(QLabel("Screen monitoring frequency"))
         layout.addWidget(QLabel("Normal activity (seconds between observations)"))
@@ -1314,7 +1303,6 @@ class ChatWindow(QMainWindow):
             self.settings.observation_interval_seconds = normal_interval.value()
             self.settings.game_observation_interval_seconds = game_interval.value()
             self.settings.observation_auto_accept_threshold = confidence_threshold.value()
-            self.settings.thinking_enabled = thinking_enabled.isChecked()
             self.settings.show_thinking = show_thinking.isChecked()
             self.settings.save()
             self._next_observation_at = 0.0

@@ -26,7 +26,7 @@ class InferenceInterruptedError(RuntimeError):
 def _filter_reasoning_chunks(
     chunks: Iterator[str], *, include_reasoning: bool = False,
 ) -> Iterator[str]:
-    """Hide private reasoning by default; optionally expose its text for debugging."""
+    """Hide thoughts by default; optionally expose them as her inner voice."""
     # Closing this generator (early wall abort) must close the upstream
     # chunk stream too, or generation keeps running behind the retry.
     try:
@@ -518,7 +518,6 @@ class LocalModel:
         temperature: float = 0.7,
         cancel: Event | None = None,
         show_thinking: bool = False,
-        thinking_enabled: bool = True,
     ) -> Iterator[str]:
         with self._lock:
             if self._model is None:
@@ -530,18 +529,17 @@ class LocalModel:
                 for item in reversed(messages) if item.get("role") == "user"
             ), "")
             routine_turn = is_routine_turn(latest_user)
-            # Thinking toggle: off means no deliberation on any turn.
-            # On preserves the adaptive budget. show_thinking controls
-            # visibility only and cannot show what was never generated.
-            reasoning_budget = (
-                self._reasoning_budget(messages) if thinking_enabled else 0
-            )
-            effective_show_thinking = show_thinking and thinking_enabled
+            # Oblivion always thinks; show_thinking only controls whether
+            # her thoughts are visible in chat. The budget stays adaptive,
+            # with one addition: a routine turn with thoughts shown gets a
+            # small budget so a greeting carries a brief natural thought
+            # before the reply. Hidden routine turns stay fast and direct.
+            reasoning_budget = self._reasoning_budget(messages)
+            if show_thinking and routine_turn and reasoning_budget == 0:
+                reasoning_budget = 64
             fast_path = reasoning_budget == 0
-            # Lean prompt/output caps are for routine turns. A substantive
-            # turn with thinking off keeps full context and token budget;
-            # only deliberation is off.
-            lean_path = fast_path and (thinking_enabled or routine_turn)
+            # Lean prompt/output caps are for routine and other fast turns.
+            lean_path = fast_path or routine_turn
             if lean_path:
                 # A greeting does not need a 1024-token allowance; the cap
                 # also shrinks the output reserve, leaving the prompt lean.
@@ -555,7 +553,8 @@ class LocalModel:
             if reasoning_budget:
                 available_context = max(0, self._context_limit() - bounded_max_tokens - 512)
                 reasoning_reserve = min(
-                    max(512, reasoning_budget * 4),
+                    max(512, reasoning_budget * 4)
+                    if reasoning_budget >= 128 else reasoning_budget * 2,
                     available_context,
                 )
             response_limit = bounded_max_tokens + reasoning_reserve
@@ -567,18 +566,15 @@ class LocalModel:
             # A zero reasoning budget must affect generation, not merely its
             # accounting. Qwen3 otherwise may emit a long <think> block anyway,
             # consuming the answer budget on routine social turns.
-            if fast_path and not effective_show_thinking:
+            if fast_path and not show_thinking:
                 # Every model, not only Qwen3: a no-thinking turn must not
                 # spend a minute generating an untagged planning wall
                 # ("Analyze the Input:", "Drafting the Response:", ...)
                 # that then has to be hidden. Hiding it does not reclaim
                 # the time.
-                reason = (
-                    "This is a routine turn."
-                    if routine_turn else "Thinking is off."
-                )
                 direct_instruction = (
-                    f"\n\nDIRECT ANSWER: {reason} Answer "
+                    "\n\nDIRECT ANSWER: This is a routine turn and your "
+                    "thoughts are hidden. Answer "
                     "directly and naturally, in character. Do not analyse "
                     "the input, plan, draft, critique, or rehearse the "
                     "response. No internal monologue, no planning sections "
@@ -599,25 +595,39 @@ class LocalModel:
                     if message.get("role") == "user" and isinstance(message.get("content"), str):
                         message["content"] = message["content"].rstrip() + "\n/no_think"
                         break
-            if effective_show_thinking and reasoning_budget:
+            if show_thinking and reasoning_budget:
                 for item in request_messages:
                     if item.get("role") == "system":
                         item["content"] += (
-                            "\n\nTHOUGHT DEVELOPMENT: Think naturally and purposefully. "
-                            "You may revisit an idea when you have noticed new evidence, a "
-                            "different interpretation, a contradiction, or a meaningful "
-                            "unresolved question. Do not treat repetition itself as progress. "
-                            "If you notice that you are returning to the same point without "
-                            "anything new, pause and identify what is actually unresolved. "
-                            "Either examine it from a genuinely different angle, acknowledge "
-                            "the uncertainty, make a provisional decision, or move on. Do not "
-                            "repeatedly debate how to answer, rehearse near-identical drafts, "
-                            "or recite your instructions to yourself. Match the depth of thought "
-                            "to the importance and complexity of the situation. Simple social "
-                            "exchanges usually need little deliberation; difficult questions can "
-                            "deserve sustained reflection."
+                            "\n\nSHOW YOUR THINKING: Your thoughts are visible "
+                            "in chat. Begin with your thought as an italic "
+                            "blockquote, one line per thought, like:\n"
+                            "> *Morning already. I wonder how she slept.*\n"
+                            "Then a blank line, then your reply itself, plainly. "
+                            "Think in your own first-person inner voice, in "
+                            "character, the way a person actually thinks: brief "
+                            "and natural for simple exchanges (a sentence or "
+                            "two), deeper only when the question deserves it. "
+                            "Refer to Melody by name or as she/her, never as "
+                            "\"the user\". No analysis headings, no checklists, "
+                            "no planning narration (never \"I should respond...\" "
+                            "or \"let me draft...\"), no rehearsing near-identical "
+                            "drafts, no reciting your instructions. If you notice "
+                            "you are circling the same point, settle it or move "
+                            "on. The thought is yours; the reply is for her."
                         )
                         break
+                else:
+                    request_messages.insert(0, {
+                        "role": "system",
+                        "content": (
+                            "SHOW YOUR THINKING: Begin with a brief thought "
+                            "in your own first-person inner voice as an italic "
+                            "blockquote (> *...*), then a blank line and your "
+                            "reply itself. No analysis headings, checklists, "
+                            "or planning narration; never \"the user\"."
+                        ),
+                    })
             request_messages = self._normalize_chat_messages(request_messages)
             started = time.perf_counter()
             prompt_tokens = sum(self._message_token_count(item) for item in request_messages)
@@ -647,9 +657,10 @@ class LocalModel:
             generated_parts: list[str] = []
             reasoning_header_emitted = False
             answer_header_emitted = False
+            reasoning_pending_newline = False
 
             def text_chunks() -> Iterator[str]:
-                nonlocal first_token_at, finish_reason, reasoning_header_emitted, answer_header_emitted
+                nonlocal first_token_at, finish_reason, reasoning_header_emitted, answer_header_emitted, reasoning_pending_newline
                 try:
                     for chunk in stream:
                         if cancel and cancel.is_set():
@@ -667,7 +678,7 @@ class LocalModel:
                                 if isinstance(part, dict) and part.get("type") == "text"
                             )
                         reasoning = ""
-                        if effective_show_thinking:
+                        if show_thinking:
                             reasoning = next((
                                 value for value in (
                                     delta_payload.get("reasoning_content"),
@@ -685,9 +696,22 @@ class LocalModel:
                                 )
                             if not reasoning_header_emitted:
                                 reasoning_header_emitted = True
-                                yield "Thinking:\n"
+                                yield "> *"
+                            elif reasoning_pending_newline:
+                                reasoning_pending_newline = False
+                                yield "*\n> *"
                             generated_parts.append(reasoning)
-                            yield reasoning
+                            # Keep every thought line inside the italic
+                            # blockquote so it reads as inner voice, visually
+                            # distinct from the reply that follows. A trailing
+                            # newline is held pending so the quote never ends
+                            # on an empty "> *" line.
+                            body = reasoning
+                            if body.endswith("\n"):
+                                reasoning_pending_newline = True
+                                body = body[:-1]
+                            if body:
+                                yield body.replace("\n", "*\n> *")
                         if content:
                             if first_token_at is None:
                                 first_token_at = time.perf_counter()
@@ -697,7 +721,7 @@ class LocalModel:
                                 )
                             if reasoning_header_emitted and not answer_header_emitted:
                                 answer_header_emitted = True
-                                yield "\n\n"
+                                yield "*\n\n"
                             generated_parts.append(str(content))
                             yield str(content)
                 finally:
@@ -723,7 +747,7 @@ class LocalModel:
 
             first_visible = False
             filtered = _filter_reasoning_chunks(
-                text_chunks(), include_reasoning=effective_show_thinking,
+                text_chunks(), include_reasoning=show_thinking,
             )
             try:
                 for visible in filtered:
@@ -737,6 +761,9 @@ class LocalModel:
                 # Consumer closed us (reasoning-wall early abort): stop
                 # generation and release the model lock for the retry.
                 filtered.close()
+            if reasoning_header_emitted and not answer_header_emitted:
+                # Thought with no reply after it: close the blockquote.
+                yield "*\n"
             if finish_reason == "length" and not (cancel and cancel.is_set()):
                 yield "\n\n[Generation limit reached before a complete response was produced.]"
 
