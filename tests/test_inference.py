@@ -751,3 +751,50 @@ def test_visible_thinking_allows_reconsideration_without_forced_restart():
     assert "Sup? What's up?" in result
     assert "Reasoning loop detected" not in result
     assert fake.calls == 1
+
+
+def test_routine_turn_gets_direct_answer_instruction_for_any_model():
+    class FakeModel:
+        def __init__(self):
+            self.messages = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.messages = messages
+            return iter([{"choices": [{"delta": {"content": "Morning."}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._loaded_path = "C:/models/some-other-model.gguf"
+    result = "".join(runtime.stream([
+        {"role": "system", "content": "You are Oblivion."},
+        {"role": "user", "content": "Morning"},
+    ]))
+    assert result == "Morning."
+    system = next(m for m in fake.messages if m["role"] == "system")
+    assert "DIRECT ANSWER" in system["content"]
+    assert "no planning sections" in system["content"]
+
+
+def test_show_thinking_routine_turn_skips_direct_answer_instruction():
+    class FakeModel:
+        def __init__(self):
+            self.messages = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.messages = messages
+            return iter([{"choices": [{"delta": {"content": "Morning."}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    runtime._loaded_path = "C:/models/some-other-model.gguf"
+    "".join(runtime.stream(
+        [
+            {"role": "system", "content": "You are Oblivion."},
+            {"role": "user", "content": "Morning"},
+        ],
+        show_thinking=True,
+    ))
+    system = next(m for m in fake.messages if m["role"] == "system")
+    assert "DIRECT ANSWER" not in system["content"]

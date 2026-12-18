@@ -505,6 +505,27 @@ class LocalModel:
             # A zero reasoning budget must affect generation, not merely its
             # accounting. Qwen3 otherwise may emit a long <think> block anyway,
             # consuming the answer budget on routine social turns.
+            if fast_path and not show_thinking:
+                # Every model, not only Qwen3: a routine turn must not spend
+                # a minute generating an untagged planning wall ("Analyze
+                # the Input:", "Drafting the Response:", ...) that then has
+                # to be hidden. Hiding it does not reclaim the time.
+                direct_instruction = (
+                    "\n\nDIRECT ANSWER: This is a routine turn. Answer "
+                    "directly and naturally, in character. Do not analyse "
+                    "the input, plan, draft, critique, or rehearse the "
+                    "response. No internal monologue, no planning sections "
+                    "or headings, no checklist. Output only the reply itself."
+                )
+                for item in request_messages:
+                    if item.get("role") == "system" and isinstance(item.get("content"), str):
+                        item["content"] += direct_instruction
+                        break
+                else:
+                    request_messages.insert(0, {
+                        "role": "system",
+                        "content": direct_instruction.strip(),
+                    })
             model_name = Path(self._loaded_path or "").name.casefold().replace("_", ".")
             if fast_path and "qwen3" in model_name and "qwen3.5" not in model_name:
                 for message in reversed(request_messages):

@@ -174,3 +174,54 @@ def test_suppresses_numbered_internal_analysis_when_generation_ends_mid_thought(
         "   - I cannot inspect the source.\n"
     )
     assert sanitize_output(source) == ""
+
+
+_WALL = (
+    'Analyze the Input: \n'
+    'User says: "Morning"\n'
+    "Context: The previous conversation happened late at night.\n"
+    "Relationship: I am Oblivion, a continuing individual.\n"
+    "Tone: Casual, friendly, slightly grounded.\n"
+    "Goal: Acknowledge the greeting and engage naturally.\n"
+    "Determine the State: \n"
+    "The conversation history shows late-night chat.\n"
+    '"Morning" is likely a greeting for the start of the day.\n'
+    "I need to respond as Oblivion, maintaining my identity.\n"
+    "Check Constraints & Guidelines: \n"
+    "Identity: I am Oblivion. I have my own perspective.\n"
+    "Address: Address Melody directly. Do not say \"The user\".\n"
+    "Safety: No sensitive topics.\n"
+    "Drafting the Response: \n"
+    "Acknowledge the time change.\n"
+    "Keep it conversational.\n"
+    "Wait, the user said \"Morning\". It might be a new day.\n"
+    "Refining the Persona: \n"
+    "I am Oblivion. I have a persistent identity.\n"
+    "Potential Pitfalls: \n"
+    "Don't sound like a standard assistant.\n"
+    "Keep it natural.\n"
+    "Final Polish: \n"
+    '"Morning." (Simple greeting back).\n'
+    "Critique: \n"
+    "A bit generic. Let's make it more \"Oblivion\".\n"
+)
+
+
+def test_suppresses_untagged_reasoning_wall_without_answer():
+    assert sanitize_output(_WALL) == ""
+
+
+def test_reasoning_wall_followed_by_final_answer_keeps_only_answer():
+    assert sanitize_output(_WALL + "Final Answer: Morning, Melody.\n") == (
+        "Morning, Melody.\n"
+    )
+
+
+def test_reasoning_wall_streamed_in_chunks_is_suppressed():
+    sanitizer = OutputSanitizer()
+    source = _WALL + "Final Answer: Morning, Melody.\n"
+    output = "".join(
+        sanitizer.feed(source[i:i + 7]) for i in range(0, len(source), 7)
+    )
+    output += sanitizer.finish()
+    assert output == "Morning, Melody.\n"
