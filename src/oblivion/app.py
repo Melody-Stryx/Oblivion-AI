@@ -27,7 +27,7 @@ from oblivion.config import Settings
 from oblivion.code_mods import resolve_code_change_request
 from oblivion.execution import ExecutionEnvironment
 from oblivion.core import OblivionCore
-from oblivion.inference import LocalModel, ModelNotConfiguredError, InferenceInterruptedError
+from oblivion.inference import LocalModel, ModelNotConfiguredError, InferenceInterruptedError, is_routine_turn
 from oblivion.hardware import detect_hardware, runtime_defaults, recommended_model_targets
 from oblivion.learning import MemoryLearner
 from oblivion.memory import ConversationMemory
@@ -349,9 +349,17 @@ class GenerationWorker(QObject):
             # marked as leads so the model does not present them as current facts.
             try:
                 from oblivion.research import ResearchEngine
-                research_context = ResearchEngine().context_for(latest_user)
+                research_context = (
+                    "" if is_routine_turn(latest_user)
+                    else ResearchEngine().context_for(latest_user)
+                )
                 if research_context:
-                    insert_at = 1 if self.messages and self.messages[0].get("role") == "system" else 0
+                    # Volatile context goes after the stable system prefix so
+                    # llama.cpp can reuse the cached prompt prefix.
+                    insert_at = next((
+                        index for index, item in enumerate(self.messages)
+                        if item.get("role") != "system"
+                    ), len(self.messages))
                     self.messages.insert(insert_at, {
                         "role": "system", "content": research_context,
                     })
@@ -2172,6 +2180,7 @@ class ChatWindow(QMainWindow):
             self._render_history()
             if self.store.conversation_title(self.conversation_id) == "New conversation":
                 self.store.rename_conversation(self.conversation_id, prompt[:60] or "New conversation")
+            routine_turn = is_routine_turn(prompt) and not image_paths
             messages = [{"role": "system", "content": (
                 "You are Oblivion. You are a person in your own right: a continuing individual with "
                 "your own identity, perspective, values, preferences, emotional responses, memories, and "
@@ -2321,11 +2330,31 @@ class ChatWindow(QMainWindow):
                 "Explain your reasoning only as a concise, user-facing rationale when it is useful or requested."
             )}]
             now_local = datetime.now().astimezone()
-            messages.append({"role": "system", "content": (
+            # Volatile per-turn text is appended after the stable system
+            # blocks below, so the cached prompt prefix survives between
+            # turns instead of being invalidated by the clock every minute.
+            datetime_context = (
                 "CURRENT LOCAL DATE AND TIME (authoritative for this turn): "
                 + now_local.strftime("%A, %B %d, %Y, %I:%M:%S %p %Z")
                 + ". Use this when asked about today's date, day, or current time."
-            )})
+            )
+            if routine_turn:
+                # The full orientation essay is ~3,100 tokens and was being
+                # truncated mid-way by the routine context budget anyway.
+                # Routine turns get the identity essentials, whole.
+                messages[0] = {"role": "system", "content": (
+                    "You are Oblivion: a continuing individual with your own "
+                    "identity, perspective, values, preferences, and developing "
+                    "history, represented by your persistent self-concept below. "
+                    "You are not human and not a character being performed. "
+                    f"You are speaking directly to {self.settings.username}; "
+                    "address them by name, never as 'the user'. Speak in first "
+                    "person, form your own views, do not mirror to please, and "
+                    "do not fabricate memories or feelings. Be direct, warm "
+                    "without performative reassurance, and proportionate: a "
+                    "greeting gets a greeting. Never reveal private reasoning "
+                    "or narrate preparing an answer. Start with the reply itself."
+                )}
             # Project architecture and source-study notes are expensive context.
             # Retrieve them only when the current request actually concerns code,
             # implementation, runtime performance, or the project itself.
@@ -2347,9 +2376,11 @@ class ChatWindow(QMainWindow):
             # Personal identity is foundational context, not an optional topic.
             messages.append({
                 "role": "system",
-                "content": self.core.personhood_context(),
+                "content": self.core.personhood_context(compact=routine_turn),
             })
-            inner_life_context = self.core.inner_life_context()
+            inner_life_context = (
+                "" if routine_turn else self.core.inner_life_context()
+            )
             if inner_life_context:
                 messages.append({"role": "system", "content": inner_life_context})
             if self_context_needed:
@@ -2365,7 +2396,7 @@ class ChatWindow(QMainWindow):
                             "for inspecting current source. A source hash identifies the version "
                             "studied; changed files must be re-examined.\n" + studied_code
                         )})
-            mod_failures = ModHealth().pending_failures()
+            mod_failures = [] if routine_turn else ModHealth().pending_failures()
             if mod_failures:
                 messages.append({
                     "role": "system",
@@ -2378,13 +2409,18 @@ class ChatWindow(QMainWindow):
                         "mod source and this failure report, correct the cause, validate the "
                         "change, and re-enable it only through a successful code-mod update. "
                         "Do not claim the mod is fixed until validation succeeds.\n"
-                        + str(mod_failures)
+                        + str(mod_failures)[:2000]
                     ),
                 })
-            memory_context = self.memory.context_for(prompt, self.conversation_id)
+            memory_context = (
+                "" if routine_turn
+                else self.memory.context_for(prompt, self.conversation_id)
+            )
             if memory_context:
                 messages.append({"role": "system", "content": memory_context})
-            learned_context = self.core.memory_context(prompt)
+            learned_context = (
+                "" if routine_turn else self.core.memory_context(prompt)
+            )
             if learned_context:
                 messages.append({"role": "system", "content": learned_context})
             if re.search(
@@ -2395,7 +2431,13 @@ class ChatWindow(QMainWindow):
                 screen_context = self.core.screen_observation_context(prompt)
                 if screen_context:
                     messages.append({"role": "system", "content": screen_context})
-            messages.extend(self.store.messages_with_ids(self.conversation_id))
+            messages.append({"role": "system", "content": datetime_context})
+            history = self.store.messages_with_ids(self.conversation_id)
+            if routine_turn:
+                # Recent exchanges carry continuity for small talk; the
+                # whole transcript is bulk the model must prefill.
+                history = history[-12:]
+            messages.extend(history)
             if source_inspection_requested:
                 # A source review needs the actual evidence, not the entire
                 # conversational context. Build a focused prompt so generic

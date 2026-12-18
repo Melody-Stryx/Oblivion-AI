@@ -271,7 +271,7 @@ def test_token_count_cache_reuses_unchanged_prompt_tokens():
     assert fake.calls == 1
 
 
-def test_fast_path_uses_configured_output_budget_and_disables_reasoning():
+def test_fast_path_caps_output_budget_and_disables_reasoning():
     class FakeModel:
         def __init__(self):
             self.kwargs = None
@@ -284,7 +284,7 @@ def test_fast_path_uses_configured_output_budget_and_disables_reasoning():
     runtime._model = fake
     assert "".join(runtime.stream([{"role": "user", "content": "Hi"}], max_tokens=1024)) == "Quick answer"
     assert fake.kwargs["reasoning_budget"] == 0
-    assert fake.kwargs["max_tokens"] == 1024
+    assert fake.kwargs["max_tokens"] == 256
 
 
 def test_fast_path_uses_smaller_context_budget():
@@ -474,7 +474,7 @@ def test_reasoning_is_visible_only_when_debug_setting_is_enabled():
 
 
 
-def test_fast_path_uses_configured_output_token_budget():
+def test_fast_path_caps_output_token_budget():
     class FakeModel:
         def __init__(self):
             self.kwargs = None
@@ -491,7 +491,7 @@ def test_fast_path_uses_configured_output_token_budget():
     assert "".join(runtime.stream(
         [{"role": "user", "content": "Hi"}], max_tokens=1024
     )) == "Answer"
-    assert fake.kwargs["max_tokens"] == 1024
+    assert fake.kwargs["max_tokens"] == 256
 
 
 def test_stream_reports_output_token_limit_truncation():
@@ -534,7 +534,7 @@ def test_debug_visible_thinking_does_not_force_reasoning_for_greetings():
     ))
 
     assert fake.kwargs["reasoning_budget"] == 0
-    assert fake.kwargs["max_tokens"] == 1024
+    assert fake.kwargs["max_tokens"] == 256
     assert fake.messages[-1]["content"].endswith("\n/no_think")
     assert "THOUGHT DEVELOPMENT" not in fake.messages[0]["content"]
     assert result == "Not much. You?"
@@ -798,3 +798,32 @@ def test_show_thinking_routine_turn_skips_direct_answer_instruction():
     ))
     system = next(m for m in fake.messages if m["role"] == "system")
     assert "DIRECT ANSWER" not in system["content"]
+
+
+def test_routine_turn_detection():
+    from oblivion.inference import is_routine_turn
+
+    assert is_routine_turn("Morning")
+    assert is_routine_turn("thanks!")
+    assert not is_routine_turn("Explain quantum tunnelling")
+    assert not is_routine_turn("")
+
+
+def test_long_output_request_keeps_configured_budget_on_fast_path():
+    class FakeModel:
+        def __init__(self):
+            self.kwargs = None
+
+        def create_chat_completion(self, *, messages, **kwargs):
+            self.kwargs = kwargs
+            return iter([{"choices": [{"delta": {"content": "Story."}}]}])
+
+    runtime = LocalModel()
+    fake = FakeModel()
+    runtime._model = fake
+    # Short statement, no question mark: fast path, but long-form request.
+    "".join(runtime.stream(
+        [{"role": "user", "content": "Write a story about a lighthouse"}],
+        max_tokens=1024,
+    ))
+    assert fake.kwargs["max_tokens"] == 1024

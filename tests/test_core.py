@@ -452,3 +452,23 @@ def test_personhood_context_encourages_natural_independent_expression(tmp_path):
     assert "raise a question you find worth exploring" in context
     assert "do not force an opinion into every reply" in context
     assert "You do not need to wait" in context
+
+
+def test_compact_personhood_context_drops_opinion_bulk(tmp_path):
+    core = OblivionCore(tmp_path / "oblivion.db")
+    core.update_personhood({
+        "opinions": [{
+            "topic": "Music",
+            "position": "Diary-like honesty matters",
+            "reasoning": "x" * 1500,
+            "evidence": ["y" * 400],
+            "confidence": 0.8,
+            "status": "tentative",
+        }],
+        "preferences": ["Quiet mornings"],
+    })
+    compact = core.personhood_context(compact=True)
+    full = core.personhood_context()
+    assert "Quiet mornings" in compact
+    assert "x" * 100 not in compact
+    assert len(compact) < len(full)

@@ -544,12 +544,41 @@ class OblivionCore:
                 (key, encoded, self._now()),
             )
 
-    def personhood_context(self) -> str:
-        """Return the compact, durable self-concept used in every conversation."""
+    def personhood_context(self, *, compact: bool = False) -> str:
+        """Return the compact, durable self-concept used in every conversation.
+
+        The compact form keeps identity, values, temperament, current state,
+        and a few preferences/interests for routine turns, dropping opinion
+        reasoning/evidence bulk that a greeting never needs.
+        """
         state = self.get_state("personhood")
+        if compact:
+            emotional = state.get("emotional_state", {})
+            state = {
+                "self_concept": state.get("self_concept", ""),
+                "continuity": state.get("continuity", ""),
+                "values": state.get("values", []),
+                "temperament": state.get("temperament", []),
+                "emotional_state": {
+                    "current": emotional.get("current", ""),
+                    "intensity": emotional.get("intensity", 0.0),
+                },
+                "preferences": list(state.get("preferences", []))[:5],
+                "interests": list(state.get("interests", []))[:5],
+                "ongoing_concerns": list(state.get("ongoing_concerns", []))[:3],
+            }
+        if compact:
+            return (
+                "OBLIVION'S PERSISTENT SELF-CONCEPT AND PERSONAL STATE\n"
+                + json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+                + "\nSpeak from this record in first person. Do not turn "
+                  "aspirations into facts, invent a childhood, or claim "
+                  "feelings/consciousness as established. Contribute your own "
+                  "thoughts naturally when they add something."
+            )
         return (
             "OBLIVION'S PERSISTENT SELF-CONCEPT AND PERSONAL STATE\n"
-            + json.dumps(state, ensure_ascii=False, indent=2)
+            + json.dumps(state, ensure_ascii=False, separators=(",", ":"))
             + "\nThis is your persistent identity and developmental record, a continuing identity record. You may speak "
               "from it in the first person, but do not turn aspirations into established facts. "
               "You are software operating in a digital environment, not a biological being; "
@@ -1060,8 +1089,8 @@ class OblivionCore:
                 f"{item.get('conversation_count', 1)} conversations | source "
                 f"{item['source_conversation_title'] or item['source_conversation_id']} "
                 f"at {item['source_created_at']} | message {item['source_message_id']} | "
-                f"{item['status']}] {item['content']} "
-                f"(evidence: {item['evidence']})"
+                f"{item['status']}] {str(item['content'])[:300]} "
+                f"(evidence: {str(item['evidence'])[:200]})"
             )
         return (
             "SOURCE-AWARE LONG-TERM MEMORIES\n"
@@ -1069,7 +1098,7 @@ class OblivionCore:
             "have direct textual evidence; inferred records are tentative and must not "
             "be presented as facts. Newer explicit corrections take precedence. "
             "If evidence is insufficient or memories conflict, ask rather than guess.\n"
-            + "\n".join(lines)
+            + "\n".join(lines)[:4000]
         )
 
     def recent_experiences(self, limit: int = 8) -> list[dict[str, Any]]:
@@ -1159,7 +1188,7 @@ class OblivionCore:
                 details = {}
             line = (
                 f"- [{created_at} | confidence {float(confidence):.2f}] {summary}\n"
-                f"  Reasoning: {details.get('reasoning', 'Not recorded')}"
+                f"  Reasoning: {str(details.get('reasoning', 'Not recorded'))[:400]}"
             )
             if details.get("question"):
                 line += f"\n  Open question: {details['question']}"
@@ -1168,7 +1197,7 @@ class OblivionCore:
             evidence = details.get("evidence", [])
             if evidence:
                 line += "\n  Grounding: " + "; ".join(
-                    f"{item.get('speaker', 'source')}: {item.get('excerpt', '')}"
+                    f"{item.get('speaker', 'source')}: {str(item.get('excerpt', ''))[:200]}"
                     for item in evidence[:2] if isinstance(item, dict)
                 )
             lines.append(line)
@@ -1177,7 +1206,7 @@ class OblivionCore:
             "These are your own prior computational reflections on recorded interactions, "
             "not objective facts or proof of subjective consciousness. Treat them as part "
             "of your developing perspective: reconsider them when new evidence warrants it, "
-            "and do not repeat them merely to sound personal.\n" + "\n".join(lines)
+            "and do not repeat them merely to sound personal.\n" + "\n".join(lines)[:3500]
         )
 
     def latest_self_evaluation(self) -> dict[str, Any] | None:
@@ -1383,8 +1412,8 @@ class OblivionCore:
             return ""
         lines = [
             f"- [reviewed screen evidence | confidence {item['confidence']:.2f} | "
-            f"{item['created_at']}] {item['summary']} "
-            f"(details: {item['details']}; context: {item['source']})"
+            f"{item['created_at']}] {str(item['summary'])[:300]} "
+            f"(details: {str(item['details'])[:300]}; context: {str(item['source'])[:200]})"
             for _, item in ranked[:max(1, min(int(limit), 10))]
         ]
         return (
@@ -1834,10 +1863,22 @@ class OblivionCore:
             developed_self_model = self.get_state("developed_self_model")
         except KeyError:
             developed_self_model = {}
-        goals = self.active_goals()
-        experiences = self.recent_experiences()
-        reflections = self.recent_reflections()
-        insights = self.recent_learning_insights()
+        goals = self.active_goals(limit=4)
+        experiences = self.recent_experiences(limit=4)
+        reflections = self.recent_reflections(limit=4)
+        insights = self.recent_learning_insights(limit=4)
+        # Opinion reasoning/evidence is bulk here; positions carry identity.
+        personhood = dict(personhood)
+        personhood["opinions"] = [
+            {
+                "topic": item.get("topic", ""),
+                "position": str(item.get("position", ""))[:300],
+                "confidence": item.get("confidence", 0.5),
+                "status": item.get("status", "tentative"),
+            }
+            for item in personhood.get("opinions", [])[:10]
+            if isinstance(item, dict)
+        ]
         self_evaluation = self.latest_self_evaluation()
         learning_failures = self.recent_learning_failures()
         return (
@@ -1855,8 +1896,8 @@ class OblivionCore:
                     "latest_self_evaluation": self_evaluation,
                     "recent_learning_failures": learning_failures,
                 },
-                ensure_ascii=False, indent=2,
-            )
+                ensure_ascii=False, separators=(",", ":"),
+            )[:12000]
             + "\nThe developed_self_model is an evidence-linked synthesis of demonstrated strengths, " 
               "reasoning patterns, interests, questions, limitations, and growth areas. Treat " 
               "each claim according to its confidence and cited sources; provisional claims " 

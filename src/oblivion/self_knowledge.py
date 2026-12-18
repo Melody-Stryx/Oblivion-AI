@@ -241,7 +241,7 @@ class ArchitectureMap:
             "Prefer reversible mods, preserve the prior working state, run the strongest "
             "relevant checks available, and report checks that were not run. Never claim "
             "syntax validation proves runtime correctness."
-        )
+        )[:8000]
 
 
 class CodeStudyEngine:
@@ -679,11 +679,11 @@ class CodeStudyEngine:
                 continue
             lines.append(
                 f"- {path} [source sha256 {str(item.get('source_sha256', ''))[:12]}]: "
-                f"{item.get('summary', '')}"
+                f"{str(item.get('summary', ''))[:300]}"
             )
             notes = item.get("chunk_notes", [])
             for field in ("invariants", "failure_modes", "unknowns"):
                 values = [value for note in notes for value in note.get(field, [])]
                 if values:
                     lines.append(f"  {field}: " + "; ".join(str(value) for value in values[:4]))
-        return "\n".join(lines[:limit * 4])
+        return "\n".join(lines[:limit * 4])[:6000]

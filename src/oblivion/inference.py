@@ -72,6 +72,28 @@ def _filter_reasoning_chunks(
 
 
 
+ROUTINE_TURN_PATTERNS = (
+    r"^(hi|hello|hey|morning|afternoon|evening|good night|thanks|thank you|okay|ok|got it)[.!? ]*$",
+    r"^(yes|no|yep|nope|sure|right|exactly|understood)[.!? ]*$",
+    r"^(sup|yo|howdy|hey there|what'?s up|how'?s it going)[.!? ]*$",
+)
+
+_LONG_OUTPUT_PATTERN = re.compile(
+    r"\b(write|draft|compose|story|essay|poem|song|letter|list|"
+    r"in detail|detailed|long|full|complete|everything)\b",
+    re.IGNORECASE,
+)
+
+
+def is_routine_turn(text: str) -> bool:
+    """True for greetings/acknowledgements that need no heavy context."""
+    latest = str(text or "").strip()
+    return bool(latest) and any(
+        re.fullmatch(pattern, latest, re.IGNORECASE)
+        for pattern in ROUTINE_TURN_PATTERNS
+    )
+
+
 class LocalModel:
     """Loads one GGUF model and exposes adaptive, latency-instrumented inference."""
 
@@ -90,11 +112,7 @@ class LocalModel:
         r"\b(explain|analyse|analyze|work out|figure out|plan|recommend|should i|which is better)\b",
         r"\b(remember|based on what we discussed|earlier conversation|in this story|in this game)\b",
     )
-    _ROUTINE_PATTERNS = (
-        r"^(hi|hello|hey|morning|afternoon|evening|good night|thanks|thank you|okay|ok|got it)[.!? ]*$",
-        r"^(yes|no|yep|nope|sure|right|exactly|understood)[.!? ]*$",
-        r"^(sup|yo|howdy|hey there|what'?s up|how'?s it going)[.!? ]*$",
-    )
+    _ROUTINE_PATTERNS = ROUTINE_TURN_PATTERNS
 
     @staticmethod
     def _message_text(content: Any) -> str:
@@ -427,17 +445,28 @@ class LocalModel:
             except ImportError as exc:
                 raise RuntimeError("llama-cpp-python is not installed. Install the project dependencies first.") from exc
             self._configured_threads = max(1, min(64, int(threads)))
-            self._model = Llama(
-                model_path=str(path),
-                mmproj_path=str(projector) if projector else None,
-                n_ctx=max(2048, min(32768, int(context_size))),
-                n_threads=self._configured_threads,
-                n_batch=128,
-                n_gpu_layers=-1,
+            load_options = {
+                "model_path": str(path),
+                "mmproj_path": str(projector) if projector else None,
+                "n_ctx": max(2048, min(32768, int(context_size))),
+                "n_threads": self._configured_threads,
+                # Larger prefill batches process the prompt faster on GPU;
+                # 128 was needlessly conservative for a 9B model.
+                "n_batch": 512,
+                "n_gpu_layers": -1,
                 # Keep llama.cpp's backend and layer-offload diagnostics visible in
                 # the launch console. This is how we verify real CUDA execution.
-                verbose=True,
-            )
+                "verbose": True,
+            }
+            try:
+                self._model = Llama(**load_options, flash_attn=True)
+            except Exception:
+                # Some bindings/models reject flash attention; never let an
+                # optimisation flag prevent the model loading at all.
+                logging.getLogger(__name__).warning(
+                    "Flash attention unavailable; loading without it.", exc_info=True,
+                )
+                self._model = Llama(**load_options)
             self._loaded_path = str(path.resolve())
             self._mmproj_path = str(projector.resolve()) if projector else None
             self._token_count_cache.clear()
@@ -486,6 +515,16 @@ class LocalModel:
             # show_thinking controls visibility only. It must not turn a
             # routine exchange into a reasoning task.
             fast_path = reasoning_budget == 0
+            if fast_path:
+                # A greeting does not need a 1024-token allowance; the cap
+                # also shrinks the output reserve, leaving the prompt lean.
+                # Explicit long-form requests keep the configured budget.
+                latest_user = next((
+                    self._message_text(item.get("content", ""))
+                    for item in reversed(messages) if item.get("role") == "user"
+                ), "")
+                if not _LONG_OUTPUT_PATTERN.search(latest_user):
+                    bounded_max_tokens = min(bounded_max_tokens, 256)
             # llama.cpp's max_tokens covers both reasoning and answer tokens.
             # Keep the configured answer allowance intact and add a separate
             # reasoning allowance, rather than making the two compete.
@@ -497,7 +536,7 @@ class LocalModel:
                     available_context,
                 )
             response_limit = bounded_max_tokens + reasoning_reserve
-            prompt_context_limit = min(self._context_limit(), 4096) if fast_path else self._context_limit()
+            prompt_context_limit = min(self._context_limit(), 3072) if fast_path else self._context_limit()
             request_messages = self._fit_messages_to_context(
                 messages, response_limit,
                 context_limit_override=prompt_context_limit,
