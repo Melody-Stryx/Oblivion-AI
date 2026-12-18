@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QTextEdit, QVBoxLayout, QWidget, QSpinBox, QDoubleSpinBox,
 )
 
-from oblivion.assets import void_eye_jpeg_bytes
+from oblivion.assets import void_eye_png_bytes
 from oblivion.config import Settings
 from oblivion.code_mods import resolve_code_change_request
 from oblivion.execution import ExecutionEnvironment
@@ -67,7 +67,7 @@ class ChatTranscript(QTextBrowser):
         super().__init__(parent)
         self.setObjectName("chatTranscript")
         self._background_pixmap = QPixmap()
-        self._background_pixmap.loadFromData(void_eye_jpeg_bytes(), "JPEG")
+        self._background_pixmap.loadFromData(void_eye_png_bytes(), "PNG")
         # Let paintEvent own the background: no palette/document fill may
         # paint over the black + image layer.
         self.setAutoFillBackground(False)
