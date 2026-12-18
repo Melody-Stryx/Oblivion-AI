@@ -83,6 +83,21 @@ class OutputSanitizer:
         # content) is established. In wall mode, prose no longer resumes
         # output by itself; only an explicit answer/finding marker does.
         self._reasoning_section_wall = False
+        # Observability for early abort: callers can stop generation once a
+        # wall is established and enough text has been discarded with no
+        # visible answer, instead of letting it run to the token limit.
+        self._wall_detected = False
+        self._discarded_characters = 0
+
+    @property
+    def wall_detected(self) -> bool:
+        """True once a reasoning wall has been established at any point."""
+        return self._wall_detected or self._reasoning_section_wall
+
+    @property
+    def discarded_characters(self) -> int:
+        """Characters suppressed as internal reasoning/narration so far."""
+        return self._discarded_characters
 
     def feed(self, chunk: str) -> str:
         self._pending += chunk
@@ -169,6 +184,14 @@ class OutputSanitizer:
         return bool(cls._REASONING_SECTION_HEADING.match(heading_line))
 
     def _process_line(self, line: str, *, complete: bool) -> str:
+        result = self._process_line_inner(line, complete=complete)
+        if len(result) < len(line):
+            self._discarded_characters += len(line) - len(result)
+        if self._reasoning_section_wall:
+            self._wall_detected = True
+        return result
+
+    def _process_line_inner(self, line: str, *, complete: bool) -> str:
         if not self._allow_internal_reasoning and not self._fence_char:
             if self._discard_internal_narration:
                 stripped = line.strip()

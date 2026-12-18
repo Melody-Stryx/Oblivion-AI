@@ -35,7 +35,8 @@ from oblivion.model_manager import ModelManager
 from oblivion.model_library import ModelLibraryDialog
 from oblivion.storage import ConversationStore
 from oblivion.self_knowledge import ArchitectureMap, CodeStudyEngine, is_source_inspection_request
-from oblivion.text_policy import OutputSanitizer, sanitize_output
+from oblivion.text_policy import sanitize_output
+from oblivion.wall_retry import stream_with_wall_retry
 from oblivion.capture import ScreenCapture
 from oblivion.providers import LocalVisionAnalyzer
 from oblivion.resource_manager import ResourceManager, ResourceSnapshot
@@ -366,24 +367,25 @@ class GenerationWorker(QObject):
             except Exception:
                 logging.getLogger(__name__).exception("Could not retrieve prior research context")
 
-            sanitizer = OutputSanitizer(allow_internal_reasoning=self.settings.show_thinking)
-            visible_characters = 0
-            for part in self.model.stream(
-                self.messages, max_tokens=self.settings.max_tokens,
+            def emit_visible(safe_part: str) -> None:
+                # Persist and display the exact model output after
+                # reasoning filtering. Wall text never reaches here, so
+                # neither the wall nor retry scaffolding is stored.
+                self.store.append_message_content(
+                    self.assistant_message_id, safe_part,
+                )
+                self.chunk.emit(safe_part)
+
+            # A reasoning wall is aborted early and retried once with a
+            # stronger direct-reply setup instead of running to the
+            # generation limit and yielding no answer at all.
+            visible_characters = stream_with_wall_retry(
+                self.model, self.messages,
+                max_tokens=self.settings.max_tokens,
                 temperature=self.settings.temperature, cancel=self.cancel,
                 show_thinking=self.settings.show_thinking,
-            ):
-                safe_part = sanitizer.feed(part)
-                if safe_part:
-                    # Persist and display the exact model output after reasoning filtering.
-                    visible_characters += len(safe_part)
-                    self.store.append_message_content(self.assistant_message_id, safe_part)
-                    self.chunk.emit(safe_part)
-            final_part = sanitizer.finish()
-            if final_part:
-                visible_characters += len(final_part)
-                self.store.append_message_content(self.assistant_message_id, final_part)
-                self.chunk.emit(final_part)
+                emit=emit_visible,
+            )
             if visible_characters == 0 and not self.cancel.is_set():
                 fallback = (
                     "I couldn't extract a user-facing answer from the model's response. "

@@ -27,6 +27,21 @@ def _filter_reasoning_chunks(
     chunks: Iterator[str], *, include_reasoning: bool = False,
 ) -> Iterator[str]:
     """Hide private reasoning by default; optionally expose its text for debugging."""
+    # Closing this generator (early wall abort) must close the upstream
+    # chunk stream too, or generation keeps running behind the retry.
+    try:
+        yield from _filter_reasoning_chunks_inner(
+            chunks, include_reasoning=include_reasoning,
+        )
+    finally:
+        close = getattr(chunks, "close", None)
+        if callable(close):
+            close()
+
+
+def _filter_reasoning_chunks_inner(
+    chunks: Iterator[str], *, include_reasoning: bool = False,
+) -> Iterator[str]:
     opening = "<think>"
     closing = "</think>"
     buffer = ""
@@ -673,6 +688,9 @@ class LocalModel:
                             generated_parts.append(str(content))
                             yield str(content)
                 finally:
+                    close_stream = getattr(stream, "close", None)
+                    if callable(close_stream):
+                        close_stream()
                     finished = time.perf_counter()
                     generated_text = "".join(generated_parts)
                     tokenizer = getattr(self._model, "tokenize", None)
@@ -691,13 +709,21 @@ class LocalModel:
                     )
 
             first_visible = False
-            for visible in _filter_reasoning_chunks(text_chunks(), include_reasoning=show_thinking):
-                if not first_visible:
-                    first_visible = True
-                    logging.getLogger(__name__).info(
-                        "Inference first visible text: %.2fs", time.perf_counter() - started,
-                    )
-                yield visible
+            filtered = _filter_reasoning_chunks(
+                text_chunks(), include_reasoning=show_thinking,
+            )
+            try:
+                for visible in filtered:
+                    if not first_visible:
+                        first_visible = True
+                        logging.getLogger(__name__).info(
+                            "Inference first visible text: %.2fs", time.perf_counter() - started,
+                        )
+                    yield visible
+            finally:
+                # Consumer closed us (reasoning-wall early abort): stop
+                # generation and release the model lock for the retry.
+                filtered.close()
             if finish_reason == "length" and not (cancel and cancel.is_set()):
                 yield "\n\n[Generation limit reached before a complete response was produced.]"
 
