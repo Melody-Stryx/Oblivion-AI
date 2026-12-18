@@ -121,6 +121,11 @@ if errorlevel 1 goto :tts_setup_warning
 if errorlevel 1 goto :tts_setup_warning
 "%TTS_PYTHON%" -m qwentts_cpp doctor
 if errorlevel 1 goto :tts_setup_warning
+if exist "%LOCALAPPDATA%\Oblivion\voice-benchmark\qwen3_tts_sample.wav" goto :tts_setup_done
+echo Generating Oblivion's voice reference with Qwen3 VoiceDesign...
+set "HF_HOME=%LOCALAPPDATA%\Oblivion\qwen-native-cache"
+"%TTS_PYTHON%" "%~dp0tools\create_voice_reference.py"
+if errorlevel 1 goto :tts_setup_warning
 goto :tts_setup_done
 
 :tts_setup_warning
