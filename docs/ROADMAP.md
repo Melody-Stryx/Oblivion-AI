@@ -5,7 +5,8 @@
 - [x] Local GGUF inference with startup preload and GPU offload
 - [x] Prompt/KV cache for repeated conversation prefixes
 - [x] Keep hidden reasoning out of user-visible replies
-- [x] Automated unit tests and CI for storage, memory learning, sensitive-data rejection, stream filtering, and the training dataset validator
+- [x] Automated unit tests for storage, memory learning, sensitive-data rejection, stream filtering, and the training dataset validator
+- [ ] Run the unit tests in CI (workflow prepared; needs repository workflow permission to land)
 - [x] Persistent SQLite conversations
 - [x] Restore the active conversation when the app restarts, with latest-conversation recovery if browser storage is lost
 - [x] Persistent identity and structured experience/reflection records, visible in the learning panel
