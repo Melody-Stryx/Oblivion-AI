@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QTextEdit, QVBoxLayout, QWidget, QSpinBox, QDoubleSpinBox,
 )
 
-from oblivion.assets import void_eye_png_bytes
+from oblivion.assets import void_eye_jpeg_bytes
 from oblivion.config import Settings
 from oblivion.code_mods import resolve_code_change_request
 from oblivion.execution import ExecutionEnvironment
@@ -56,51 +56,69 @@ class MessageComposer(QTextEdit):
 
 
 class ChatTranscript(QTextBrowser):
-    """Chat transcript over a black background with the void-eye image.
+    """Chat transcript over Melody's void-eye image.
 
-    The image is painted at its original 300x300 size, centered in the
-    viewport, behind the text. It is viewport background, not document
-    content, so it stays centered while scrolling and on resize.
+    The 1600x900 image covers the viewport: scaled with its aspect ratio
+    preserved until it fills the area, centered, with the overflow cropped
+    (sides or top/bottom, whichever the viewport shape requires). It is
+    never stretched. Black fills any remainder. The image is viewport
+    background, not document content, so it stays centered while scrolling
+    and on resize.
     """
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("chatTranscript")
         self._background_pixmap = QPixmap()
-        self._background_pixmap.loadFromData(void_eye_png_bytes(), "PNG")
+        self._background_pixmap.loadFromData(void_eye_jpeg_bytes(), "JPEG")
+        self._scaled_background = QPixmap()
+        self._scaled_background_size = None
         # Let paintEvent own the background: no palette/document fill may
         # paint over the black + image layer.
         self.setAutoFillBackground(False)
         self.viewport().setAutoFillBackground(False)
         palette = self.palette()
         palette.setColor(QPalette.ColorRole.Base, QColor(0, 0, 0, 0))
-        palette.setColor(QPalette.ColorRole.Text, QColor("#F5EEF2"))
+        palette.setColor(QPalette.ColorRole.Text, QColor("#EDE7F6"))
         self.setPalette(palette)
         self.viewport().setPalette(palette)
         self.document().setDefaultStyleSheet(
-            "body { background: transparent; color: #F5EEF2; } "
-            "a { color: #C9A7FF; }"
+            "body { background: transparent; color: #EDE7F6; } "
+            "a { color: #B388FF; }"
         )
         self.setStyleSheet(
             "QTextBrowser#chatTranscript {"
             " background: transparent;"
-            " color: #F5EEF2;"
+            " color: #EDE7F6;"
             " selection-background-color: #5B2A86;"
             " selection-color: #FFFFFF;"
-            " border: 1px solid #EBC6D1;"
+            " border: 1px solid #2E1A4D;"
             " border-radius: 9px;"
             " padding: 7px;"
             "}"
         )
 
+    def _cover_pixmap(self, viewport_size) -> QPixmap:
+        """Background scaled to cover the viewport, ratio preserved."""
+        if self._background_pixmap.isNull() or viewport_size.isEmpty():
+            return QPixmap()
+        if self._scaled_background_size != viewport_size:
+            self._scaled_background = self._background_pixmap.scaled(
+                viewport_size,
+                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            self._scaled_background_size = viewport_size
+        return self._scaled_background
+
     def paintEvent(self, event) -> None:
         painter = QPainter(self.viewport())
         painter.setClipRect(event.rect())
         painter.fillRect(event.rect(), QColor("#000000"))
-        pixmap = self._background_pixmap
+        viewport = self.viewport().rect()
+        pixmap = self._cover_pixmap(viewport.size())
         if not pixmap.isNull():
-            viewport = self.viewport().rect()
-            # Original size: draw the 300x300 pixmap unscaled, centered.
+            # Centered cover: overflow is cropped equally on both sides.
             x = viewport.x() + (viewport.width() - pixmap.width()) // 2
             y = viewport.y() + (viewport.height() - pixmap.height()) // 2
             painter.drawPixmap(x, y, pixmap)
@@ -2938,74 +2956,146 @@ class ChatWindow(QMainWindow):
 
 
 _APP_STYLESHEET = """
+/* Void theme, styled around Melody's void-eye image: near-black
+   backgrounds, deep purple borders and accents, light lavender text. */
 QWidget {
-    background-color: #FFF1F5;
-    color: #59414A;
-    selection-background-color: #E8A1B5;
-    selection-color: #402B33;
+    background-color: #050208;
+    color: #EDE7F6;
+    selection-background-color: #5B2A86;
+    selection-color: #FFFFFF;
 }
-QMainWindow, QDialog {
-    background-color: #FFF1F5;
+QMainWindow, QDialog, QMessageBox {
+    background-color: #050208;
+}
+QLabel {
+    background-color: transparent;
+    color: #EDE7F6;
 }
 QListWidget, QTextBrowser, QTextEdit {
-    background-color: #FFFAFC;
-    color: #59414A;
-    border: 1px solid #EBC6D1;
+    background-color: #0A0614;
+    color: #EDE7F6;
+    border: 1px solid #2E1A4D;
     border-radius: 9px;
     padding: 7px;
+    selection-background-color: #5B2A86;
+    selection-color: #FFFFFF;
 }
 QListWidget::item {
     padding: 8px;
     border-radius: 6px;
 }
+QListWidget::item:hover {
+    background-color: #170D2B;
+}
 QListWidget::item:selected {
-    background-color: #F7D5E0;
-    color: #49313A;
+    background-color: #2E1A52;
+    color: #FFFFFF;
 }
 QPushButton {
-    background-color: #F6D2DE;
-    color: #563843;
-    border: 1px solid #E9B8C8;
+    background-color: #170D2B;
+    color: #EDE7F6;
+    border: 1px solid #3B1D5E;
     border-radius: 8px;
     padding: 7px 13px;
 }
 QPushButton:hover {
-    background-color: #F1BDCE;
-    border-color: #DF9FB4;
+    background-color: #241243;
+    border-color: #5B2A86;
 }
 QPushButton:pressed {
-    background-color: #E9AFC2;
+    background-color: #2E1A52;
 }
 QPushButton:disabled {
-    background-color: #F8E8ED;
-    color: #B99FA8;
-    border-color: #EEDDE3;
+    background-color: #0A0614;
+    color: #6E6190;
+    border-color: #1C1030;
 }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
-    background-color: #FFFAFC;
-    color: #59414A;
-    border: 1px solid #EBC6D1;
+    background-color: #0B0714;
+    color: #EDE7F6;
+    border: 1px solid #2E1A4D;
     border-radius: 7px;
     padding: 6px;
+    selection-background-color: #5B2A86;
+    selection-color: #FFFFFF;
+}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
+QTextEdit:focus, QListWidget:focus {
+    border-color: #5B2A86;
+}
+QComboBox::drop-down {
+    border: none;
+    background-color: #170D2B;
+    border-top-right-radius: 7px;
+    border-bottom-right-radius: 7px;
+}
+QComboBox QAbstractItemView {
+    background-color: #0E0918;
+    color: #EDE7F6;
+    border: 1px solid #2E1A4D;
+    selection-background-color: #2E1A52;
+    selection-color: #FFFFFF;
+}
+QCheckBox {
+    background-color: transparent;
+    color: #EDE7F6;
+    spacing: 7px;
+}
+QCheckBox::indicator {
+    width: 15px;
+    height: 15px;
+    border: 1px solid #3B1D5E;
+    border-radius: 4px;
+    background-color: #0B0714;
+}
+QCheckBox::indicator:checked {
+    background-color: #5B2A86;
+    border-color: #7B3FBF;
 }
 QScrollBar:vertical {
-    background: #FCE8EE;
+    background: #0A0614;
     width: 11px;
     margin: 2px;
     border-radius: 5px;
 }
 QScrollBar::handle:vertical {
-    background: #EAB7C8;
+    background: #3B1D5E;
     min-height: 24px;
     border-radius: 5px;
 }
 QScrollBar::handle:vertical:hover {
-    background: #DFA0B5;
+    background: #5B2A86;
+}
+QScrollBar:horizontal {
+    background: #0A0614;
+    height: 11px;
+    margin: 2px;
+    border-radius: 5px;
+}
+QScrollBar::handle:horizontal {
+    background: #3B1D5E;
+    min-width: 24px;
+    border-radius: 5px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: #5B2A86;
+}
+QScrollBar::add-line, QScrollBar::sub-line {
+    background: none;
+    border: none;
+}
+QMenu {
+    background-color: #0E0918;
+    color: #EDE7F6;
+    border: 1px solid #2E1A4D;
+}
+QMenu::item:selected {
+    background-color: #2E1A52;
 }
 QToolTip {
-    background-color: #FFF8FA;
-    color: #59414A;
-    border: 1px solid #EBC6D1;
+    background-color: #120A24;
+    color: #EDE7F6;
+    border: 1px solid #3B1D5E;
     padding: 5px;
 }
 """
